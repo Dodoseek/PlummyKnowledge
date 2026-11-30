@@ -202,9 +202,11 @@ class SessionModel(Base):
     __tablename__ = "sessions"
     __table_args__ = (
         CheckConstraint(
-            "revoke_reason IN ('logout', 'superseded', 'admin', 'password_change', 'user_disabled')",
+            "revoke_reason IN ('logout', 'superseded', 'admin', 'password_change', 'user_disabled', "
+            "'identity_unlinked')",
             name="revoke_reason",
         ),
+        CheckConstraint("auth_method IN ('password', 'oidc')", name="auth_method"),
         CheckConstraint("(revoked_at IS NULL) = (revoke_reason IS NULL)", name="revoked_consistency"),
         CheckConstraint("octet_length(token_hash) = 32", name="token_hash_length"),
         CheckConstraint("char_length(user_agent) <= 512", name="user_agent_length"),
@@ -224,6 +226,30 @@ class SessionModel(Base):
     revoke_reason: Mapped[str | None] = mapped_column(Text(), nullable=True)
     user_agent: Mapped[str | None] = mapped_column(Text(), nullable=True)
     ip_address: Mapped[str | None] = mapped_column(INET(), nullable=True)
+    auth_method: Mapped[str] = mapped_column(Text(), nullable=False, server_default=text("'password'"))
+
+
+class UserIdentityModel(Base):
+    """A user's identity at the OpenID Connect provider (ADR-026 §4): matched by (issuer, subject) only."""
+
+    __tablename__ = "user_identities"
+    __table_args__ = (
+        CheckConstraint("char_length(issuer) BETWEEN 1 AND 2048", name="issuer_length"),
+        CheckConstraint("char_length(subject) BETWEEN 1 AND 255", name="subject_length"),
+        CheckConstraint("email IS NULL OR char_length(email) <= 320", name="email_length"),
+        UniqueConstraint("issuer", "subject"),
+        UniqueConstraint("user_id", "issuer"),
+    )
+
+    id: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), primary_key=True)
+    user_id: Mapped[UUID] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    issuer: Mapped[str] = mapped_column(Text(), nullable=False)
+    subject: Mapped[str] = mapped_column(Text(), nullable=False)
+    email: Mapped[str | None] = mapped_column(CITEXT(), nullable=True)
+    created_at: Mapped[datetime] = _ts(nullable=False, default_now=True)
+    last_login_at: Mapped[datetime | None] = _ts()
 
 
 class AuditLogModel(Base):

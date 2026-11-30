@@ -160,15 +160,15 @@ Instance Settings и при чтении ограничиваются ими (ef
 
 Перевыпуск заменяет строку (upsert); активация удаляет её в той же транзакции, что задаёт пароль.
 
-`user_identities` ([ADR-026](adr/0026-oidc-single-sign-on.md)) — Фаза 14, миграция `0018`, не реализовано:
+`user_identities` ([ADR-026](adr/0026-oidc-single-sign-on.md)) — реализовано, `0018`:
 
 | Колонка | Тип | Ограничения / описание |
 |---|---|---|
 | `id` | `uuid` | PK |
 | `user_id` | `uuid` | NOT NULL, FK `users` `ON DELETE CASCADE` |
-| `issuer` | `text` | NOT NULL; `iss` ID token, совпадает с `OIDC_ISSUER` |
+| `issuer` | `text` | NOT NULL, 1–2048 символов; `iss` ID token, совпадает с `OIDC_ISSUER` |
 | `subject` | `text` | NOT NULL, 1–255 символов; `sub` ID token |
-| `email` | `citext` | Email из IdP на момент последнего входа (для отображения; вход по нему не сопоставляется) |
+| `email` | `citext` | До 320 символов; email из IdP на момент последнего входа (для отображения; вход по нему не сопоставляется) |
 | `created_at` | `timestamptz` | NOT NULL; момент связывания |
 | `last_login_at` | `timestamptz` | |
 
@@ -227,8 +227,8 @@ Permission на изменение Instance Settings не существует: 
 | `last_seen_at` | `timestamptz` | NOT NULL; срок простоя = `last_seen_at + SESSION_IDLE_TTL` |
 | `expires_at` | `timestamptz` | NOT NULL; абсолютный срок жизни |
 | `revoked_at` | `timestamptz` | NULL = не отозвана |
-| `revoke_reason` | `text` | `logout` \| `superseded` \| `admin` \| `password_change` \| `user_disabled`; с Фазы 14 — `identity_unlinked`; `CHECK ((revoked_at IS NULL) = (revoke_reason IS NULL))` |
-| `auth_method` | `text` | Фаза 14 ([ADR-026](adr/0026-oidc-single-sign-on.md), миграция `0018`, не реализовано): `password` \| `oidc`, NOT NULL, существующие строки — `password` |
+| `revoke_reason` | `text` | `logout` \| `superseded` \| `admin` \| `password_change` \| `user_disabled` \| `identity_unlinked` (отвязка личности IdP, `0018`); `CHECK ((revoked_at IS NULL) = (revoke_reason IS NULL))` |
+| `auth_method` | `text` | [ADR-026](adr/0026-oidc-single-sign-on.md), миграция `0018`: `password` \| `oidc`, NOT NULL, по умолчанию и у существующих строк — `password` |
 | `user_agent` | `text` | Усечённый до 512 символов |
 | `ip_address` | `inet` | Персональные данные — retention по политике (SECURITY_MODEL.md) |
 
@@ -752,7 +752,8 @@ Blueprint требует **определить** lifecycle и сроки; ко�
   `0012` (GIN-индекс `search_vector`, `CONCURRENTLY`), `0013` (ассистенты), `0014` (диалоги, сообщения, цитаты,
   generation runs), `0015` (sync state источников, `data_source_credentials`, `sync_jobs`, одна KB на источник),
   `0016` (уникальность `external_id` только среди живых документов), `0017` (функции владельца `SECURITY DEFINER`
-  `plummy_ensure_vector_index`/`plummy_drop_vector_index` для HNSW-индексов, ADR-024 §2.1).
+  `plummy_ensure_vector_index`/`plummy_drop_vector_index` для HNSW-индексов, ADR-024 §2.1), `0018`
+  (`user_identities`, `sessions.auth_method`, причина отзыва `identity_unlinked`, ADR-026).
 
 ## 10. Открытые вопросы
 

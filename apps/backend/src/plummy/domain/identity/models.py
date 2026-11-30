@@ -25,6 +25,14 @@ class SessionRevokeReason(StrEnum):
     ADMIN = "admin"
     PASSWORD_CHANGE = "password_change"  # noqa: S105 - a revoke reason, not a secret
     USER_DISABLED = "user_disabled"
+    IDENTITY_UNLINKED = "identity_unlinked"
+
+
+class AuthMethod(StrEnum):
+    """How a session was established (ADR-026 §5)."""
+
+    PASSWORD = "password"  # noqa: S105 - a sign-in method, not a secret
+    OIDC = "oidc"
 
 
 class SessionState(StrEnum):
@@ -75,6 +83,7 @@ class UserSession:
     revoke_reason: SessionRevokeReason | None = None
     user_agent: str | None = None
     ip_address: str | None = None
+    auth_method: AuthMethod = AuthMethod.PASSWORD
 
     def idle_expires_at(self, idle_ttl: timedelta) -> datetime:
         return min(self.last_seen_at + idle_ttl, self.expires_at)
@@ -90,6 +99,24 @@ class UserSession:
         if user.password_changed_at is not None and self.created_at < user.password_changed_at:
             return SessionState.EXPIRED
         return SessionState.ACTIVE
+
+
+MAX_SUBJECT_LENGTH = 255
+
+
+@dataclass(slots=True)
+class UserIdentity:
+    """The pair (``issuer``, ``subject``) of the OpenID Connect provider linked to a user (ADR-026 §4).
+
+    ``email`` is what the provider said at the last sign-in, for display only: sign-in never matches on it."""
+
+    id: UUID
+    user_id: UUID
+    issuer: str
+    subject: str
+    email: str | None
+    created_at: datetime
+    last_login_at: datetime | None = None
 
 
 @dataclass(slots=True)

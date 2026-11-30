@@ -9,7 +9,7 @@ from plummy.application.ports import UnitOfWork
 from plummy.application.security import ClientInfo, SecurityContext
 from plummy.core.ids import new_id
 from plummy.core.security import generate_token, hash_token, is_well_formed_token
-from plummy.domain.identity import SessionRevokeReason, User, UserSession
+from plummy.domain.identity import AuthMethod, SessionRevokeReason, User, UserSession
 from plummy.domain.identity.models import MAX_USER_AGENT_LENGTH
 
 # ``last_seen_at`` is written at most this often per session (one UPDATE instead of one per request).
@@ -68,6 +68,7 @@ class SessionIssuer:
         now: datetime,
         client: ClientInfo,
         previous_token: str | None,
+        auth_method: AuthMethod = AuthMethod.PASSWORD,
     ) -> IssuedSession:
         """Always a new token (session fixation protection); the session of the previous cookie is revoked."""
         if previous_token is not None and is_well_formed_token(previous_token):
@@ -83,6 +84,7 @@ class SessionIssuer:
             expires_at=now + self._policy.absolute_ttl,
             user_agent=client.user_agent[:MAX_USER_AGENT_LENGTH] if client.user_agent else None,
             ip_address=client.ip_address,
+            auth_method=auth_method,
         )
         await uow.sessions.add(session, hash_token(token))
         roles, permissions = await uow.roles.roles_and_permissions(user.id)

@@ -134,6 +134,7 @@ async def test_identity_tables_are_created(migrator: Migrator, database_url: str
         "sync_jobs",
         "user_activation_tokens",
         "user_groups",
+        "user_identities",
         "user_roles",
         "users",
     ]
@@ -461,3 +462,91 @@ async def test_live_external_id_index_downgrade_and_upgrade_again(
     assert (await _query(database_url, constraint), await _query(database_url, index)) == ([1], [0])
     await migrator.upgrade()
     assert (await _query(database_url, constraint), await _query(database_url, index)) == ([0], [1])
+
+
+_USER = "INSERT INTO users (id, email, display_name) VALUES (CAST(:id AS uuid), :email, 'U')"
+_IDENTITY = (
+    "INSERT INTO user_identities (id, user_id, issuer, subject) "
+    "VALUES (gen_random_uuid(), CAST(:user AS uuid), :issuer, :subject)"
+)
+_ADA, _GRACE = "00000000-0000-0000-0000-00000000000a", "00000000-0000-0000-0000-00000000000b"
+_ISSUER = "https://id.example.com/realms/acme"
+
+
+async def test_an_identity_belongs_to_one_user_and_a_user_has_one_per_issuer(
+    migrator: Migrator, database_url: str
+) -> None:
+    """ADR-026 §4: (issuer, subject) is unique, and so is (user, issuer); identities go with the user."""
+    await migrator.upgrade()
+    engine = create_async_engine(database_url)
+    try:
+        async with engine.begin() as connection:
+            for user_id, email in ((_ADA, "ada@example.com"), (_GRACE, "grace@example.com")):
+                await connection.execute(text(_USER), {"id": user_id, "email": email})
+            await connection.execute(text(_IDENTITY), {"user": _ADA, "issuer": _ISSUER, "subject": "ada"})
+            # Another issuer may link the same user.
+            await connection.execute(
+                text(_IDENTITY), {"user": _ADA, "issuer": "https://other.example.com", "subject": "ada"}
+            )
+        cases = [
+            ({"user": _GRACE, "issuer": _ISSUER, "subject": "ada"}, "uq_user_identities_issuer_subject"),
+            ({"user": _ADA, "issuer": _ISSUER, "subject": "ada-2"}, "uq_user_identities_user_id_issuer"),
+            ({"user": _GRACE, "issuer": _ISSUER, "subject": ""}, "ck_user_identities_subject_length"),
+            ({"user": _GRACE, "issuer": _ISSUER, "subject": "s" * 256}, "ck_user_identities_subject_length"),
+        ]
+        for values, constraint in cases:
+            with pytest.raises(DBAPIError, match=constraint):
+                async with engine.begin() as connection:
+                    await connection.execute(text(_IDENTITY), values)
+        async with engine.begin() as connection:
+            await connection.execute(text("DELETE FROM users WHERE id = CAST(:id AS uuid)"), {"id": _ADA})
+        assert await _query(database_url, "SELECT count(*) FROM user_identities") == [0]
+    finally:
+        await engine.dispose()
+
+
+async def test_sessions_record_the_sign_in_method(migrator: Migrator, database_url: str) -> None:
+    await migrator.upgrade("0017")
+    engine = create_async_engine(database_url)
+    session = (
+        "INSERT INTO sessions (id, user_id, token_hash, last_seen_at, expires_at{extra}) "
+        "VALUES (gen_random_uuid(), CAST(:user AS uuid), :hash, now(), now() + interval '1 hour'{values})"
+    )
+    try:
+        async with engine.begin() as connection:
+            await connection.execute(text(_USER), {"id": _ADA, "email": "ada@example.com"})
+            await connection.execute(
+                text(session.format(extra="", values="")), {"user": _ADA, "hash": b"\x01" * 32}
+            )
+        await migrator.upgrade()
+        # Sessions from before 0018 were password sign-ins.
+        assert await _query(database_url, "SELECT auth_method FROM sessions") == ["password"]
+        async with engine.begin() as connection:
+            await connection.execute(
+                text(
+                    session.format(
+                        extra=", auth_method, revoked_at, revoke_reason",
+                        values=", 'oidc', now(), 'identity_unlinked'",
+                    )
+                ),
+                {"user": _ADA, "hash": b"\x02" * 32},
+            )
+        with pytest.raises(DBAPIError, match="ck_sessions_auth_method"):
+            async with engine.begin() as connection:
+                await connection.execute(
+                    text(session.format(extra=", auth_method", values=", 'saml'")),
+                    {"user": _ADA, "hash": b"\x03" * 32},
+                )
+        await migrator.downgrade("0017")
+        assert await _query(database_url, "SELECT to_regclass('public.user_identities') IS NULL") == [True]
+        # The unlink revocation falls back to an administrator's revocation.
+        assert await _query(
+            database_url, "SELECT revoke_reason FROM sessions WHERE revoked_at IS NOT NULL"
+        ) == ["admin"]
+        await migrator.upgrade()
+        assert await _query(database_url, "SELECT auth_method FROM sessions ORDER BY auth_method") == [
+            "password",
+            "password",
+        ]
+    finally:
+        await engine.dispose()

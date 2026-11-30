@@ -40,6 +40,8 @@ class AuditAction(StrEnum):
     USER_ACTIVATED = "user.activated"
     USER_ACTIVATION_REISSUED = "user.activation.reissued"
     USER_ACTIVATION_REJECTED = "user.activation.rejected"
+    USER_IDENTITY_LINKED = "user.identity.linked"
+    USER_IDENTITY_UNLINKED = "user.identity.unlinked"
     ROLE_ASSIGNED = "role.assigned"
     ROLE_REVOKED = "role.revoked"
     GROUP_CREATED = "group.created"

@@ -1,4 +1,5 @@
-"""Attempt limits for login, setup and account activation (ADR-013 §4, ADR-015).
+"""Attempt limits for login, setup, account activation and sign-in through the IdP (ADR-013 §4, ADR-015,
+ADR-026 §7).
 
 Counters live in Redis; Redis down → fail closed.
 """
@@ -28,6 +29,8 @@ LOGIN_IP_PER_MINUTE = Limit("login:ip:1m", 30, 60)
 LOGIN_FAILURES_PER_EMAIL = Limit("login:email_failures:15m", 10, 900)
 SETUP_IP_PER_MINUTE = Limit("setup:ip:1m", 5, 60)
 ACTIVATION_IP_PER_MINUTE = Limit("activation:ip:1m", 10, 60)
+OIDC_START_IP_PER_MINUTE = Limit("oidc:start:ip:1m", 30, 60)
+OIDC_CALLBACK_IP_PER_MINUTE = Limit("oidc:callback:ip:1m", 30, 60)
 
 UNKNOWN_IP = "unknown"
 
@@ -74,6 +77,12 @@ class AttemptThrottle:
 
     async def before_activation(self, *, ip_address: str | None) -> None:
         await self._enforce([(ACTIVATION_IP_PER_MINUTE, ip_address or UNKNOWN_IP, True)])
+
+    async def before_oidc_start(self, *, ip_address: str | None) -> None:
+        await self._enforce([(OIDC_START_IP_PER_MINUTE, ip_address or UNKNOWN_IP, True)])
+
+    async def before_oidc_callback(self, *, ip_address: str | None) -> None:
+        await self._enforce([(OIDC_CALLBACK_IP_PER_MINUTE, ip_address or UNKNOWN_IP, True)])
 
     async def _enforce(self, checks: list[tuple[Limit, str, bool]]) -> None:
         retry_after = 0

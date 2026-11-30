@@ -30,6 +30,7 @@ from plummy.application.audit_events import GetAuditEvent, ListAuditEvents
 from plummy.application.auth.account import ChangePassword, ListMySessions, RevokeMySession
 from plummy.application.auth.activation import ActivateAccount
 from plummy.application.auth.general_limit import GeneralRateLimit
+from plummy.application.auth.oidc import CompleteSignIn, OidcPolicy, StartSignIn
 from plummy.application.auth.sessions import SessionIssuer, SessionPolicy
 from plummy.application.auth.throttle import AttemptThrottle
 from plummy.application.auth.use_cases import AuthenticateSession, Login, Logout
@@ -193,6 +194,7 @@ from plummy.infrastructure.redis.checks import RedisCheck
 from plummy.infrastructure.redis.generation_control import RedisGenerationControl
 from plummy.infrastructure.redis.oauth_state import RedisOAuthStateStore
 from plummy.infrastructure.redis.rate_limiter import RedisRateLimiter
+from plummy.infrastructure.redis.sign_in_state import RedisSignInStateStore
 from plummy.infrastructure.security.bootstrap_store import FileBootstrapTokenStore
 from plummy.infrastructure.security.passwords import Argon2PasswordHasher
 from plummy.infrastructure.security.secret_cipher import AesGcmSecretCipher, KeyRingError, load_keyring
@@ -220,6 +222,8 @@ class AuthServices:
     revoke_session: RevokeMySession
     change_password: ChangePassword
     general_limit: GeneralRateLimit
+    oidc_start: StartSignIn
+    oidc_callback: CompleteSignIn
 
 
 @dataclass(frozen=True, slots=True)
@@ -706,6 +710,17 @@ def identity_provider(settings: Settings, http: SafeHttpClient) -> OidcClient | 
     )
 
 
+def oidc_policy(settings: Settings) -> OidcPolicy | None:
+    if settings.oidc_issuer is None or settings.oidc_redirect_uri is None or not settings.oidc_configured:
+        return None
+    return OidcPolicy(
+        issuer=settings.oidc_issuer,
+        redirect_uri=settings.oidc_redirect_uri,
+        provisioning=settings.oidc_provisioning,
+        allowed_email_domains=frozenset(settings.oidc_allowed_email_domains),
+    )
+
+
 def source_connectors(
     settings: Settings, http: SafeHttpClient, *, max_attempts: int
 ) -> dict[DataSourceType, DataSourceConnector]:
@@ -809,6 +824,9 @@ def build_resources(
     policy = session_policy(settings)
     issuer = SessionIssuer(policy)
     web_setup_enabled = settings.setup_mode is SetupMode.WEB
+    identity = identity_provider(settings, http)
+    sign_in_policy = oidc_policy(settings)
+    sign_in_states = RedisSignInStateStore(redis)
     auth = AuthServices(
         authenticate=AuthenticateSession(uow, clock, policy),
         login=Login(uow, clock, hasher, throttle, issuer),
@@ -822,6 +840,8 @@ def build_resources(
         revoke_session=RevokeMySession(uow, clock),
         change_password=ChangePassword(uow, clock, hasher, throttle, issuer),
         general_limit=GeneralRateLimit(limiter, per_minute=settings.rate_limit_general_per_minute),
+        oidc_start=StartSignIn(identity, sign_in_policy, sign_in_states, throttle, clock),
+        oidc_callback=CompleteSignIn(uow, clock, identity, sign_in_policy, sign_in_states, throttle, issuer),
     )
     links = ActivationLinks(settings.public_url)
     admin = AdminServices(

@@ -24,7 +24,15 @@ from plummy.domain.documents import (
     IngestionJob,
     JobStatus,
 )
-from plummy.domain.identity import Group, InstanceState, SessionRevokeReason, User, UserSession, UserStatus
+from plummy.domain.identity import (
+    Group,
+    InstanceState,
+    SessionRevokeReason,
+    User,
+    UserIdentity,
+    UserSession,
+    UserStatus,
+)
 from plummy.domain.knowledge import DataSource, KbAccessLevel, KbGrant, KnowledgeBase
 from plummy.domain.secrets import SecretKind, SecretValue
 from plummy.domain.sources import SourceCredentials, SyncJob
@@ -84,6 +92,30 @@ class IdentityProvider(Protocol):
         self, code: SecretValue, *, code_verifier: SecretValue, nonce: str, redirect_uri: str
     ) -> IdentityClaims:
         """Exchanges the code and verifies the ID token. Provider tokens are discarded, never returned."""
+        ...
+
+
+@dataclass(frozen=True, slots=True)
+class PendingSignIn:
+    """Server-side state of one sign-in through the identity provider, keyed by SHA-256 of ``state``
+    (ADR-026 §2). ``binding_hash`` is SHA-256 (hex) of the browser's binding cookie."""
+
+    nonce: str
+    code_verifier: str
+    return_path: str
+    binding_hash: str
+    created_at: datetime
+
+
+class SignInStateUnavailableError(Exception):
+    """The sign-in state store (Redis) is unavailable."""
+
+
+class SignInStateStore(Protocol):
+    async def put(self, key: str, pending: PendingSignIn, *, ttl_seconds: int) -> None: ...
+
+    async def take(self, key: str) -> PendingSignIn | None:
+        """Returns and deletes the entry in one step: a ``state`` is usable once."""
         ...
 
 
@@ -328,6 +360,20 @@ class SessionRepository(Protocol):
     async def revoke_all_for_user(
         self, user_id: UUID, *, reason: SessionRevokeReason, at: datetime
     ) -> int: ...
+
+
+class IdentityRepository(Protocol):
+    """Identities of the OpenID Connect provider linked to users (ADR-026 §4)."""
+
+    async def get_by_subject(self, issuer: str, subject: str) -> UserIdentity | None: ...
+
+    async def get_for_user(self, user_id: UUID, issuer: str) -> UserIdentity | None: ...
+
+    async def add(self, identity: UserIdentity) -> None:
+        """Raises :class:`UniqueViolationError` when the pair or the user's issuer is already linked."""
+        ...
+
+    async def record_login(self, identity_id: UUID, *, at: datetime, email: str | None) -> None: ...
 
 
 class InstanceStateRepository(Protocol):
@@ -1139,6 +1185,7 @@ class UnitOfWork(Protocol):
     groups: GroupRepository
     activations: ActivationTokenRepository
     sessions: SessionRepository
+    identities: IdentityRepository
     instance: InstanceStateRepository
     secrets: SecretRepository
     providers: ProviderRepository

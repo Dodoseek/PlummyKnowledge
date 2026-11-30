@@ -10,6 +10,12 @@ separately.
 
 ## [Unreleased]
 
+### Changed
+
+- The audit events `auth.login.succeeded` and `auth.login.failed` carry `details.method` (`password`, and `oidc`
+  for sign-in through the identity provider once it ships), and sessions record their sign-in method. Migration
+  `0018` adds the `user_identities` table and `sessions.auth_method`; existing sessions are password sign-ins.
+
 ## [1.0.1] - 2026-11-30
 
 ### Security

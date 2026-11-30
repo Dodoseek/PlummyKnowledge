@@ -33,6 +33,7 @@ from plummy.application.ports import (
     EncryptedSecret,
     GenerationRunRepository,
     GroupRepository,
+    IdentityRepository,
     IndexingStats,
     IngestionJobRepository,
     InstanceStateRepository,
@@ -83,11 +84,13 @@ from plummy.domain.documents import (
     VersionStatus,
 )
 from plummy.domain.identity import (
+    AuthMethod,
     Group,
     InstanceState,
     SessionRevokeReason,
     SystemRole,
     User,
+    UserIdentity,
     UserSession,
     UserStatus,
 )
@@ -134,6 +137,7 @@ from plummy.infrastructure.db.models import (
     SessionModel,
     SyncJobModel,
     UserGroupModel,
+    UserIdentityModel,
     UserModel,
     UserRoleModel,
 )
@@ -195,6 +199,19 @@ def _session(row: SessionModel) -> UserSession:
         revoke_reason=SessionRevokeReason(row.revoke_reason) if row.revoke_reason else None,
         user_agent=row.user_agent,
         ip_address=str(row.ip_address) if row.ip_address is not None else None,
+        auth_method=AuthMethod(row.auth_method),
+    )
+
+
+def _identity(row: UserIdentityModel) -> UserIdentity:
+    return UserIdentity(
+        id=row.id,
+        user_id=row.user_id,
+        issuer=row.issuer,
+        subject=row.subject,
+        email=row.email,
+        created_at=row.created_at,
+        last_login_at=row.last_login_at,
     )
 
 
@@ -591,6 +608,7 @@ class SqlSessionRepository:
                 expires_at=session.expires_at,
                 user_agent=session.user_agent,
                 ip_address=session.ip_address,
+                auth_method=session.auth_method.value,
             )
         )
         await self._db.flush()
@@ -654,6 +672,53 @@ class SqlSessionRepository:
             .returning(SessionModel.id)
         )
         return len(result.scalars().all())
+
+
+class SqlIdentityRepository:
+    def __init__(self, session: AsyncSession) -> None:
+        self._db = session
+
+    async def get_by_subject(self, issuer: str, subject: str) -> UserIdentity | None:
+        row = await self._db.scalar(
+            select(UserIdentityModel).where(
+                UserIdentityModel.issuer == issuer, UserIdentityModel.subject == subject
+            )
+        )
+        return _identity(row) if row is not None else None
+
+    async def get_for_user(self, user_id: UUID, issuer: str) -> UserIdentity | None:
+        row = await self._db.scalar(
+            select(UserIdentityModel).where(
+                UserIdentityModel.user_id == user_id, UserIdentityModel.issuer == issuer
+            )
+        )
+        return _identity(row) if row is not None else None
+
+    async def add(self, identity: UserIdentity) -> None:
+        self._db.add(
+            UserIdentityModel(
+                id=identity.id,
+                user_id=identity.user_id,
+                issuer=identity.issuer,
+                subject=identity.subject,
+                email=identity.email,
+                created_at=identity.created_at,
+                last_login_at=identity.last_login_at,
+            )
+        )
+        try:
+            await self._db.flush()
+        except IntegrityError as exc:
+            if "uq_user_identities_" in str(exc.orig):
+                raise UniqueViolationError("uq_user_identities") from None
+            raise
+
+    async def record_login(self, identity_id: UUID, *, at: datetime, email: str | None) -> None:
+        await self._db.execute(
+            update(UserIdentityModel)
+            .where(UserIdentityModel.id == identity_id)
+            .values(last_login_at=at, email=email)
+        )
 
 
 class SqlInstanceStateRepository:
@@ -2576,6 +2641,7 @@ class SqlAlchemyUnitOfWork:
     groups: GroupRepository
     activations: ActivationTokenRepository
     sessions: SessionRepository
+    identities: IdentityRepository
     instance: InstanceStateRepository
     secrets: SecretRepository
     providers: ProviderRepository
@@ -2608,6 +2674,7 @@ class SqlAlchemyUnitOfWork:
         self.groups = SqlGroupRepository(session)
         self.activations = SqlActivationTokenRepository(session)
         self.sessions = SqlSessionRepository(session)
+        self.identities = SqlIdentityRepository(session)
         self.instance = SqlInstanceStateRepository(session)
         self.secrets = SqlSecretRepository(session)
         self.providers = SqlProviderRepository(session)

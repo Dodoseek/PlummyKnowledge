@@ -350,7 +350,11 @@ RP-initiated logout — вне фазы.
 - **Выполнено:** 14.0 (ADR-026 утверждён), 14.1 (спецификации: SECURITY_MODEL §4.7, audit и threat model;
   API_CONTRACTS — маршруты с пометкой **Планируется**; DATABASE_SCHEMA; DEPLOYMENT §3, §7.6), 14.2 (настройки
   `OIDC_*` и `PASSWORD_LOGIN_ENABLED`, назначение `identity`, порт `IdentityProvider`, `OidcClient` на `PyJWT`;
-  `test_oidc_client.py` против фейкового IdP — подделанные и враждебные ID token).
+  `test_oidc_client.py` против фейкового IdP — подделанные и враждебные ID token), 14.3 (миграция `0018`,
+  `application/auth/oidc.py` — start и callback, связывание `link_only`/`auto`, `sessions.auth_method`, поле
+  `method` в audit входа; `test_oidc_sign_in.py` на PostgreSQL и Redis — повтор `state`, нет или чужая cookie
+  привязки, `email_verified=false`, чужой домен, смена email, другой `sub` с тем же email, отключённый
+  пользователь, `return_to` вне списка, лимит start).
 - **Выход:** вход через корпоративный IdP с E2E в CI; **релиз 1.1.0**.
 
 ## 3. Релизы (§19)

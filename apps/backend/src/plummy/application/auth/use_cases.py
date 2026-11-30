@@ -15,7 +15,7 @@ from plummy.application.ports import Clock, PasswordHasher, UnitOfWorkFactory
 from plummy.application.security import ClientInfo, SecurityContext
 from plummy.core.security import hash_token, is_well_formed_token
 from plummy.domain.audit import ActorType, AuditAction, AuditEntry, AuditOutcome
-from plummy.domain.identity import SessionRevokeReason, SessionState, canonical_login_email
+from plummy.domain.identity import AuthMethod, SessionRevokeReason, SessionState, canonical_login_email
 
 INVALID_CREDENTIALS_MESSAGE = "Invalid email or password."
 
@@ -90,7 +90,7 @@ class Login:
                         target_id=user.id if user else None,
                         ip_address=command.client.ip_address,
                         user_agent=command.client.user_agent,
-                        details={"reason": reason},
+                        details={"method": AuthMethod.PASSWORD.value, "reason": reason},
                     )
                 )
                 await uow.commit()
@@ -118,6 +118,7 @@ class Login:
                     target_id=issued.context.session_id,
                     ip_address=command.client.ip_address,
                     user_agent=command.client.user_agent,
+                    details={"method": AuthMethod.PASSWORD.value},
                 )
             )
             await uow.commit()
