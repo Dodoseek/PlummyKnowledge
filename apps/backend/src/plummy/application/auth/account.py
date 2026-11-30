@@ -12,12 +12,17 @@ from uuid import UUID
 from plummy.application.audit import by_user
 from plummy.application.auth.sessions import IssuedSession, SessionIssuer
 from plummy.application.auth.throttle import AttemptThrottle
-from plummy.application.errors import AuthenticationRequiredError, InvalidInputError, NotFoundError
+from plummy.application.errors import (
+    AuthenticationRequiredError,
+    InvalidInputError,
+    NotFoundError,
+    PasswordNotSetError,
+)
 from plummy.application.ports import Clock, PasswordHasher, UnitOfWorkFactory
 from plummy.application.security import ClientInfo, SecurityContext
 from plummy.application.setup.validation import validate_password
 from plummy.domain.audit import AuditAction, AuditOutcome
-from plummy.domain.identity import SessionRevokeReason, SessionState, UserSession
+from plummy.domain.identity import SessionRevokeReason, SessionState, UserSession, UserStatus
 
 SESSION_NOT_FOUND = "Session not found."
 
@@ -99,8 +104,11 @@ class ChangePassword:
         await self._throttle.before_login(ip_address=command.client.ip_address, email=context.email)
         async with self._uow() as uow:
             user = await uow.users.get(context.user_id)
-        if user is None or not user.can_sign_in:
+        if user is None or user.deleted_at is not None or user.status is not UserStatus.ACTIVE:
             raise AuthenticationRequiredError()
+        if user.password_hash is None:
+            # Signs in through the identity provider only (ADR-026 §5): nothing to change.
+            raise PasswordNotSetError()
         if not await self._hasher.verify(user.password_hash, command.current_password):
             await self._throttle.login_failed(email=context.email)
             async with self._uow() as uow:

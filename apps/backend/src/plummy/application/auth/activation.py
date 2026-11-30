@@ -13,7 +13,7 @@ from uuid import UUID
 
 from plummy.application.auth.sessions import IssuedSession, SessionIssuer
 from plummy.application.auth.throttle import AttemptThrottle
-from plummy.application.errors import ActivationTokenInvalidError
+from plummy.application.errors import ActivationTokenInvalidError, PasswordLoginDisabledError
 from plummy.application.ports import Clock, PasswordHasher, UnitOfWork, UnitOfWorkFactory
 from plummy.application.security import ClientInfo
 from plummy.application.setup.validation import validate_password
@@ -58,11 +58,17 @@ class ActivateAccount:
         hasher: PasswordHasher,
         throttle: AttemptThrottle,
         issuer: SessionIssuer,
+        *,
+        password_login_enabled: bool = True,
     ) -> None:
         self._uow, self._clock, self._hasher = uow, clock, hasher
         self._throttle, self._issuer = throttle, issuer
+        self._enabled = password_login_enabled
 
     async def execute(self, command: ActivateCommand) -> IssuedSession:
+        if not self._enabled:
+            # A password would be of no use (ADR-026 §6); invited users sign in through the identity provider.
+            raise PasswordLoginDisabledError()
         await self._throttle.before_activation(ip_address=command.client.ip_address)
         try:
             return await self._activate(command)

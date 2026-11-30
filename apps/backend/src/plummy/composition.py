@@ -147,6 +147,7 @@ from plummy.application.system.use_cases import (
     AllowlistEntryView,
     GetInstanceSettings,
     InstanceSettingsView,
+    OidcSettingsView,
     SecretsSettingsView,
 )
 from plummy.application.users.use_cases import (
@@ -178,7 +179,7 @@ from plummy.infrastructure.db.unit_of_work import SqlAlchemyUnitOfWorkFactory
 from plummy.infrastructure.db.vector_index import PgVectorIndexManager
 from plummy.infrastructure.http.egress_audit import EgressDenialAuditor
 from plummy.infrastructure.http.safe_client import SafeHttpClient
-from plummy.infrastructure.identity.oidc import OidcClient
+from plummy.infrastructure.identity.oidc import OidcClient, ProviderMetadata
 from plummy.infrastructure.integrations.ai.factory import HttpProviderGateway
 from plummy.infrastructure.integrations.sources.google_common import GoogleEndpoints
 from plummy.infrastructure.integrations.sources.google_drive import GoogleDriveConnector
@@ -710,6 +711,17 @@ def identity_provider(settings: Settings, http: SafeHttpClient) -> OidcClient | 
     )
 
 
+async def check_identity_provider(settings: Settings) -> ProviderMetadata | None:
+    """Discovery of the configured identity provider through the network policy (``plummy.cli oidc check``);
+    ``None`` when OIDC is not configured. Raises :class:`IdentityProviderError` with a fixed reason."""
+    http = SafeHttpClient(load_egress_policy(settings))
+    try:
+        client = identity_provider(settings, http)
+        return await client.metadata() if client is not None else None
+    finally:
+        await http.aclose()
+
+
 def oidc_policy(settings: Settings) -> OidcPolicy | None:
     if settings.oidc_issuer is None or settings.oidc_redirect_uri is None or not settings.oidc_configured:
         return None
@@ -766,6 +778,16 @@ def instance_settings_view(
         google_drive_configured=settings.google_drive_configured,
         microsoft_365_configured=settings.microsoft_365_configured,
         oauth_redirect_uri=settings.oauth_redirect_uri,
+        password_login_enabled=settings.password_login_enabled,
+        oidc=OidcSettingsView(
+            enabled=settings.oidc_configured,
+            issuer=settings.oidc_issuer,
+            display_name=settings.oidc_display_name,
+            provisioning=settings.oidc_provisioning.value,
+            allowed_email_domains=tuple(settings.oidc_allowed_email_domains),
+            redirect_uri=settings.oidc_redirect_uri,
+            client_secret_configured=settings.oidc_client_secret is not None,
+        ),
         network_allowlist=tuple(
             AllowlistEntryView(
                 name=entry.name,
@@ -829,13 +851,17 @@ def build_resources(
     sign_in_states = RedisSignInStateStore(redis)
     auth = AuthServices(
         authenticate=AuthenticateSession(uow, clock, policy),
-        login=Login(uow, clock, hasher, throttle, issuer),
+        login=Login(
+            uow, clock, hasher, throttle, issuer, password_login_enabled=settings.password_login_enabled
+        ),
         logout=Logout(uow, clock),
         setup_status=GetSetupStatus(uow, web_setup_enabled=web_setup_enabled),
         initialize=InitializeInstance(
             uow, clock, hasher, throttle, issuer, web_setup_enabled=web_setup_enabled
         ),
-        activate=ActivateAccount(uow, clock, hasher, throttle, issuer),
+        activate=ActivateAccount(
+            uow, clock, hasher, throttle, issuer, password_login_enabled=settings.password_login_enabled
+        ),
         list_sessions=ListMySessions(uow, clock, issuer),
         revoke_session=RevokeMySession(uow, clock),
         change_password=ChangePassword(uow, clock, hasher, throttle, issuer),
@@ -843,7 +869,7 @@ def build_resources(
         oidc_start=StartSignIn(identity, sign_in_policy, sign_in_states, throttle, clock),
         oidc_callback=CompleteSignIn(uow, clock, identity, sign_in_policy, sign_in_states, throttle, issuer),
     )
-    links = ActivationLinks(settings.public_url)
+    links = ActivationLinks(settings.public_url, enabled=settings.password_login_enabled)
     admin = AdminServices(
         users=UserServices(
             list=ListUsers(uow),

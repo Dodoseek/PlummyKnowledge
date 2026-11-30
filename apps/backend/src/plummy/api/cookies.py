@@ -1,4 +1,5 @@
-"""Session cookie (ADR-013 §1): ``__Host-pk_session``, or ``pk_session`` for plain-HTTP development."""
+"""Session cookie (ADR-013 §1): ``__Host-pk_session``, or ``pk_session`` for plain-HTTP development; the
+binding cookie of a sign-in through the identity provider (ADR-026 §2): ``__Host-pk_oidc`` / ``pk_oidc``."""
 
 from __future__ import annotations
 
@@ -11,6 +12,9 @@ from plummy.core.security import is_well_formed_token
 
 SECURE_COOKIE_NAME = "__Host-pk_session"
 INSECURE_COOKIE_NAME = "pk_session"
+SECURE_BINDING_COOKIE_NAME = "__Host-pk_oidc"
+INSECURE_BINDING_COOKIE_NAME = "pk_oidc"
+BINDING_COOKIE_MAX_AGE = 600  # the lifetime of the sign-in's ``state``
 
 
 def session_cookie_name(settings: Settings) -> str:
@@ -40,6 +44,37 @@ def set_session_cookie(
 def clear_session_cookie(response: Response, settings: Settings) -> None:
     response.delete_cookie(
         session_cookie_name(settings),
+        path="/",
+        secure=settings.session_cookie_secure,
+        httponly=True,
+        samesite="lax",
+    )
+
+
+def binding_cookie_name(settings: Settings) -> str:
+    return SECURE_BINDING_COOKIE_NAME if settings.session_cookie_secure else INSECURE_BINDING_COOKIE_NAME
+
+
+def read_binding_cookie(request: Request, settings: Settings) -> str | None:
+    return request.cookies.get(binding_cookie_name(settings))
+
+
+def set_binding_cookie(response: Response, settings: Settings, value: str) -> None:
+    # ``Lax``: sent on the top-level navigation back from the identity provider.
+    response.set_cookie(
+        binding_cookie_name(settings),
+        value,
+        max_age=BINDING_COOKIE_MAX_AGE,
+        path="/",
+        secure=settings.session_cookie_secure,
+        httponly=True,
+        samesite="lax",
+    )
+
+
+def clear_binding_cookie(response: Response, settings: Settings) -> None:
+    response.delete_cookie(
+        binding_cookie_name(settings),
         path="/",
         secure=settings.session_cookie_secure,
         httponly=True,

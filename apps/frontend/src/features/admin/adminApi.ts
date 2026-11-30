@@ -30,7 +30,7 @@ export interface ActivationLink {
 
 export interface CreatedUser {
   user: UserDetails;
-  activation: ActivationLink;
+  activation: ActivationLink | null; // null when password sign-in is off (ADR-026 §6)
 }
 
 export interface UserListParams {

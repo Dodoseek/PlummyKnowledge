@@ -551,6 +551,23 @@
         "title": "AuditOutcome",
         "type": "string"
       },
+      "AuthSettings": {
+        "properties": {
+          "oidc": {
+            "$ref": "#/components/schemas/OidcSettings"
+          },
+          "password_login_enabled": {
+            "title": "Password Login Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "password_login_enabled",
+          "oidc"
+        ],
+        "title": "AuthSettings",
+        "type": "object"
+      },
       "AvailabilityResponse": {
         "properties": {
           "available": {
@@ -815,6 +832,19 @@
           "viewer_route"
         ],
         "title": "CitationResponse",
+        "type": "object"
+      },
+      "ClientSecretState": {
+        "properties": {
+          "configured": {
+            "title": "Configured",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "configured"
+        ],
+        "title": "ClientSecretState",
         "type": "object"
       },
       "ConnectionTestResponse": {
@@ -1448,7 +1478,14 @@
       "CreatedUserResponse": {
         "properties": {
           "activation": {
-            "$ref": "#/components/schemas/ActivationLinkResponse"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ActivationLinkResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "user": {
             "$ref": "#/components/schemas/UserDetailsResponse"
@@ -2376,6 +2413,9 @@
             "title": "App Env",
             "type": "string"
           },
+          "auth": {
+            "$ref": "#/components/schemas/AuthSettings"
+          },
           "connectors": {
             "$ref": "#/components/schemas/ConnectorsSettings"
           },
@@ -2412,7 +2452,8 @@
           "api_docs_enabled",
           "secrets",
           "network",
-          "connectors"
+          "connectors",
+          "auth"
         ],
         "title": "InstanceSettingsResponse",
         "type": "object"
@@ -3155,6 +3196,96 @@
           "authorization_url"
         ],
         "title": "OAuthStartResponse",
+        "type": "object"
+      },
+      "OidcConfigResponse": {
+        "description": "What the login page shows (ADR-026 §7): no issuer, client or secret.",
+        "properties": {
+          "display_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Name"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "password_login_enabled": {
+            "title": "Password Login Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled",
+          "display_name",
+          "password_login_enabled"
+        ],
+        "title": "OidcConfigResponse",
+        "type": "object"
+      },
+      "OidcSettings": {
+        "properties": {
+          "allowed_email_domains": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Allowed Email Domains",
+            "type": "array"
+          },
+          "client_secret": {
+            "$ref": "#/components/schemas/ClientSecretState"
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "issuer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Issuer"
+          },
+          "provisioning": {
+            "title": "Provisioning",
+            "type": "string"
+          },
+          "redirect_uri": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Redirect Uri"
+          }
+        },
+        "required": [
+          "enabled",
+          "issuer",
+          "display_name",
+          "provisioning",
+          "allowed_email_domains",
+          "redirect_uri",
+          "client_secret"
+        ],
+        "title": "OidcSettings",
         "type": "object"
       },
       "PermissionListResponse": {
@@ -3901,6 +4032,11 @@
       "SessionItem": {
         "description": "One of the user's own sessions. Token hashes are never exposed.",
         "properties": {
+          "auth_method": {
+            "description": "How the session was established: `password` or `oidc` (ADR-026).",
+            "title": "Auth Method",
+            "type": "string"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -3955,7 +4091,8 @@
           "expires_at",
           "user_agent",
           "ip_address",
-          "current"
+          "current",
+          "auth_method"
         ],
         "title": "SessionItem",
         "type": "object"
@@ -6040,6 +6177,152 @@
           }
         },
         "summary": "Me",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/oidc/callback": {
+      "get": {
+        "description": "Public: the browser comes back from the identity provider. Success sets the session cookie and goes\nto the saved path; any refusal goes to ``/login?error=<code>``. The binding cookie is always removed.",
+        "operationId": "oidc_callback_api_v1_auth_oidc_callback_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "State"
+            }
+          },
+          {
+            "in": "query",
+            "name": "code",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Code"
+            }
+          },
+          {
+            "in": "query",
+            "name": "error",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Error"
+            }
+          }
+        ],
+        "responses": {
+          "302": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "The identity provider is not configured"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Oidc Callback",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/oidc/config": {
+      "get": {
+        "description": "Public: what the login page offers.",
+        "operationId": "oidc_config_api_v1_auth_oidc_config_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OidcConfigResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Oidc Config",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/oidc/start": {
+      "get": {
+        "description": "Public: redirects to the identity provider and sets the binding cookie (``oidc`` limit).",
+        "operationId": "oidc_start_api_v1_auth_oidc_start_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "return_to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Return To"
+            }
+          }
+        ],
+        "responses": {
+          "302": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "The identity provider is not configured"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Oidc Start",
         "tags": [
           "auth"
         ]

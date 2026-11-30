@@ -10,6 +10,7 @@ from pydantic import BaseModel
 from plummy.api.dependencies import ResourcesDep
 from plummy.api.security import require_permission
 from plummy.application.security import SecurityContext
+from plummy.application.system.use_cases import InstanceSettingsView
 from plummy.domain.identity import Permission
 
 router = APIRouter(prefix="/system", tags=["system"])
@@ -51,6 +52,25 @@ class ConnectorsSettings(BaseModel):
     microsoft_365: ConnectorSettings
 
 
+class ClientSecretState(BaseModel):
+    configured: bool
+
+
+class OidcSettings(BaseModel):
+    enabled: bool
+    issuer: str | None
+    display_name: str
+    provisioning: str
+    allowed_email_domains: list[str]
+    redirect_uri: str | None  # what to register at the identity provider
+    client_secret: ClientSecretState
+
+
+class AuthSettings(BaseModel):
+    password_login_enabled: bool
+    oidc: OidcSettings
+
+
 class InstanceSettingsResponse(BaseModel):
     app_env: str
     public_url: str | None
@@ -60,6 +80,7 @@ class InstanceSettingsResponse(BaseModel):
     secrets: SecretsSettings
     network: NetworkSettings
     connectors: ConnectorsSettings
+    auth: AuthSettings
 
 
 @router.get("/settings", response_model=InstanceSettingsResponse)
@@ -99,5 +120,22 @@ async def get_instance_settings(context: Reader, resources: ResourcesDep) -> Ins
             microsoft_365=ConnectorSettings(
                 configured=view.microsoft_365_configured, redirect_uri=view.oauth_redirect_uri
             ),
+        ),
+        auth=_auth(view),
+    )
+
+
+def _auth(view: InstanceSettingsView) -> AuthSettings:
+    oidc = view.oidc
+    return AuthSettings(
+        password_login_enabled=view.password_login_enabled,
+        oidc=OidcSettings(
+            enabled=oidc.enabled,
+            issuer=oidc.issuer,
+            display_name=oidc.display_name,
+            provisioning=oidc.provisioning,
+            allowed_email_domains=list(oidc.allowed_email_domains),
+            redirect_uri=oidc.redirect_uri,
+            client_secret=ClientSecretState(configured=oidc.client_secret_configured),
         ),
     )

@@ -354,7 +354,9 @@ RP-initiated logout — вне фазы.
   `application/auth/oidc.py` — start и callback, связывание `link_only`/`auto`, `sessions.auth_method`, поле
   `method` в audit входа; `test_oidc_sign_in.py` на PostgreSQL и Redis — повтор `state`, нет или чужая cookie
   привязки, `email_verified=false`, чужой домен, смена email, другой `sub` с тем же email, отключённый
-  пользователь, `return_to` вне списка, лимит start).
+  пользователь, `return_to` вне списка, лимит start), 14.4 (маршруты `auth/oidc/config|start|callback`, cookie
+  привязки, `PASSWORD_LOGIN_ENABLED` — вход, активация и ссылки, `password_not_set`, `SessionItem.auth_method`,
+  раздел `auth` в `system/settings`, CLI `oidc check`, переменные в `compose.prod.yaml`; `test_oidc_api.py`).
 - **Выход:** вход через корпоративный IdP с E2E в CI; **релиз 1.1.0**.
 
 ## 3. Релизы (§19)

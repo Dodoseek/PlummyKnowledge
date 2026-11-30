@@ -9,6 +9,7 @@ from plummy.application.auth.throttle import AttemptThrottle
 from plummy.application.errors import (
     AuthenticationRequiredError,
     InvalidCredentialsError,
+    PasswordLoginDisabledError,
     SessionRevokedError,
 )
 from plummy.application.ports import Clock, PasswordHasher, UnitOfWorkFactory
@@ -64,11 +65,17 @@ class Login:
         hasher: PasswordHasher,
         throttle: AttemptThrottle,
         issuer: SessionIssuer,
+        *,
+        password_login_enabled: bool = True,
     ) -> None:
         self._uow, self._clock, self._hasher = uow, clock, hasher
         self._throttle, self._issuer = throttle, issuer
+        self._enabled = password_login_enabled
 
     async def execute(self, command: LoginCommand) -> IssuedSession:
+        if not self._enabled:
+            # Before any password check (ADR-026 §6): users sign in through the identity provider.
+            raise PasswordLoginDisabledError()
         email = canonical_login_email(command.email)
         await self._throttle.before_login(ip_address=command.client.ip_address, email=email)
         async with self._uow() as uow:

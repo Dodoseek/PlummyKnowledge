@@ -46,6 +46,7 @@ from plummy.application.evaluation.dataset import DatasetError, parse_dataset
 from plummy.application.evaluation.runner import DEFAULT_KS, EvalOptions, operator_context
 from plummy.application.maintenance.audit_retention import PruneAuditLog
 from plummy.application.maintenance.deletions import DeletionExport, DeletionsFileError
+from plummy.application.ports import IdentityProviderError
 from plummy.application.retrieval.model import (
     DEFAULT_KEYWORD_WEIGHT,
     DEFAULT_RRF_K,
@@ -64,6 +65,7 @@ from plummy.composition import (
     build_cli_services,
     build_evaluation_services,
     build_restore_services,
+    check_identity_provider,
 )
 from plummy.core.config import ConfigurationError, Settings, get_settings
 from plummy.domain.secrets import is_valid_key_id
@@ -175,6 +177,10 @@ def _parser() -> argparse.ArgumentParser:
     database_commands = database.add_subparsers(dest="command", required=True)
     database_commands.add_parser(
         "grant-runtime", help="reset the privileges of DATABASE_RUNTIME_ROLE; run by migrate after upgrades"
+    )
+    oidc = groups.add_parser("oidc", help="sign-in through the identity provider (ADR-026)")
+    oidc.add_subparsers(dest="command", required=True).add_parser(
+        "check", help="read the provider's discovery document through the network policy"
     )
     evaluation = groups.add_parser("eval", help="retrieval evaluation (docs/evaluation/)")
     eval_commands = evaluation.add_subparsers(dest="command", required=True)
@@ -463,6 +469,24 @@ async def _grant_runtime(settings: Settings, out: TextIO) -> None:
     )
 
 
+async def _oidc_check(settings: Settings, out: TextIO) -> None:
+    try:
+        metadata = await check_identity_provider(settings)
+    except IdentityProviderError as exc:
+        raise CliError(f"identity provider: {exc}") from None
+    if metadata is None:
+        raise CliError(
+            "OIDC is not configured (OIDC_ISSUER, OIDC_CLIENT_ID, OIDC_CLIENT_SECRET_FILE, PUBLIC_URL)"
+        )
+    print(f"Issuer: {metadata.issuer}", file=out)
+    print(f"Authorization endpoint: {metadata.authorization_endpoint}", file=out)
+    print(f"Token endpoint: {metadata.token_endpoint}", file=out)
+    print(f"Keys: {metadata.jwks_uri}", file=out)
+    print(f"Redirect URI to register: {settings.oidc_redirect_uri}", file=out)
+    print(f"Provisioning: {settings.oidc_provisioning.value}", file=out)
+    print(f"Password sign-in: {'enabled' if settings.password_login_enabled else 'disabled'}", file=out)
+
+
 def _key_id(value: str) -> str:
     if not is_valid_key_id(value):
         raise argparse.ArgumentTypeError("must be 1-32 characters of [A-Za-z0-9._-]")
@@ -650,6 +674,9 @@ def main(
             return 0
         if args.group == "db":
             asyncio.run(_grant_runtime(resolved, out))
+            return 0
+        if args.group == "oidc":
+            asyncio.run(_oidc_check(resolved, out))
             return 0
         if args.group == "maintenance":
             asyncio.run(_maintenance(args, resolved, out, err, inp, maintenance_factory))

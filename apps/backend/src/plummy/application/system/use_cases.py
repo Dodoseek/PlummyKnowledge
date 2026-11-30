@@ -28,6 +28,19 @@ class AllowlistEntryView:
 
 
 @dataclass(frozen=True, slots=True)
+class OidcSettingsView:
+    """The identity provider of the sign-in (ADR-026 §7): never the client secret itself."""
+
+    enabled: bool = False
+    issuer: str | None = None
+    display_name: str = "SSO"
+    provisioning: str = "link_only"
+    allowed_email_domains: tuple[str, ...] = ()
+    redirect_uri: str | None = None
+    client_secret_configured: bool = False
+
+
+@dataclass(frozen=True, slots=True)
 class InstanceSettingsView:
     """Only non-secret values; secrets and connection strings are never part of this view."""
 
@@ -43,6 +56,8 @@ class InstanceSettingsView:
     google_drive_configured: bool = False
     microsoft_365_configured: bool = False
     oauth_redirect_uri: str | None = None  # what to register as the redirect URI at the provider
+    password_login_enabled: bool = True
+    oidc: OidcSettingsView = OidcSettingsView()
 
 
 class GetInstanceSettings:

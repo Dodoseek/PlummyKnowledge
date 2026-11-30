@@ -20,6 +20,7 @@ from plummy.application.errors import (
     InvalidUserStateError,
     LastAdministratorError,
     NotFoundError,
+    PasswordLoginDisabledError,
     SelfModificationError,
 )
 from plummy.application.pagination import Page, PageRequest
@@ -77,15 +78,19 @@ class ActivationLink:
 @dataclass(frozen=True, slots=True)
 class CreatedUser:
     details: UserDetails
-    activation: ActivationLink
+    activation: ActivationLink | None  # None: password sign-in is off, the user signs in through the IdP
 
 
 class ActivationLinks:
     """Issues tokens and builds ``{PUBLIC_URL}/activate#token=…`` (a fragment is never sent to servers)."""
 
-    def __init__(self, public_url: str | None, ttl: timedelta = ACTIVATION_TOKEN_TTL) -> None:
+    def __init__(
+        self, public_url: str | None, ttl: timedelta = ACTIVATION_TOKEN_TTL, *, enabled: bool = True
+    ) -> None:
         self._base = (public_url or "").rstrip("/")
         self._ttl = ttl
+        # ``PASSWORD_LOGIN_ENABLED=false`` (ADR-026 §6): no links, invited users sign in through the IdP.
+        self.enabled = enabled
 
     async def issue(self, uow: UnitOfWork, user_id: UUID, *, now: datetime, by: UUID) -> ActivationLink:
         token = generate_token()
@@ -194,7 +199,11 @@ class CreateUser:
             except UniqueViolationError:
                 raise EmailTakenError("A user with this email already exists.") from None
             await uow.roles.set_user_roles(user.id, command.roles, granted_by=context.user_id)
-            link = await self._links.issue(uow, user.id, now=now, by=context.user_id)
+            link = (
+                await self._links.issue(uow, user.id, now=now, by=context.user_id)
+                if self._links.enabled
+                else None
+            )
             await uow.audit.record(
                 by_user(
                     context,
@@ -410,6 +419,8 @@ class ReissueActivation:
 
     async def execute(self, context: SecurityContext, client: ClientInfo, user_id: UUID) -> ActivationLink:
         context.require(Permission.USERS_MANAGE)
+        if not self._links.enabled:
+            raise PasswordLoginDisabledError()
         now = self._clock.now()
         async with self._uow() as uow:
             user = await _load_user(uow, user_id, for_update=True)

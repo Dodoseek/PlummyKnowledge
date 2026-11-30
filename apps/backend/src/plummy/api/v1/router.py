@@ -3,6 +3,7 @@ from fastapi import APIRouter, Depends
 from plummy.api.security import verify_origin
 from plummy.api.v1.assistants.router import router as assistants_router
 from plummy.api.v1.audit.router import router as audit_router
+from plummy.api.v1.auth.oidc import router as oidc_router
 from plummy.api.v1.auth.router import router as auth_router
 from plummy.api.v1.chat.router import router as chat_router
 from plummy.api.v1.conversations.router import router as conversations_router
@@ -24,6 +25,7 @@ router = APIRouter(prefix="/v1", dependencies=[Depends(verify_origin)])
 router.include_router(health_router)
 router.include_router(setup_router)
 router.include_router(auth_router)
+router.include_router(oidc_router)
 router.include_router(users_router)
 router.include_router(groups_router)
 router.include_router(roles_router)

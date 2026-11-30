@@ -1,0 +1,303 @@
+"""``/api/v1/auth/oidc/*``, ``PASSWORD_LOGIN_ENABLED`` and ``password_not_set`` over HTTP (ADR-026,
+API_CONTRACTS §2.2) on real PostgreSQL and Redis, with the real ``OidcClient`` against a fake provider."""
+
+from __future__ import annotations
+
+import asyncio
+import io
+from collections.abc import AsyncIterator, Callable
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+from urllib.parse import parse_qs, urlsplit
+
+import httpx
+import pytest
+
+from plummy.cli.app import main
+from tests.fake_http import serve
+from tests.fake_oidc import CLIENT_ID, CLIENT_SECRET, FakeOidc, identity_config
+from tests.integration.harness import ADMIN_EMAIL, ADMIN_PASSWORD, Harness, running_auth_app
+from tests.integration.rbac import CSRF_HEADER, invite, login, setup_admin_client
+
+pytestmark = pytest.mark.integration
+
+V1 = "/api/v1"
+SESSION_COOKIE = "__Host-pk_session"
+BINDING_COOKIE = "__Host-pk_oidc"
+EMAIL = "ada@example.com"
+
+
+@dataclass
+class Env:
+    harness: Harness
+    fake: FakeOidc
+
+    @property
+    def admin(self) -> httpx.AsyncClient:
+        return self.harness.client
+
+
+AppFactory = Callable[..., AbstractAsyncContextManager[Env]]
+
+
+@pytest.fixture
+def oidc_app(
+    migrated_database_url: str, redis_url: str, clean_rate_limits: None, tmp_path: Path
+) -> AppFactory:
+    @asynccontextmanager
+    async def start(**overrides: Any) -> AsyncIterator[Env]:
+        fake = FakeOidc()
+        async with serve(fake.handle) as server:
+            fake.port = server.port
+            config = tmp_path / "plummy.toml"
+            config.write_text(identity_config(server.port))
+            settings: dict[str, Any] = {
+                "config_file": config,
+                "oidc_issuer": fake.issuer,
+                "oidc_client_id": CLIENT_ID,
+                "oidc_client_secret": CLIENT_SECRET,
+                "oidc_display_name": "Acme SSO",
+                **overrides,
+            }
+            async with running_auth_app(
+                migrated_database_url, redis_url, tmp_path / "bootstrap", **settings
+            ) as harness:
+                await setup_admin_client(harness)
+                yield Env(harness=harness, fake=fake)
+
+    return start
+
+
+@pytest.fixture
+async def env(oidc_app: AppFactory) -> AsyncIterator[Env]:
+    async with oidc_app() as running:
+        yield running
+
+
+async def _start(browser: httpx.AsyncClient, return_to: str | None = None) -> httpx.Response:
+    params = {"return_to": return_to} if return_to else {}
+    return await browser.get(f"{V1}/auth/oidc/start", params=params)
+
+
+async def _sign_in(
+    env: Env, browser: httpx.AsyncClient, return_to: str | None = None, **claims: Any
+) -> httpx.Response:
+    started = await _start(browser, return_to)
+    assert started.status_code == 302, started.text
+    location = started.headers["location"]
+    code = env.fake.authorize(location, **claims)
+    state = parse_qs(urlsplit(location).query)["state"][0]
+    return await browser.get(f"{V1}/auth/oidc/callback", params={"code": code, "state": state})
+
+
+def _set_cookies(response: httpx.Response) -> dict[str, str]:
+    """``Set-Cookie`` headers by cookie name."""
+    return {header.split("=", 1)[0]: header for header in response.headers.get_list("set-cookie")}
+
+
+# --- config -------------------------------------------------------------------------------------------
+
+
+async def test_config_tells_the_login_page_what_to_offer(env: Env) -> None:
+    async with env.harness.new_client() as anonymous:
+        response = await anonymous.get(f"{V1}/auth/oidc/config")
+    assert response.status_code == 200
+    assert response.json() == {"enabled": True, "display_name": "Acme SSO", "password_login_enabled": True}
+    assert response.headers["cache-control"] == "no-store"
+
+
+async def test_without_a_provider_config_is_disabled_and_the_legs_are_not_found(harness: Harness) -> None:
+    async with harness.new_client() as anonymous:
+        config = await anonymous.get(f"{V1}/auth/oidc/config")
+        start = await anonymous.get(f"{V1}/auth/oidc/start")
+        callback = await anonymous.get(f"{V1}/auth/oidc/callback", params={"state": "s" * 43, "code": "c"})
+    assert config.json() == {"enabled": False, "display_name": None, "password_login_enabled": True}
+    assert (start.status_code, start.json()["code"]) == (404, "not_found")
+    assert (callback.status_code, callback.json()["code"]) == (404, "not_found")
+
+
+# --- the browser round trip -----------------------------------------------------------------------------
+
+
+async def test_start_redirects_to_the_provider_with_a_binding_cookie(env: Env) -> None:
+    async with env.harness.new_client() as browser:
+        response = await _start(browser)
+    assert response.status_code == 302
+    location = urlsplit(response.headers["location"])
+    assert f"{location.scheme}://{location.netloc}{location.path}" == env.fake.issuer + "/auth"
+    query = parse_qs(location.query)
+    assert query["redirect_uri"] == ["https://testserver/api/v1/auth/oidc/callback"]
+    assert query["code_challenge_method"] == ["S256"]
+    assert {"state", "nonce", "code_challenge"} <= query.keys()
+    cookie = _set_cookies(response)[BINDING_COOKIE].lower()
+    for attribute in ("httponly", "secure", "samesite=lax", "path=/", "max-age=600"):
+        assert attribute in cookie
+    assert response.headers["cache-control"] == "no-store"
+    assert response.headers["referrer-policy"] == "no-referrer"
+
+
+async def test_a_full_sign_in_sets_the_session_and_clears_the_binding(env: Env) -> None:
+    await invite(env.admin, EMAIL, display_name="Ada", roles=["member"])
+    async with env.harness.new_client() as browser:
+        callback = await _sign_in(env, browser, return_to="/chat", sub="ada-1", email=EMAIL)
+        assert callback.status_code == 302, callback.text
+        assert callback.headers["location"] == "/chat"
+        assert callback.headers["referrer-policy"] == "no-referrer"
+        cookies = _set_cookies(callback)
+        assert SESSION_COOKIE in cookies
+        assert "max-age=0" in cookies[BINDING_COOKIE].lower() or "expires=" in cookies[BINDING_COOKIE].lower()
+        assert BINDING_COOKIE not in browser.cookies
+
+        me = await browser.get(f"{V1}/auth/me")
+        assert me.status_code == 200
+        assert me.json()["user"]["email"] == EMAIL
+        browser.headers[CSRF_HEADER] = me.json()["csrf_token"]
+        sessions = (await browser.get(f"{V1}/auth/sessions")).json()["items"]
+        assert [item["auth_method"] for item in sessions] == ["oidc"]
+
+        # No password: changing it is a conflict, not a sign-out.
+        change = await browser.post(
+            f"{V1}/auth/password/change",
+            json={"current_password": "anything long enough", "new_password": "another long one 42"},
+        )
+        assert (change.status_code, change.json()["code"]) == (409, "password_not_set")
+        assert (await browser.get(f"{V1}/auth/me")).status_code == 200
+
+    sessions = (await env.admin.get(f"{V1}/auth/sessions")).json()["items"]
+    assert [item["auth_method"] for item in sessions] == ["password"]
+
+
+async def test_a_code_brought_into_another_browser_does_not_sign_it_in(env: Env) -> None:
+    """Login CSRF: the victim's browser has no binding cookie of the attacker's sign-in."""
+    await invite(env.admin, EMAIL, display_name="Ada")
+    async with env.harness.new_client() as attacker, env.harness.new_client() as victim:
+        started = await _start(attacker)
+        location = started.headers["location"]
+        code = env.fake.authorize(location, sub="ada-1", email=EMAIL)
+        state = parse_qs(urlsplit(location).query)["state"][0]
+        response = await victim.get(f"{V1}/auth/oidc/callback", params={"code": code, "state": state})
+        assert response.status_code == 302
+        assert response.headers["location"] == "/login?error=oidc_failed"
+        assert SESSION_COOKIE not in _set_cookies(response)
+        assert (await victim.get(f"{V1}/auth/me")).status_code == 401
+
+
+async def test_provider_errors_are_reduced_to_fixed_codes(env: Env) -> None:
+    async with env.harness.new_client() as browser:
+        started = await _start(browser)
+        state = parse_qs(urlsplit(started.headers["location"]).query)["state"][0]
+        response = await browser.get(
+            f"{V1}/auth/oidc/callback",
+            params={"state": state, "error": "access_denied", "error_description": "<script>secret</script>"},
+        )
+    assert response.headers["location"] == "/login?error=oidc_denied"
+    assert "secret" not in response.text
+    audit = str(await env.harness.sql("SELECT details FROM audit_logs WHERE action = 'auth.login.failed'"))
+    assert "secret" not in audit
+
+
+async def test_a_refused_first_sign_in_goes_back_to_the_login_page(env: Env) -> None:
+    async with env.harness.new_client() as browser:
+        response = await _sign_in(env, browser, sub="stranger", email="stranger@example.com")
+    assert response.headers["location"] == "/login?error=oidc_not_linked"
+    assert SESSION_COOKIE not in _set_cookies(response)
+
+
+async def test_start_and_callback_are_limited_per_address(env: Env) -> None:
+    async with env.harness.new_client() as browser:
+        for _ in range(30):
+            assert (await _start(browser)).status_code == 302
+        limited = await _start(browser)
+    assert (limited.status_code, limited.json()["code"]) == (429, "rate_limited")
+    assert "retry-after" in limited.headers
+
+
+# --- PASSWORD_LOGIN_ENABLED=false ------------------------------------------------------------------------
+
+
+async def test_password_sign_in_and_activation_links_can_be_turned_off(oidc_app: AppFactory) -> None:
+    async with oidc_app(password_login_enabled=False) as env:
+        async with env.harness.new_client() as browser:
+            refused = await login(browser, ADMIN_EMAIL, ADMIN_PASSWORD)
+            assert (refused.status_code, refused.json()["code"]) == (403, "password_login_disabled")
+            # Refused before the password is looked at: a wrong one gives the same answer.
+            wrong = await login(browser, ADMIN_EMAIL, "not the password at all")
+            assert (wrong.status_code, wrong.json()["code"]) == (403, "password_login_disabled")
+            config = await browser.get(f"{V1}/auth/oidc/config")
+            assert config.json()["password_login_enabled"] is False
+            activate = await browser.post(
+                f"{V1}/auth/activate", json={"token": "t" * 43, "password": "a long enough password"}
+            )
+            assert (activate.status_code, activate.json()["code"]) == (403, "password_login_disabled")
+
+        created = await env.admin.post(f"{V1}/users", json={"email": EMAIL, "display_name": "Ada"})
+        assert created.status_code == 201, created.text
+        assert created.json()["activation"] is None
+        assert await env.harness.sql("SELECT 1 FROM user_activation_tokens") == []
+        user_id = created.json()["user"]["id"]
+        reissue = await env.admin.post(f"{V1}/users/{user_id}/activation")
+        assert (reissue.status_code, reissue.json()["code"]) == (403, "password_login_disabled")
+
+        # The invited user signs in through the provider instead.
+        async with env.harness.new_client() as browser:
+            signed_in = await _sign_in(env, browser, sub="ada-1", email=EMAIL)
+            assert signed_in.headers["location"] == "/"
+            assert (await browser.get(f"{V1}/auth/me")).status_code == 200
+
+
+# --- Instance Settings and CLI ---------------------------------------------------------------------------
+
+
+async def test_system_settings_report_the_provider_without_its_secret(oidc_app: AppFactory) -> None:
+    async with oidc_app(oidc_provisioning="auto", oidc_allowed_email_domains=["example.com"]) as env:
+        response = await env.admin.get(f"{V1}/system/settings")
+    assert response.status_code == 200
+    assert response.json()["auth"] == {
+        "password_login_enabled": True,
+        "oidc": {
+            "enabled": True,
+            "issuer": env.fake.issuer,
+            "display_name": "Acme SSO",
+            "provisioning": "auto",
+            "allowed_email_domains": ["example.com"],
+            "redirect_uri": "https://testserver/api/v1/auth/oidc/callback",
+            "client_secret": {"configured": True},
+        },
+    }
+    assert CLIENT_SECRET not in response.text
+
+
+async def test_system_settings_without_a_provider(harness: Harness) -> None:
+    admin = await setup_admin_client(harness)
+    auth = (await admin.get(f"{V1}/system/settings")).json()["auth"]
+    assert auth["password_login_enabled"] is True
+    assert auth["oidc"]["enabled"] is False
+    assert auth["oidc"]["client_secret"] == {"configured": False}
+    assert auth["oidc"]["redirect_uri"] == "https://testserver/api/v1/auth/oidc/callback"
+
+
+def _cli(harness: Harness, *argv: str) -> tuple[int, str, str]:
+    out, err = io.StringIO(), io.StringIO()
+    code = main(list(argv), settings=harness.settings, stdout=out, stderr=err)
+    return code, out.getvalue(), err.getvalue()
+
+
+async def test_cli_checks_the_provider(env: Env) -> None:
+    code, out, err = await asyncio.to_thread(_cli, env.harness, "oidc", "check")
+    assert (code, err) == (0, "")
+    assert f"Issuer: {env.fake.issuer}" in out
+    assert "Redirect URI to register: https://testserver/api/v1/auth/oidc/callback" in out
+    assert CLIENT_SECRET not in out
+
+    env.fake.discovery_overrides["issuer"] = "https://impostor.example/realms/acme"
+    code, out, err = await asyncio.to_thread(_cli, env.harness, "oidc", "check")
+    assert code == 1
+    assert err.startswith("error: identity provider:")
+
+
+async def test_cli_reports_a_missing_configuration(harness: Harness) -> None:
+    code, _, err = await asyncio.to_thread(_cli, harness, "oidc", "check")
+    assert code == 1
+    assert "OIDC is not configured" in err

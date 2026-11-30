@@ -272,6 +272,7 @@ CLI на сервере (dev — в контейнере `migrate`, подроб
 ```bash
 docker compose run --rm migrate cat /var/lib/plummy/bootstrap/setup-token        # прочитать setup token
 docker compose run --rm migrate python -m plummy.cli setup status
+docker compose exec backend python -m plummy.cli oidc check                      # discovery IdP (ADR-026)
 docker compose run --rm migrate python -m plummy.cli setup init-token --rotate   # новый токен
 docker compose run --rm -it migrate python -m plummy.cli admin reset-password --email admin@example.com
 ```

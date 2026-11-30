@@ -100,7 +100,8 @@ class CreateUserRequest(_Request):
 
 class CreatedUserResponse(BaseModel):
     user: UserDetailsResponse
-    activation: ActivationLinkResponse
+    # null when password sign-in is off (PASSWORD_LOGIN_ENABLED=false): the user signs in through the IdP.
+    activation: ActivationLinkResponse | None
 
 
 class UpdateUserRequest(_Request):

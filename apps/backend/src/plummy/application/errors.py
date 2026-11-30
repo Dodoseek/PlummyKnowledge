@@ -146,6 +146,18 @@ class InvalidUserStateError(ConflictError):
     code = "invalid_user_state"
 
 
+class PasswordLoginDisabledError(PermissionDeniedError):
+    """Sign-in with a password is turned off on this installation; sign in through the identity provider."""
+
+    code = "password_login_disabled"
+
+
+class PasswordNotSetError(ConflictError):
+    """This account signs in through the identity provider only and has no password to change."""
+
+    code = "password_not_set"
+
+
 class ActivationTokenInvalidError(ApplicationError):
     """The activation link is invalid, expired or already used."""
 

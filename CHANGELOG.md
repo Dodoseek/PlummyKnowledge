@@ -10,11 +10,23 @@ separately.
 
 ## [Unreleased]
 
+### Added
+
+- Sign-in through the organization's OpenID Connect provider (ADR-026): `GET /api/v1/auth/oidc/config`,
+  `/auth/oidc/start` and `/auth/oidc/callback` (Authorization Code with PKCE, `state` bound to the browser by the
+  `__Host-pk_oidc` cookie, `nonce`). Configured with `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET_FILE`
+  and optional `OIDC_DISPLAY_NAME`, `OIDC_SCOPES`, `OIDC_PROVISIONING` (`link_only` | `auto`),
+  `OIDC_ALLOWED_EMAIL_DOMAINS`; `python -m plummy.cli oidc check` verifies the provider.
+- `PASSWORD_LOGIN_ENABLED=false` turns password sign-in off: `POST /auth/login` and `POST /auth/activate` answer
+  `403 password_login_disabled`, `POST /users` returns `"activation": null` and no activation links are issued.
+- `GET /system/settings` reports an `auth` section; `SessionItem` has `auth_method`. Changing the password of a
+  user without one answers `409 password_not_set`.
+
 ### Changed
 
-- The audit events `auth.login.succeeded` and `auth.login.failed` carry `details.method` (`password`, and `oidc`
-  for sign-in through the identity provider once it ships), and sessions record their sign-in method. Migration
-  `0018` adds the `user_identities` table and `sessions.auth_method`; existing sessions are password sign-ins.
+- The audit events `auth.login.succeeded` and `auth.login.failed` carry `details.method` (`password` or
+  `oidc`), and sessions record their sign-in method. Migration `0018` adds the `user_identities` table and
+  `sessions.auth_method`; existing sessions are password sign-ins.
 
 ## [1.0.1] - 2026-11-30
 

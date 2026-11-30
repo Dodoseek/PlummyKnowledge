@@ -228,7 +228,21 @@ async def test_instance_settings_are_read_only_and_secret_free(
     rendered = json.dumps(body)
     assert key_material not in rendered
     assert str(keyring_file) not in rendered
-    text = json.dumps({k: v for k, v in body.items() if k != "secrets"}).lower()
+    # ``auth`` names its flags ``password_login_enabled`` and ``client_secret.configured``: exact values only.
+    assert body["auth"] == {
+        "password_login_enabled": True,
+        "oidc": {
+            "enabled": False,
+            "issuer": None,
+            "display_name": "SSO",
+            "provisioning": "link_only",
+            "allowed_email_domains": [],
+            # Known before the provider is set up: what to register at it.
+            "redirect_uri": f"{harness.settings.public_url}/api/v1/auth/oidc/callback",
+            "client_secret": {"configured": False},
+        },
+    }
+    text = json.dumps({k: v for k, v in body.items() if k not in {"secrets", "auth"}}).lower()
     for secret in ("database", "redis", "secret", "password"):
         assert secret not in text
     assert (await admin.patch("/api/v1/system/settings", json={"setup_mode": "cli"})).status_code == 405

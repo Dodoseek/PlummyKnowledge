@@ -87,6 +87,7 @@ class SessionItem(BaseModel):
     user_agent: str | None
     ip_address: str | None
     current: bool
+    auth_method: str = Field(description="How the session was established: `password` or `oidc` (ADR-026).")
 
     @classmethod
     def from_view(cls, view: SessionView) -> SessionItem:
@@ -99,8 +100,17 @@ class SessionItem(BaseModel):
             user_agent=session.user_agent,
             ip_address=session.ip_address,
             current=view.current,
+            auth_method=session.auth_method.value,
         )
 
 
 class SessionListResponse(BaseModel):
     items: list[SessionItem]
+
+
+class OidcConfigResponse(BaseModel):
+    """What the login page shows (ADR-026 §7): no issuer, client or secret."""
+
+    enabled: bool
+    display_name: str | None
+    password_login_enabled: bool

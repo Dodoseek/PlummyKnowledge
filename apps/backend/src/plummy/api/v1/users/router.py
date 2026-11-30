@@ -73,7 +73,7 @@ async def create_user(
     )
     return CreatedUserResponse(
         user=UserDetailsResponse.from_details(created.details),
-        activation=ActivationLinkResponse.build(created.activation),
+        activation=ActivationLinkResponse.build(created.activation) if created.activation else None,
     )
 
 
