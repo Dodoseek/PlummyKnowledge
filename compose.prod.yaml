@@ -116,7 +116,10 @@ services:
     restart: unless-stopped
 
   postgres:
-    image: pgvector/pgvector:0.8.7-pg17
+    # pgvector/pgvector:0.8.7-pg17 with the Debian security updates published after it was built.
+    build:
+      context: deploy/postgres
+    image: ${PLUMMY_IMAGE_PREFIX:-plummy}/postgres:${PLUMMY_IMAGE_TAG:-local}
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password

@@ -10,6 +10,13 @@ separately.
 
 ## [Unreleased]
 
+### Security
+
+- The PostgreSQL image of `compose.prod.yaml` is now built from `deploy/postgres/Dockerfile`: `pgvector/pgvector:0.8.7-pg17`
+  with the Debian security updates published after it, which fixes zlib CVE-2026-85091 (and the PAM and zstd
+  findings that had exceptions). PostgreSQL stays at the same version. `docker compose ... up -d --build` builds it;
+  the data volume is reused as is.
+
 ## [1.0.0] - 2026-11-30
 
 ### Added

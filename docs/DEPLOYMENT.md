@@ -184,7 +184,7 @@ docker compose -f compose.prod.yaml --env-file deploy/prod/.env run --rm migrate
 | `worker-ingestion` | Parsing (очередь `ingestion`, образ `ingestion` с Docling), без интернета | `data` | БД (runtime-роль), Redis, S3 | как у `backend` |
 | `scheduler` | Celery beat, ровно один | `data` | БД (runtime-роль), Redis | — |
 | `migrate` | Одноразовый шаг: `alembic upgrade head` + `db grant-runtime` + `setup init-token`; retention аудита по таймеру хоста (§6.1) | `data` | БД (владелец схемы, `migration_database_url`), Redis | `bootstrap-data` |
-| `postgres` | PostgreSQL + pgvector; роли по ADR-011 и ADR-024 (`deploy/prod/postgres-initdb`) | `data` | пароли `postgres`, владельца и runtime-роли | `postgres-data` |
+| `postgres` | PostgreSQL + pgvector (образ — `deploy/postgres/Dockerfile`: `pgvector/pgvector:0.8.7-pg17` с обновлениями безопасности Debian); роли по ADR-011 и ADR-024 (`deploy/prod/postgres-initdb`) | `data` | пароли `postgres`, владельца и runtime-роли | `postgres-data` |
 | `redis` | Брокер, rate limits, locks; `requirepass` из секрета | `data` | `redis_conf` | `redis-data` |
 | `s3`, `s3-init` | Встроенный S3-сервер (profile `s3`): versitygw, admin API только на loopback | `data` (`172.30.201.10`) | ключи root и приложения | `s3-data`, `s3-iam` |
 

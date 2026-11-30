@@ -2,7 +2,7 @@
 
 Every exception in deploy/trivy/<image>.trivyignore names one finding, gives the reason in a comment above it
 and expires within a year, after which Trivy reports the finding again. Exceptions are for third-party images
-only: our own images are rebuilt instead.
+and for postgres, which only adds Debian updates to pgvector/pgvector: our application images are rebuilt instead.
 """
 
 from __future__ import annotations
@@ -17,6 +17,9 @@ SCRIPT = ROOT / "deploy" / "scripts" / "scan-images.sh"
 IGNORES = ROOT / "deploy" / "trivy"
 ENTRY = re.compile(r"^(CVE-\d{4}-\d{4,}|GHSA(-[23456789cfghjmpqrvwx]{4}){3}) exp:(\d{4}-\d{2}-\d{2})$")
 MAX_EXPIRY = datetime.timedelta(days=366)
+# Images built from a third-party base by a Dockerfile that only applies its Debian security updates: findings in
+# the binaries of the base image stay theirs (deploy/postgres/Dockerfile).
+DERIVED = {"postgres": ROOT / "deploy" / "postgres" / "Dockerfile"}
 
 
 def third_party_images() -> dict[str, str]:
@@ -39,10 +42,21 @@ class ImageScanTest(unittest.TestCase):
 
     def test_exceptions_are_for_third_party_images_only(self) -> None:
         images = third_party_images()
-        self.assertIn("pgvector", images)
+        self.assertIn("redis", images)
         for path in IGNORES.glob("*"):
             self.assertEqual(path.suffix, ".trivyignore", path.name)
-            self.assertIn(path.stem, images, f"{path.name}: not an image of compose.prod.yaml")
+            self.assertTrue(
+                path.stem in images or path.stem in DERIVED, f"{path.name}: not a third-party image of compose.prod.yaml"
+            )
+
+    def test_the_postgres_image_applies_debian_updates_to_pgvector(self) -> None:
+        compose = (ROOT / "compose.prod.yaml").read_text(encoding="utf-8")
+        self.assertNotIn("image: pgvector/", compose, "postgres is built from deploy/postgres/Dockerfile")
+        self.assertIn("context: deploy/postgres", compose)
+        dockerfile = DERIVED["postgres"].read_text(encoding="utf-8")
+        self.assertRegex(dockerfile, r"(?m)^ARG PGVECTOR_IMAGE=pgvector/pgvector:\S+$")
+        self.assertIn("apt-get upgrade", dockerfile)
+        self.assertIn("apt-mark hold", dockerfile)  # PostgreSQL stays at the version pgvector was built against
 
     def test_every_exception_has_a_reason_and_an_expiry(self) -> None:
         today = datetime.date.today()
