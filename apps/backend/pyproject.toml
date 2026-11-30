@@ -24,6 +24,8 @@ dependencies = [
     "httpcore>=1.0.9,<2",
     # Streaming multipart parser for uploads: the file goes to quarantine as it arrives (SECURITY_MODEL.md §9).
     "python-multipart>=0.0.20,<0.1",
+    # ID token signatures of the OIDC sign-in (ADR-026 §3), on top of `cryptography`.
+    "pyjwt>=2.10,<3",
 ]
 
 [project.optional-dependencies]

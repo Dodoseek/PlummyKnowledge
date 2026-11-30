@@ -462,8 +462,8 @@ Client secret Entra имеет срок действия: продлите ег�
 2. Передать `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET_FILE` сервису `backend`; при необходимости
    `OIDC_DISPLAY_NAME`, `OIDC_PROVISIONING` и `OIDC_ALLOWED_EMAIL_DOMAINS` (обязателен при `auto`). Перезапустить
    `backend`.
-3. Внутренний IdP (Keycloak, Authentik в сети организации) — запись allowlist с `purposes = ["identity"]` и CIDR
-   адреса IdP; внешний IdP проходит обычные проверки сети.
+3. Внутренний IdP (Keycloak, Authentik в сети организации) — запись allowlist с `purposes = ["identity"]`,
+   `provider_types = ["oidc"]` (необязательно) и CIDR адреса IdP; внешний IdP проходит обычные проверки сети.
 4. В режиме `link_only` (по умолчанию) создать пользователей в Users до их первого входа; email в
    PlummyKnowledge должен совпадать с подтверждённым email в IdP.
 5. Отключать вход по паролю (`PASSWORD_LOGIN_ENABLED=false`) — только после проверки входа администратора через

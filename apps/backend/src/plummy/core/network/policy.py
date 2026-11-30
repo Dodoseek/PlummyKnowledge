@@ -22,6 +22,7 @@ class EgressPurpose(StrEnum):
     EMBEDDING = "embedding"
     CONNECTOR = "connector"  # document sources: OAuth, listing and downloads (ADR-020)
     STORAGE = "storage"  # S3-compatible document storage (ADR-022)
+    IDENTITY = "identity"  # the OpenID Connect provider of the sign-in (ADR-026)
 
 
 @dataclass(frozen=True, slots=True)

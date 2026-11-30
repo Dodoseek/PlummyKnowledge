@@ -177,6 +177,7 @@ from plummy.infrastructure.db.unit_of_work import SqlAlchemyUnitOfWorkFactory
 from plummy.infrastructure.db.vector_index import PgVectorIndexManager
 from plummy.infrastructure.http.egress_audit import EgressDenialAuditor
 from plummy.infrastructure.http.safe_client import SafeHttpClient
+from plummy.infrastructure.identity.oidc import OidcClient
 from plummy.infrastructure.integrations.ai.factory import HttpProviderGateway
 from plummy.infrastructure.integrations.sources.google_common import GoogleEndpoints
 from plummy.infrastructure.integrations.sources.google_drive import GoogleDriveConnector
@@ -684,6 +685,25 @@ def oauth_clients(settings: Settings, http: SafeHttpClient) -> dict[DataSourceTy
             ),
         )
     return clients
+
+
+def identity_provider(settings: Settings, http: SafeHttpClient) -> OidcClient | None:
+    """The OpenID Connect client of the sign-in (ADR-026), or ``None`` when it is not configured."""
+    if (
+        not settings.oidc_configured
+        or settings.oidc_issuer is None
+        or settings.oidc_client_id is None
+        or settings.oidc_client_secret is None
+    ):
+        return None
+    return OidcClient(
+        http,
+        issuer=settings.oidc_issuer,
+        client_id=settings.oidc_client_id,
+        client_secret=SecretValue(settings.oidc_client_secret.get_secret_value()),
+        scopes=settings.oidc_scopes,
+        allow_http=not settings.is_production,
+    )
 
 
 def source_connectors(

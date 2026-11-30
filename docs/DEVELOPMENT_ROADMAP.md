@@ -348,7 +348,9 @@ RP-initiated logout — вне фазы.
   попадают в БД, логи, audit и ответы API (сквозной тест логов); вход по паролю при `PASSWORD_LOGIN_ENABLED=false`
   отклоняется; контрольные сценарии SC-01…SC-09 проходят без изменений.
 - **Выполнено:** 14.0 (ADR-026 утверждён), 14.1 (спецификации: SECURITY_MODEL §4.7, audit и threat model;
-  API_CONTRACTS — маршруты с пометкой **Планируется**; DATABASE_SCHEMA; DEPLOYMENT §3, §7.6).
+  API_CONTRACTS — маршруты с пометкой **Планируется**; DATABASE_SCHEMA; DEPLOYMENT §3, §7.6), 14.2 (настройки
+  `OIDC_*` и `PASSWORD_LOGIN_ENABLED`, назначение `identity`, порт `IdentityProvider`, `OidcClient` на `PyJWT`;
+  `test_oidc_client.py` против фейкового IdP — подделанные и враждебные ID token).
 - **Выход:** вход через корпоративный IdP с E2E в CI; **релиз 1.1.0**.
 
 ## 3. Релизы (§19)

@@ -120,10 +120,13 @@ def _parse_entry(raw: Any, index: int) -> AllowlistEntry:
     provider_types: frozenset[str] | None = None
     if "provider_types" in raw:
         types = _string_list(raw["provider_types"], f"{where}: provider_types")
-        # AI provider types for llm/embedding entries, external source types for connector entries.
-        known = {item.value for item in ProviderType} | {
-            item.value for item in DataSourceType if item is not DataSourceType.UPLOAD
-        }
+        # AI provider types for llm/embedding entries, external source types for connector entries,
+        # "oidc" for the identity provider of the sign-in (ADR-026).
+        known = (
+            {item.value for item in ProviderType}
+            | {item.value for item in DataSourceType if item is not DataSourceType.UPLOAD}
+            | {"oidc"}
+        )
         if not types or set(types) - known:
             raise _fail(f"{where}: provider_types must be a non-empty subset of {sorted(known)}")
         provider_types = frozenset(types)

@@ -47,6 +47,47 @@ class PasswordHasher(Protocol):
 
 
 @dataclass(frozen=True, slots=True)
+class IdentityClaims:
+    """The verified claims of an ID token (ADR-026 §3); nothing here is a token or a secret."""
+
+    issuer: str
+    subject: str
+    email: str | None
+    email_verified: bool
+    name: str | None
+
+
+class IdentityProviderError(Exception):
+    """Sign-in through the identity provider failed. ``str()`` is a fixed reason, never provider text."""
+
+
+class IdentityProviderUnavailableError(IdentityProviderError):
+    """Discovery, keys or the token endpoint could not be reached or answered unusably."""
+
+
+class IdentityExchangeRejectedError(IdentityProviderError):
+    """The token endpoint refused the authorization code (expired, used, wrong verifier or client)."""
+
+
+class IdentityTokenInvalidError(IdentityProviderError):
+    """The ID token failed verification: signature, algorithm, issuer, audience, lifetime or nonce."""
+
+
+class IdentityProvider(Protocol):
+    """The organization's OpenID Connect provider (ADR-026): Authorization Code with PKCE."""
+
+    async def authorization_url(
+        self, *, state: str, nonce: str, code_challenge: str, redirect_uri: str
+    ) -> str: ...
+
+    async def authenticate(
+        self, code: SecretValue, *, code_verifier: SecretValue, nonce: str, redirect_uri: str
+    ) -> IdentityClaims:
+        """Exchanges the code and verifies the ID token. Provider tokens are discarded, never returned."""
+        ...
+
+
+@dataclass(frozen=True, slots=True)
 class RateLimitStatus:
     allowed: bool
     retry_after_seconds: int

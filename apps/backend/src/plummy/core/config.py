@@ -52,6 +52,8 @@ _S3_PREFIX: Final = re.compile(r"(?:[a-z0-9][a-z0-9-]{0,62}/){0,8}")
 # A PostgreSQL role name the CLI may quote into GRANT statements (ADR-024 §2).
 _ROLE_NAME: Final = re.compile(r"[a-z_][a-z0-9_]{0,62}")
 MIN_AUDIT_RETENTION_DAYS: Final = 30
+# A scope token (RFC 6749 §3.3): printable ASCII except space, quote and backslash.
+_OIDC_SCOPE: Final = re.compile(r"[\x21\x23-\x5b\x5d-\x7e]{1,128}")
 _TENANT_DOMAIN: Final = re.compile(r"(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}")
 
 FILE_SECRET_FIELDS: tuple[str, ...] = (
@@ -60,6 +62,7 @@ FILE_SECRET_FIELDS: tuple[str, ...] = (
     "secret_key",
     "google_oauth_client_secret",
     "microsoft_oauth_client_secret",
+    "oidc_client_secret",
     "s3_access_key_id",
     "s3_secret_access_key",
 )
@@ -95,6 +98,13 @@ class ProcessRole(StrEnum):
 class StorageBackend(StrEnum):
     LOCAL = "local"  # one host: a directory (volume)
     S3 = "s3"  # S3-compatible object storage (ADR-022)
+
+
+class OidcProvisioning(StrEnum):
+    """What the first sign-in through the identity provider may do (ADR-026 §4)."""
+
+    LINK_ONLY = "link_only"  # link a user the administrator created; never create one
+    AUTO = "auto"  # also create a member without knowledge-base access
 
 
 class LogLevel(StrEnum):
@@ -233,6 +243,21 @@ class Settings(BaseSettings):
     microsoft_oauth_client_id: str | None = Field(default=None, max_length=256)
     microsoft_oauth_client_secret: SecretStr | None = None
 
+    # Sign-in through the organization's OpenID Connect provider (ADR-026 §1): issuer, client ID and secret
+    # all three or none. The redirect URI is PUBLIC_URL + /api/v1/auth/oidc/callback.
+    oidc_issuer: str | None = Field(default=None, max_length=512)
+    oidc_client_id: str | None = Field(default=None, max_length=256)
+    oidc_client_secret: SecretStr | None = None
+    oidc_display_name: str = Field(default="SSO", min_length=1, max_length=64)
+    oidc_scopes: Annotated[list[str], NoDecode] = Field(
+        default_factory=lambda: ["openid", "email", "profile"]
+    )
+    oidc_provisioning: OidcProvisioning = OidcProvisioning.LINK_ONLY
+    # Domains a first sign-in may come from (lower case); required with OIDC_PROVISIONING=auto.
+    oidc_allowed_email_domains: Annotated[list[str], NoDecode] = Field(default_factory=list)
+    # False: users sign in through the identity provider only (ADR-026 §6).
+    password_login_enabled: bool = True
+
     _secret_key_generated: bool = PrivateAttr(default=False)
 
     @classmethod
@@ -312,6 +337,54 @@ class Settings(BaseSettings):
         if not (_TENANT_GUID.fullmatch(value) or _TENANT_DOMAIN.fullmatch(value)):
             raise ValueError("MICROSOFT_OAUTH_TENANT_ID must be a tenant GUID or a domain name")
         return value
+
+    @field_validator("oidc_issuer")
+    @classmethod
+    def _check_oidc_issuer(cls, value: str | None) -> str | None:
+        # Compared verbatim with the discovery document and the `iss` claim (ADR-026 §1, §3).
+        if value is None:
+            return None
+        value = value.strip()
+        parts = urlsplit(value)
+        if parts.scheme not in ("https", "http") or not parts.hostname:
+            raise ValueError("OIDC_ISSUER must be an absolute http(s) URL")
+        if parts.query or parts.fragment or parts.username or parts.password:
+            raise ValueError("OIDC_ISSUER must not have a query, a fragment or credentials")
+        return value
+
+    @field_validator("oidc_display_name")
+    @classmethod
+    def _check_oidc_display_name(cls, value: str) -> str:
+        value = value.strip()
+        if not value or any(not character.isprintable() for character in value):
+            raise ValueError("OIDC_DISPLAY_NAME must be printable text")
+        return value
+
+    @field_validator("oidc_scopes", "oidc_allowed_email_domains", mode="before")
+    @classmethod
+    def _split_list(cls, value: object) -> object:
+        # Space- or comma-separated in the environment.
+        if isinstance(value, str):
+            return [item for item in re.split(r"[\s,]+", value) if item]
+        return value
+
+    @field_validator("oidc_scopes")
+    @classmethod
+    def _check_oidc_scopes(cls, value: list[str]) -> list[str]:
+        scopes = list(dict.fromkeys(value))
+        if "openid" not in scopes:
+            raise ValueError("OIDC_SCOPES must include openid")
+        if any(not _OIDC_SCOPE.fullmatch(scope) for scope in scopes):
+            raise ValueError("OIDC_SCOPES contains an invalid scope")
+        return scopes
+
+    @field_validator("oidc_allowed_email_domains")
+    @classmethod
+    def _check_oidc_domains(cls, value: list[str]) -> list[str]:
+        domains = list(dict.fromkeys(domain.strip().lower() for domain in value))
+        if any(not _TENANT_DOMAIN.fullmatch(domain) for domain in domains):
+            raise ValueError("OIDC_ALLOWED_EMAIL_DOMAINS must contain domain names")
+        return domains
 
     @field_validator("public_url")
     @classmethod
@@ -412,6 +485,11 @@ class Settings(BaseSettings):
                 "MICROSOFT_OAUTH_TENANT_ID, MICROSOFT_OAUTH_CLIENT_ID and MICROSOFT_OAUTH_CLIENT_SECRET "
                 "must be set together"
             )
+        oidc = (self.oidc_issuer, self.oidc_client_id, self.oidc_client_secret)
+        if any(value is not None for value in oidc) and any(value is None for value in oidc):
+            raise ValueError("OIDC_ISSUER, OIDC_CLIENT_ID and OIDC_CLIENT_SECRET must be set together")
+        if self.oidc_provisioning is OidcProvisioning.AUTO and not self.oidc_allowed_email_domains:
+            raise ValueError("OIDC_PROVISIONING=auto requires OIDC_ALLOWED_EMAIL_DOMAINS")
         if self.storage_backend is StorageBackend.S3:
             required = {
                 "S3_ENDPOINT_URL": self.s3_endpoint_url,
@@ -431,6 +509,8 @@ class Settings(BaseSettings):
                 raise ValueError("SESSION_COOKIE_SECURE must be true when APP_ENV=production")
             if self.public_url is not None and not self.public_url.startswith("https://"):
                 raise ValueError("PUBLIC_URL must use https when APP_ENV=production")
+            if self.oidc_issuer is not None and not self.oidc_issuer.startswith("https://"):
+                raise ValueError("OIDC_ISSUER must use https when APP_ENV=production")
             # CORS origins are trusted for state-changing requests too (``trusted_origins``).
             if any(not origin.startswith("https://") for origin in self.cors_origins):
                 raise ValueError("CORS_ORIGINS must use https when APP_ENV=production")
@@ -468,6 +548,17 @@ class Settings(BaseSettings):
     @property
     def microsoft_365_configured(self) -> bool:
         return self.microsoft_oauth_client_id is not None and self.public_url is not None
+
+    @property
+    def oidc_configured(self) -> bool:
+        return self.oidc_issuer is not None and self.public_url is not None
+
+    @property
+    def oidc_redirect_uri(self) -> str | None:
+        """The exact redirect URI registered with the identity provider (ADR-026 §2)."""
+        if self.public_url is None:
+            return None
+        return self.public_url.rstrip("/") + "/api/v1/auth/oidc/callback"
 
     @property
     def oauth_redirect_uri(self) -> str | None:
@@ -511,6 +602,10 @@ class Settings(BaseSettings):
             "rate_limit_general_per_minute": self.rate_limit_general_per_minute,
             "google_drive_configured": self.google_drive_configured,
             "microsoft_365_configured": self.microsoft_365_configured,
+            "oidc_configured": self.oidc_configured,
+            "oidc_issuer": self.oidc_issuer,
+            "oidc_provisioning": self.oidc_provisioning.value,
+            "password_login_enabled": self.password_login_enabled,
         }
 
 

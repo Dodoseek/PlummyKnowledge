@@ -42,12 +42,15 @@ SECURITY_MODEL (§4) называют OIDC следующей фазой пос�
   | `OIDC_ALLOWED_EMAIL_DOMAINS` | Список доменов; обязателен при `auto` и ограничивает связывание по email (§4) |
   | `PASSWORD_LOGIN_ENABLED` | `true` (по умолчанию); `false` отключает вход по паролю (§6) |
 
-- Discovery (`{issuer}/.well-known/openid-configuration`) читается при старте и кэшируется в процессе
-  (повторно — не чаще раза в 5 минут при ошибке). `issuer` документа должен **точно** совпасть с `OIDC_ISSUER`;
-  endpoints `authorization_endpoint`, `token_endpoint`, `jwks_uri` должны быть HTTPS-адресами. Неверная
-  конфигурация — понятная ошибка `plummy.cli` / health `ready`, а не молчаливый откат на пароль.
-- Новое назначение соединений `EgressPurpose.IDENTITY`: внешний IdP проходит обычные проверки ADR-007, внутренний —
-  только по записи allowlist в `CONFIG_FILE` с `purposes = ["identity"]`.
+- Discovery (`{issuer}/.well-known/openid-configuration`) читается при первом входе и кэшируется в процессе на
+  час; после ошибки повтор — не чаще раза в 30 с, а уже полученный документ продолжает использоваться (уточнено в
+  шаге 14.2: при сбое IdP вход не блокируется на минуты). `issuer` документа должен **точно** совпасть с
+  `OIDC_ISSUER`; endpoints `authorization_endpoint`, `token_endpoint`, `jwks_uri` должны быть HTTPS-адресами
+  (`http` — только вне production); IdP без PKCE S256 или без `code` flow отклоняется. Недоступный IdP не делает
+  API неготовым (вход по паролю продолжает работать); неверная конфигурация — понятная ошибка входа и проверка
+  `plummy.cli`, а не молчаливый откат на пароль.
+- Новое назначение соединений `EgressPurpose.IDENTITY` и тип `oidc` записи allowlist: внешний IdP проходит обычные
+  проверки ADR-007, внутренний — только по записи в `CONFIG_FILE` с `purposes = ["identity"]`.
 
 ### 2. Поток: Authorization Code + PKCE, state, nonce
 
