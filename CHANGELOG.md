@@ -10,6 +10,8 @@ separately.
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-11-30
+
 ### Security
 
 - The PostgreSQL image of `compose.prod.yaml` is now built from `deploy/postgres/Dockerfile`: `pgvector/pgvector:0.8.7-pg17`
@@ -108,7 +110,8 @@ separately.
   citations and an in-app document viewer.
 - Retrieval evaluation (`plummy.cli eval run`), audit of security events, README and quick start.
 
-[Unreleased]: https://github.com/Dodoseek/PlummyKnowledge/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/Dodoseek/PlummyKnowledge/compare/v1.0.1...HEAD
+[1.0.1]: https://github.com/Dodoseek/PlummyKnowledge/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/Dodoseek/PlummyKnowledge/compare/v0.5.0...v1.0.0
 [0.5.0]: https://github.com/Dodoseek/PlummyKnowledge/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/Dodoseek/PlummyKnowledge/compare/v0.1.0...v0.4.0
