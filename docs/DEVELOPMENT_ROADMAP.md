@@ -324,10 +324,10 @@ security gate (проверки безопасности **внутри** фаз
 - **Фаза 13 завершена;** 1.0.0 выпущен 2026-11-30 (тег `v1.0.0`).
 - **Выход:** **релиз 1.0.0** — стабильные contracts и production readiness (§19).
 
-### Фаза 14 — OIDC Single Sign-On (§5, §14) **[Proposed]**
+### Фаза 14 — OIDC Single Sign-On (§5, §14)
 
 Первая фаза после 1.0.0 (blueprint §14 «Enterprise access»: «OIDC — следующая фаза»). Решение —
-[ADR-026](adr/0026-oidc-single-sign-on.md) (Proposed): один провайдер OpenID Connect на инсталляцию, Authorization
+[ADR-026](adr/0026-oidc-single-sign-on.md): один провайдер OpenID Connect на инсталляцию, Authorization
 Code + PKCE, `state` с привязкой к cookie браузера и `nonce`, проверка ID token (`PyJWT`, только `RS256`/`PS256`/
 `ES256`), личность (`iss`, `sub`) в `user_identities`, режимы `link_only` и `auto` с проверенным email и списком
 доменов, сессии ADR-013 без изменений, выключаемый вход по паролю. Группы IdP, несколько IdP, SAML/SCIM и
@@ -335,7 +335,7 @@ RP-initiated logout — вне фазы.
 
 | Шаг | Содержание |
 |---|---|
-| 14.0 | ADR-026 и план фазы (этот раздел); согласование |
+| 14.0 | ADR-026 и план фазы (этот раздел) — утверждены 2026-11-30 |
 | 14.1 | Спецификации: SECURITY_MODEL §4.7 и threat model, API_CONTRACTS (маршруты, коды, `system/settings`), DATABASE_SCHEMA, DEPLOYMENT (переменные, allowlist `identity`) |
 | 14.2 | Конфигурация и клиент IdP: Instance Settings, `EgressPurpose.IDENTITY`, discovery, JWKS, обмен кода, проверка ID token за портом `IdentityProvider`; unit-тесты подписи, алгоритмов, claims, сроков, `nonce` |
 | 14.3 | Миграция `0018` (`user_identities`, `sessions.auth_method`), use cases start/callback, связывание и provisioning; integration-тесты на PostgreSQL и Redis (повтор `state`, нет cookie привязки, `email_verified=false`, чужой домен, смена email, отключённый пользователь) |
@@ -359,7 +359,7 @@ RP-initiated logout — вне фазы.
 | 0.4.0 | Microsoft 365 | 10 |
 | 0.5.0 | Hardening, admin, backups | 11–12 |
 | 1.0.0 | Стабильные contracts и production readiness | 13 |
-| 1.1.0 **[Proposed]** | OIDC Single Sign-On | 14 |
+| 1.1.0 | OIDC Single Sign-On | 14 |
 
 Перед каждым релизом — контрольный список §20 blueprint и [SECURITY_MODEL.md §19](SECURITY_MODEL.md).
 

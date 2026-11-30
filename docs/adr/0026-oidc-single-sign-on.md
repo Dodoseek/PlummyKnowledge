@@ -1,7 +1,7 @@
 # ADR-026: OIDC Single Sign-On
 
-- **Status:** Proposed
-- **Date:** 2026-11-30
+- **Status:** Accepted
+- **Date:** 2026-11-30 (утверждено владельцем проекта вместе с планом Фазы 14)
 - **Amends:** [ADR-013](0013-auth-session-strategy.md) (способы входа; сессии и CSRF не меняются)
 
 ## Context
