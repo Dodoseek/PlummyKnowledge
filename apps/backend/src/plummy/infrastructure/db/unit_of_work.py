@@ -664,10 +664,20 @@ class SqlSessionRepository:
         )
         return result.scalar_one_or_none()
 
-    async def revoke_all_for_user(self, user_id: UUID, *, reason: SessionRevokeReason, at: datetime) -> int:
+    async def revoke_all_for_user(
+        self,
+        user_id: UUID,
+        *,
+        reason: SessionRevokeReason,
+        at: datetime,
+        auth_method: AuthMethod | None = None,
+    ) -> int:
+        conditions = [SessionModel.user_id == user_id, SessionModel.revoked_at.is_(None)]
+        if auth_method is not None:
+            conditions.append(SessionModel.auth_method == auth_method.value)
         result = await self._db.execute(
             update(SessionModel)
-            .where(SessionModel.user_id == user_id, SessionModel.revoked_at.is_(None))
+            .where(*conditions)
             .values(revoked_at=at, revoke_reason=reason.value)
             .returning(SessionModel.id)
         )
@@ -719,6 +729,22 @@ class SqlIdentityRepository:
             .where(UserIdentityModel.id == identity_id)
             .values(last_login_at=at, email=email)
         )
+
+    async def list_for_user(self, user_id: UUID) -> list[UserIdentity]:
+        rows = await self._db.scalars(
+            select(UserIdentityModel)
+            .where(UserIdentityModel.user_id == user_id)
+            .order_by(UserIdentityModel.created_at, UserIdentityModel.id)
+        )
+        return [_identity(row) for row in rows]
+
+    async def delete(self, identity_id: UUID) -> bool:
+        result = await self._db.execute(
+            delete(UserIdentityModel)
+            .where(UserIdentityModel.id == identity_id)
+            .returning(UserIdentityModel.id)
+        )
+        return result.scalar_one_or_none() is not None
 
 
 class SqlInstanceStateRepository:

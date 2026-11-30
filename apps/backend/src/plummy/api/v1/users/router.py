@@ -15,6 +15,8 @@ from plummy.api.v1.users.schemas import (
     ActivationLinkResponse,
     CreatedUserResponse,
     CreateUserRequest,
+    IdentityListResponse,
+    IdentityResponse,
     RevokedSessionsResponse,
     SetRolesRequest,
     UpdateUserRequest,
@@ -122,3 +124,21 @@ async def reissue_activation(
 ) -> ActivationLinkResponse:
     link = await resources.admin.users.reissue_activation.execute(context, client_info(request), user_id)
     return ActivationLinkResponse.build(link)
+
+
+@router.get("/{user_id}/identities", response_model=IdentityListResponse)
+async def list_user_identities(
+    user_id: UUID, context: Reader, resources: ResourcesDep
+) -> IdentityListResponse:
+    identities = await resources.admin.users.list_identities.execute(context, user_id)
+    return IdentityListResponse(items=[IdentityResponse.build(identity) for identity in identities])
+
+
+@router.delete(
+    "/{user_id}/identities/{identity_id}", status_code=status.HTTP_204_NO_CONTENT, response_class=Response
+)
+async def unlink_user_identity(
+    user_id: UUID, identity_id: UUID, request: Request, context: Manager, resources: ResourcesDep
+) -> None:
+    """The user's sessions established through the identity provider are revoked."""
+    await resources.admin.users.unlink_identity.execute(context, client_info(request), user_id, identity_id)

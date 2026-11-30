@@ -301,3 +301,101 @@ async def test_cli_reports_a_missing_configuration(harness: Harness) -> None:
     code, _, err = await asyncio.to_thread(_cli, harness, "oidc", "check")
     assert code == 1
     assert "OIDC is not configured" in err
+
+
+# --- identities in the user card (ADR-026 §4) -----------------------------------------------------------
+
+
+async def _linked_user(env: Env) -> tuple[str, httpx.AsyncClient]:
+    """An invited user who signed in through the provider; returns the id and the signed-in browser."""
+    created = await invite(env.admin, EMAIL, display_name="Ada")
+    browser = env.harness.new_client()
+    response = await _sign_in(env, browser, sub="ada-1", email=EMAIL)
+    assert response.headers["location"] == "/", response.headers["location"]
+    return str(created["user"]["id"]), browser
+
+
+async def test_the_user_card_shows_identities_without_the_subject(env: Env) -> None:
+    user_id, browser = await _linked_user(env)
+    await browser.aclose()
+    card = (await env.admin.get(f"{V1}/users/{user_id}")).json()
+    assert card["has_password"] is False
+    assert card["status"] == "active"
+    response = await env.admin.get(f"{V1}/users/{user_id}/identities")
+    assert response.status_code == 200
+    [identity] = response.json()["items"]
+    assert set(identity) == {"id", "issuer", "email", "created_at", "last_login_at"}
+    assert (identity["issuer"], identity["email"]) == (env.fake.issuer, EMAIL)
+    assert "ada-1" not in response.text
+    me = (await env.admin.get(f"{V1}/auth/me")).json()["user"]["id"]
+    assert (await env.admin.get(f"{V1}/users/{me}")).json()["has_password"] is True
+    assert (await env.admin.get(f"{V1}/users/{me}/identities")).json() == {"items": []}
+
+
+async def test_unlinking_revokes_only_the_provider_sessions(env: Env) -> None:
+    user_id, browser = await _linked_user(env)
+    # The same user also has a password session (a password set by the server operator, say).
+    await env.harness.sql(
+        "UPDATE users SET password_hash = (SELECT password_hash FROM users WHERE email = :admin) "
+        "WHERE id = CAST(:id AS uuid)",
+        admin=ADMIN_EMAIL,
+        id=user_id,
+    )
+    async with env.harness.new_client() as password_browser:
+        assert (await login(password_browser, EMAIL, ADMIN_PASSWORD)).status_code == 200
+        [identity] = (await env.admin.get(f"{V1}/users/{user_id}/identities")).json()["items"]
+        response = await env.admin.delete(f"{V1}/users/{user_id}/identities/{identity['id']}")
+        assert response.status_code == 204, response.text
+
+        assert (await browser.get(f"{V1}/auth/me")).json()["code"] == "session_revoked"
+        assert (await password_browser.get(f"{V1}/auth/me")).status_code == 200
+    await browser.aclose()
+    assert (await env.admin.get(f"{V1}/users/{user_id}/identities")).json() == {"items": []}
+    rows = await env.harness.sql(
+        "SELECT auth_method, revoke_reason FROM sessions "
+        "WHERE user_id = CAST(:id AS uuid) ORDER BY created_at",
+        id=user_id,
+    )
+    assert [tuple(row) for row in rows] == [("oidc", "identity_unlinked"), ("password", None)]
+    [(details,)] = await env.harness.sql(
+        "SELECT details FROM audit_logs WHERE action = 'user.identity.unlinked'"
+    )
+    assert details["sessions_revoked"] == 1
+    assert details["issuer"] == env.fake.issuer
+    assert "ada-1" not in str(details)
+    # Unlinking corrects a link; the next sign-in through the provider links again by the verified email.
+    async with env.harness.new_client() as again:
+        assert (await _sign_in(env, again, sub="ada-2", email=EMAIL)).headers["location"] == "/"
+    [relinked] = (await env.admin.get(f"{V1}/users/{user_id}/identities")).json()["items"]
+    assert relinked["id"] != identity["id"]
+
+
+async def test_another_users_identity_is_not_found(env: Env) -> None:
+    user_id, browser = await _linked_user(env)
+    await browser.aclose()
+    [identity] = (await env.admin.get(f"{V1}/users/{user_id}/identities")).json()["items"]
+    other = await invite(env.admin, "grace@example.com", display_name="Grace")
+    other_id = other["user"]["id"]
+    for path in (
+        f"{V1}/users/{other_id}/identities/{identity['id']}",
+        f"{V1}/users/{user_id}/identities/00000000-0000-7000-8000-000000000000",
+        f"{V1}/users/00000000-0000-7000-8000-000000000000/identities/{identity['id']}",
+    ):
+        response = await env.admin.delete(path)
+        assert (response.status_code, response.json()["code"]) == (404, "not_found"), path
+    assert len((await env.admin.get(f"{V1}/users/{user_id}/identities")).json()["items"]) == 1
+    missing = await env.admin.get(f"{V1}/users/00000000-0000-7000-8000-000000000000/identities")
+    assert missing.status_code == 404
+
+
+async def test_identities_need_the_user_permissions(env: Env) -> None:
+    user_id, browser = await _linked_user(env)
+    try:
+        browser.headers[CSRF_HEADER] = (await browser.get(f"{V1}/auth/me")).json()["csrf_token"]
+        listed = await browser.get(f"{V1}/users/{user_id}/identities")
+        assert (listed.status_code, listed.json()["code"]) == (403, "permission_denied")
+        [identity] = (await env.admin.get(f"{V1}/users/{user_id}/identities")).json()["items"]
+        unlink = await browser.delete(f"{V1}/users/{user_id}/identities/{identity['id']}")
+        assert (unlink.status_code, unlink.json()["code"]) == (403, "permission_denied")
+    finally:
+        await browser.aclose()

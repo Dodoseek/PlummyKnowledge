@@ -11,6 +11,17 @@ export interface UserSummary {
   roles: string[];
   created_at: string;
   last_login_at: string | null;
+  /** False: the user signs in through the identity provider only (ADR-026). */
+  has_password: boolean;
+}
+
+/** A linked identity of the identity provider; its subject is never returned (ADR-026 §4). */
+export interface UserIdentity {
+  id: string;
+  issuer: string;
+  email: string | null;
+  created_at: string;
+  last_login_at: string | null;
 }
 
 export interface UserDetails extends UserSummary {
@@ -72,6 +83,7 @@ function query(params: object): Record<string, string> {
 }
 
 const userTag = (id: string) => ({ type: USERS_TAG, id }) as const;
+const identitiesTag = (id: string) => ({ type: USERS_TAG, id: `${id}/identities` }) as const;
 const groupTag = (id: string) => ({ type: GROUPS_TAG, id }) as const;
 
 export const adminApi = baseApi.injectEndpoints({
@@ -112,6 +124,17 @@ export const adminApi = baseApi.injectEndpoints({
     }),
     reissueActivation: build.mutation<ActivationLink, string>({
       query: (id) => ({ url: `/users/${encodeURIComponent(id)}/activation`, method: 'POST' }),
+    }),
+    listUserIdentities: build.query<{ items: UserIdentity[] }, string>({
+      query: (id) => `/users/${encodeURIComponent(id)}/identities`,
+      providesTags: (_result, _error, id) => [identitiesTag(id)],
+    }),
+    unlinkUserIdentity: build.mutation<null, { userId: string; identityId: string }>({
+      query: ({ userId, identityId }) => ({
+        url: `/users/${encodeURIComponent(userId)}/identities/${encodeURIComponent(identityId)}`,
+        method: 'DELETE',
+      }),
+      invalidatesTags: (_result, _error, { userId }) => [identitiesTag(userId)],
     }),
     listGroups: build.query<Page<GroupSummary>, { q?: string; cursor?: string; limit?: number }>({
       query: (params) => ({ url: '/groups', params: query(params) }),
@@ -166,6 +189,8 @@ export const {
   useSetUserRolesMutation,
   useRevokeUserSessionsMutation,
   useReissueActivationMutation,
+  useListUserIdentitiesQuery,
+  useUnlinkUserIdentityMutation,
   useListGroupsQuery,
   useGetGroupQuery,
   useCreateGroupMutation,

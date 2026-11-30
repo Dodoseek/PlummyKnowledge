@@ -364,14 +364,14 @@
 | DELETE | `/api/v1/users/{id}` | Soft delete; отзыв сессий, удаление из групп и ролей, email освобождается | `users.manage` | auth | — | `user.deleted` | — |
 | PUT | `/api/v1/users/{id}/roles` | Заменить набор прямых ролей | `roles.assign` | auth | — | `role.assigned`, `role.revoked` | — |
 | POST | `/api/v1/users/{id}/sessions/revoke` | Отозвать все сессии пользователя → `{ "revoked": N }` | `users.manage` | auth | — | `auth.session.revoked_by_admin` | — |
-| GET | `/api/v1/users/{id}/identities` | **Планируется (Фаза 14).** Связанные личности IdP: `id`, `issuer`, `email`, `created_at`, `last_login_at` ([ADR-026](adr/0026-oidc-single-sign-on.md) §4) | `users.read` | auth | — | — | — |
-| DELETE | `/api/v1/users/{id}/identities/{identity_id}` | **Планируется (Фаза 14).** Отвязать личность; OIDC-сессии пользователя отзываются | `users.manage` | auth | — | `user.identity.unlinked` | — |
+| GET | `/api/v1/users/{id}/identities` | Связанные личности IdP: `{ "items": [{ id, issuer, email, created_at, last_login_at }] }`, subject не выводится; удалённый пользователь — `404` ([ADR-026](adr/0026-oidc-single-sign-on.md) §4) | `users.read` | auth | — | — | — |
+| DELETE | `/api/v1/users/{id}/identities/{identity_id}` | Отвязать личность (`204`); OIDC-сессии пользователя отзываются с причиной `identity_unlinked`, парольные остаются; личность другого пользователя — `404`. Следующий вход через IdP снова свяжет учётную запись по подтверждённому email: отвязка исправляет связь, а блокирует — отключение пользователя | `users.manage` | auth | — | `user.identity.unlinked` | — |
 | POST | `/api/v1/users/{id}/activation` | Новая ссылка активации (только `invited`); прежняя перестаёт действовать | `users.manage` | auth | — | `user.activation.reissued` | — |
 
 **DTO `User`**: `id`, `email`, `display_name`, `status` (`active` / `invited` / `disabled`), `roles` (прямые роли),
 `created_at`, `last_login_at`; карточка дополнительно содержит `groups: [{ id, name }]`. Пароли, хэши и токены в
-ответах отсутствуют. С Фазы 14 `User` получает `has_password` (`true`, если задан пароль) — subject IdP в `User`
-не выводится.
+ответах отсутствуют. `has_password` — `true`, если задан пароль (`false` — вход только через IdP); subject IdP в
+`User` не выводится.
 
 **`POST /users`** — `{ "email": "…", "display_name": "…", "roles": ["member"] }` (неизвестные поля, в том числе
 `password`, → `422`). `201 { "user": User, "activation": { "url": "…/activate#token=…", "expires_at": "…" } }`;

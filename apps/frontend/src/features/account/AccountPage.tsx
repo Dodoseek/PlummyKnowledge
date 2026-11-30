@@ -33,6 +33,7 @@ import { PageSpinner } from '../../shared/components/PageSpinner';
 import {
   authApi,
   useChangePasswordMutation,
+  useGetOidcConfigQuery,
   useListMySessionsQuery,
   useRevokeMySessionMutation,
   type SessionItem,
@@ -173,6 +174,7 @@ function SessionsCard() {
               <Thead>
                 <Tr>
                   <Th>Device</Th>
+                  <Th>Method</Th>
                   <Th>IP address</Th>
                   <Th>Signed in</Th>
                   <Th>Last active</Th>
@@ -186,6 +188,7 @@ function SessionsCard() {
                       <Text noOfLines={2}>{session.user_agent ?? 'Unknown device'}</Text>
                       {session.current && <Badge colorScheme="green">This browser</Badge>}
                     </Td>
+                    <Td>{session.auth_method === 'oidc' ? 'Identity provider' : 'Password'}</Td>
                     <Td>{session.ip_address ?? '—'}</Td>
                     <Td>{formatDate(session.created_at)}</Td>
                     <Td>{formatDate(session.last_seen_at)}</Td>
@@ -211,8 +214,26 @@ function SessionsCard() {
   );
 }
 
+/** Password sign-in turned off on the instance (ADR-026): there is no password to change. */
+function PasswordSignInDisabledCard() {
+  return (
+    <Card>
+      <CardHeader pb={0}>
+        <Heading size="md">Password</Heading>
+      </CardHeader>
+      <CardBody>
+        <Text>
+          Password sign-in is turned off on this instance. You sign in through your organization’s identity
+          provider, where your password is managed.
+        </Text>
+      </CardBody>
+    </Card>
+  );
+}
+
 export function AccountPage() {
   const { data: session } = authApi.endpoints.getSession.useQueryState();
+  const oidc = useGetOidcConfigQuery();
   return (
     <Stack spacing={6}>
       <Stack spacing={1}>
@@ -223,7 +244,7 @@ export function AccountPage() {
           </Text>
         )}
       </Stack>
-      <ChangePasswordCard />
+      {oidc.data?.password_login_enabled === false ? <PasswordSignInDisabledCard /> : <ChangePasswordCard />}
       <SessionsCard />
     </Stack>
   );

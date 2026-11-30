@@ -24,6 +24,15 @@ export interface SessionItem {
   user_agent: string | null;
   ip_address: string | null;
   current: boolean;
+  /** How the session was opened: the password form or the organization's identity provider (ADR-026). */
+  auth_method: 'password' | 'oidc';
+}
+
+/** What the login page offers (`GET /auth/oidc/config`, public). */
+export interface OidcConfig {
+  enabled: boolean;
+  display_name: string | null;
+  password_login_enabled: boolean;
 }
 
 export interface ChangePasswordRequest {
@@ -66,6 +75,10 @@ export const authApi = baseApi.injectEndpoints({
           dispatch(csrfTokenCleared());
         }
       },
+    }),
+    // eslint-disable-next-line @typescript-eslint/no-invalid-void-type
+    getOidcConfig: build.query<OidcConfig, void>({
+      query: () => '/auth/oidc/config',
     }),
     login: build.mutation<Session, LoginRequest>({
       query: (body) => ({ url: '/auth/login', method: 'POST', body }),
@@ -116,6 +129,7 @@ export const authApi = baseApi.injectEndpoints({
 
 export const {
   useGetSessionQuery,
+  useGetOidcConfigQuery,
   useLoginMutation,
   useLogoutMutation,
   useChangePasswordMutation,

@@ -2353,6 +2353,73 @@
         "title": "HTTPValidationError",
         "type": "object"
       },
+      "IdentityListResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/IdentityResponse"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "IdentityListResponse",
+        "type": "object"
+      },
+      "IdentityResponse": {
+        "description": "A linked identity of the identity provider (ADR-026 §4): the subject is never shown.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "issuer": {
+            "title": "Issuer",
+            "type": "string"
+          },
+          "last_login_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Login At"
+          }
+        },
+        "required": [
+          "id",
+          "issuer",
+          "email",
+          "created_at",
+          "last_login_at"
+        ],
+        "title": "IdentityResponse",
+        "type": "object"
+      },
       "IndexingResponse": {
         "properties": {
           "documents_total": {
@@ -5046,6 +5113,11 @@
             "title": "Groups",
             "type": "array"
           },
+          "has_password": {
+            "description": "False: the user signs in through the identity provider only.",
+            "title": "Has Password",
+            "type": "boolean"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -5083,6 +5155,7 @@
           "roles",
           "created_at",
           "last_login_at",
+          "has_password",
           "groups"
         ],
         "title": "UserDetailsResponse",
@@ -5136,6 +5209,11 @@
             "title": "Email",
             "type": "string"
           },
+          "has_password": {
+            "description": "False: the user signs in through the identity provider only.",
+            "title": "Has Password",
+            "type": "boolean"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -5172,7 +5250,8 @@
           "status",
           "roles",
           "created_at",
-          "last_login_at"
+          "last_login_at",
+          "has_password"
         ],
         "title": "UserResponse",
         "type": "object"
@@ -10304,6 +10383,96 @@
           }
         },
         "summary": "Reissue Activation",
+        "tags": [
+          "users"
+        ]
+      }
+    },
+    "/api/v1/users/{user_id}/identities": {
+      "get": {
+        "operationId": "list_user_identities_api_v1_users__user_id__identities_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdentityListResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List User Identities",
+        "tags": [
+          "users"
+        ]
+      }
+    },
+    "/api/v1/users/{user_id}/identities/{identity_id}": {
+      "delete": {
+        "description": "The user's sessions established through the identity provider are revoked.",
+        "operationId": "unlink_user_identity_api_v1_users__user_id__identities__identity_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "User Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "identity_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Identity Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Unlink User Identity",
         "tags": [
           "users"
         ]

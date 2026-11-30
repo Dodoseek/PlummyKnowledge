@@ -62,7 +62,29 @@ const MESSAGES: Record<string, string> = {
   internal_error: 'Something went wrong on the server. Try again later.',
   activation_token_invalid:
     'This activation link is invalid, expired or already used. Ask your administrator for a new one.',
+  password_login_disabled:
+    'Password sign-in is turned off on this instance. Sign in through your organization’s identity provider.',
+  password_not_set:
+    'Your account has no password: you sign in through your organization’s identity provider.',
 };
+
+/**
+ * Messages for `/login?error=<code>`: the identity provider callback (ADR-026) redirects here on refusal.
+ * Unknown codes are not shown verbatim — the parameter comes from the address bar.
+ */
+const SIGN_IN_MESSAGES: Record<string, string> = {
+  oidc_failed: 'Sign-in through the identity provider failed. Try again.',
+  oidc_denied: 'Sign-in was cancelled at the identity provider.',
+  oidc_not_linked: 'There is no account for you on this instance yet. Ask your administrator to invite you.',
+  oidc_email_unverified:
+    'The identity provider has not confirmed your email address. Confirm it there and try again.',
+  oidc_user_disabled: 'Your account is disabled. Contact your administrator.',
+};
+
+export function signInErrorMessage(code: string | null): string | undefined {
+  if (code === null || code === '') return undefined;
+  return SIGN_IN_MESSAGES[code] ?? SIGN_IN_MESSAGES.oidc_failed;
+}
 
 export function messageFor(error: ApiError): string {
   if (error.code !== undefined && error.code in MESSAGES) {

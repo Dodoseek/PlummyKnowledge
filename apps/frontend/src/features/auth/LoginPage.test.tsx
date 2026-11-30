@@ -7,6 +7,7 @@ import { AppProviders } from '../../app/providers/AppProviders';
 import { routes } from '../../app/routes';
 import { makeStore } from '../../app/store/store';
 import { selectCsrfToken } from '../../shared/auth/csrfSlice';
+import { config } from '../../shared/config/env';
 import {
   INITIALIZED,
   jsonResponse,
@@ -132,5 +133,99 @@ describe('LoginPage', () => {
     await waitFor(() => {
       expect(router.state.location.pathname).toBe('/');
     });
+  });
+});
+
+describe('LoginPage with the identity provider (ADR-026)', () => {
+  const signedOut = {
+    'GET /setup/status': jsonResponse(INITIALIZED),
+    'GET /auth/me': problem(401, 'unauthenticated'),
+    'GET /health/ready': jsonResponse({ status: 'ready' }),
+  };
+
+  it('offers the identity provider with an allowed return path next to the password form', async () => {
+    mockApi({
+      ...signedOut,
+      'GET /auth/oidc/config': jsonResponse({
+        enabled: true,
+        display_name: 'Corp SSO',
+        password_login_enabled: true,
+      }),
+    });
+    renderLogin('/login?next=%2Fchat');
+
+    const link = await screen.findByRole('link', { name: 'Sign in with Corp SSO' });
+    expect(link).toHaveAttribute('href', `${config.apiBaseUrl}/auth/oidc/start?return_to=%2Fchat`);
+    expect(screen.getByLabelText(/Password/)).toBeInTheDocument();
+  });
+
+  it('does not pass a return path the server would not accept', async () => {
+    mockApi({
+      ...signedOut,
+      'GET /auth/oidc/config': jsonResponse({
+        enabled: true,
+        display_name: 'Corp SSO',
+        password_login_enabled: true,
+      }),
+    });
+    renderLogin('/login?next=%2Fadmin%2Fusers%3Fq%3Dx');
+
+    const link = await screen.findByRole('link', { name: 'Sign in with Corp SSO' });
+    expect(link).toHaveAttribute('href', `${config.apiBaseUrl}/auth/oidc/start`);
+  });
+
+  it('hides the password form when password sign-in is off', async () => {
+    mockApi({
+      ...signedOut,
+      'GET /auth/oidc/config': jsonResponse({
+        enabled: true,
+        display_name: 'Corp SSO',
+        password_login_enabled: false,
+      }),
+    });
+    renderLogin();
+
+    expect(await screen.findByRole('link', { name: 'Sign in with Corp SSO' })).toBeInTheDocument();
+    expect(screen.queryByLabelText(/Password/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Sign in' })).not.toBeInTheDocument();
+  });
+
+  it('keeps only the password form when the identity provider is not configured', async () => {
+    mockApi({
+      ...signedOut,
+      'GET /auth/oidc/config': jsonResponse({
+        enabled: false,
+        display_name: null,
+        password_login_enabled: true,
+      }),
+    });
+    renderLogin();
+
+    expect(await screen.findByLabelText(/Password/)).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Sign in with/ })).not.toBeInTheDocument();
+  });
+
+  it('explains a refused sign-in from the callback', async () => {
+    mockApi({
+      ...signedOut,
+      'GET /auth/oidc/config': jsonResponse({
+        enabled: true,
+        display_name: 'Corp SSO',
+        password_login_enabled: true,
+      }),
+    });
+    renderLogin('/login?error=oidc_not_linked');
+
+    expect(await screen.findByText(/no account for you on this instance/)).toBeInTheDocument();
+  });
+
+  it('never shows an unknown error parameter verbatim', async () => {
+    mockApi({ ...signedOut, 'GET /auth/oidc/config': problem(503, 'service_unavailable') });
+    renderLogin('/login?error=%3Cscript%3Eevil');
+
+    expect(await screen.findByText(/Sign-in through the identity provider failed/)).toBeInTheDocument();
+    expect(screen.queryByText(/evil/)).not.toBeInTheDocument();
+    // Without the configuration the server still decides: the password form stays.
+    expect(screen.getByLabelText(/Password/)).toBeInTheDocument();
   });
 });

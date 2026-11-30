@@ -21,6 +21,12 @@ separately.
   `403 password_login_disabled`, `POST /users` returns `"activation": null` and no activation links are issued.
 - `GET /system/settings` reports an `auth` section; `SessionItem` has `auth_method`. Changing the password of a
   user without one answers `409 password_not_set`.
+- `GET /api/v1/users/{id}/identities` lists the identities of the identity provider linked to a user, and
+  `DELETE /api/v1/users/{id}/identities/{identity_id}` unlinks one and ends that user's identity-provider sessions
+  (audit `user.identity.unlinked`). `User` has `has_password`.
+- The login page offers "Sign in with …" when the identity provider is configured, explains refused sign-ins and
+  hides the password form when password sign-in is off. The user page shows the password state and the linked
+  identities with an Unlink action; `/account` shows how each session was opened.
 
 ### Changed
 

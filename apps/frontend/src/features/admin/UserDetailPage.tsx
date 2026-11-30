@@ -26,9 +26,11 @@ import {
   useDeleteUserMutation,
   useGetUserQuery,
   useListRolesQuery,
+  useListUserIdentitiesQuery,
   useReissueActivationMutation,
   useRevokeUserSessionsMutation,
   useSetUserRolesMutation,
+  useUnlinkUserIdentityMutation,
   useUpdateUserMutation,
   type ActivationLink,
   type UserDetails,
@@ -71,6 +73,68 @@ function RolesCard({ user }: { user: UserDetails }) {
           <Button size="sm" alignSelf="flex-start" onClick={() => void save()} isLoading={isLoading}>
             Save roles
           </Button>
+        </Stack>
+      </CardBody>
+    </Card>
+  );
+}
+
+const formatDate = (value: string | null) => (value === null ? 'never' : new Date(value).toLocaleString());
+
+/** How the user signs in: a password and the linked identities of the identity provider (ADR-026). */
+function SignInCard({ user, canManage }: { user: UserDetails; canManage: boolean }) {
+  const toast = useToast();
+  const identities = useListUserIdentitiesQuery(user.id);
+  const [unlink, unlinking] = useUnlinkUserIdentityMutation();
+  const [error, setError] = useState<ApiError | null>(null);
+
+  const onUnlink = async (identityId: string) => {
+    setError(null);
+    try {
+      await unlink({ userId: user.id, identityId }).unwrap();
+      toast({ status: 'success', title: 'Identity unlinked. Sessions opened through it were ended.' });
+    } catch (caught) {
+      setError(toApiError(caught as Parameters<typeof toApiError>[0]));
+    }
+  };
+
+  return (
+    <Card>
+      <CardHeader pb={0}>
+        <Heading size="md">Sign-in</Heading>
+        <Text fontSize="sm" color="gray.500">
+          Unlinking corrects a wrong link: the next sign-in through the identity provider links the account
+          again by its verified email. To block the user, disable the account.
+        </Text>
+      </CardHeader>
+      <CardBody>
+        <Stack spacing={3}>
+          <Text>{user.has_password ? 'Password: set' : 'Password: not set (identity provider only)'}</Text>
+          {error !== null && (
+            <ApiErrorAlert error={{ ...error, message: messageFor(error) }} title="Identity not unlinked" />
+          )}
+          {identities.isError && (
+            <ApiErrorAlert error={toApiError(identities.error)} title="Cannot load identities" />
+          )}
+          {identities.data?.items.length === 0 && <Text color="gray.500">No linked identities.</Text>}
+          {identities.data?.items.map((identity) => (
+            <HStack key={identity.id} data-testid="identity-row" justify="space-between" align="start">
+              <Stack spacing={0}>
+                <Text>{identity.email ?? 'No email'}</Text>
+                <Text fontSize="sm" color="gray.500" wordBreak="break-all">
+                  {identity.issuer} · last sign-in {formatDate(identity.last_login_at)}
+                </Text>
+              </Stack>
+              {canManage && (
+                <ConfirmButton
+                  label="Unlink"
+                  confirmLabel="Confirm unlink"
+                  isLoading={unlinking.isLoading && unlinking.originalArgs?.identityId === identity.id}
+                  onConfirm={() => void onUnlink(identity.id)}
+                />
+              )}
+            </HStack>
+          ))}
         </Stack>
       </CardBody>
     </Card>
@@ -214,6 +278,7 @@ function UserDetail({ id }: { id: string }) {
           </CardBody>
         </Card>
       )}
+      <SignInCard user={details} canManage={canManage} />
       {/* Remount with the saved roles as the new starting point. */}
       {canAssign && <RolesCard key={details.roles.join(',')} user={details} />}
     </Stack>

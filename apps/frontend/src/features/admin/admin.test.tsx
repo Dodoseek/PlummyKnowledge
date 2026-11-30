@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { AppProviders } from '../../app/providers/AppProviders';
 import { routes } from '../../app/routes';
 import { makeStore } from '../../app/store/store';
+import { CSRF_HEADER } from '../../shared/api/baseApi';
 import {
   ADMIN_SESSION,
   browserStorageDump,
@@ -33,7 +34,16 @@ const USER = {
   roles: ['member'],
   created_at: '2026-11-18T10:00:00Z',
   last_login_at: null,
+  has_password: false,
   groups: [],
+};
+
+const IDENTITY = {
+  id: '0190a000-0000-7000-8000-000000000030',
+  issuer: 'https://idp.example.test/realms/corp',
+  email: 'new@example.com',
+  created_at: '2026-11-18T10:00:00Z',
+  last_login_at: '2026-11-18T11:00:00Z',
 };
 
 const GROUP = {
@@ -147,10 +157,49 @@ describe('administration pages', () => {
     renderAt(`/admin/users/${USER.id}`, ADMIN_SESSION, {
       [`GET /users/${USER.id}`]: jsonResponse({ ...USER, status: 'active', roles: ['admin'] }),
       [`PUT /users/${USER.id}/roles`]: problem(409, 'last_administrator'),
+      [`GET /users/${USER.id}/identities`]: jsonResponse({ items: [] }),
     });
     await userEvent.click(await screen.findByRole('checkbox', { name: /Administrator/ }));
     await userEvent.click(screen.getByRole('button', { name: 'Save roles' }));
     expect(await screen.findByText(/at least one active administrator/)).toBeInTheDocument();
+  });
+
+  it('shows how the user signs in and unlinks an identity with the CSRF token', async () => {
+    let linked = true;
+    const { fetchMock } = renderAt(`/admin/users/${USER.id}`, ADMIN_SESSION, {
+      [`GET /users/${USER.id}`]: jsonResponse({ ...USER, status: 'active' }),
+      [`GET /users/${USER.id}/identities`]: () => jsonResponse({ items: linked ? [IDENTITY] : [] }),
+      [`DELETE /users/${USER.id}/identities/${IDENTITY.id}`]: () => {
+        linked = false;
+        return new Response(null, { status: 204 });
+      },
+    });
+
+    const row = await screen.findByTestId('identity-row');
+    expect(row).toHaveTextContent('new@example.com');
+    expect(row).toHaveTextContent(IDENTITY.issuer);
+    expect(screen.getByText(/Password: not set/)).toBeInTheDocument();
+
+    await userEvent.click(within(row).getByRole('button', { name: 'Unlink' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm unlink' }));
+
+    expect(await screen.findByText('No linked identities.')).toBeInTheDocument();
+    const request = fetchMock.mock.calls.map(requestOf).find((item) => item.method === 'DELETE');
+    expect(request!.url).toContain(`/users/${USER.id}/identities/${IDENTITY.id}`);
+    expect(request!.headers.get(CSRF_HEADER)).toBe(ADMIN_SESSION.csrf_token);
+  });
+
+  it('shows the unlink error from the server', async () => {
+    renderAt(`/admin/users/${USER.id}`, ADMIN_SESSION, {
+      [`GET /users/${USER.id}`]: jsonResponse({ ...USER, status: 'active', has_password: true }),
+      [`GET /users/${USER.id}/identities`]: jsonResponse({ items: [IDENTITY] }),
+      [`DELETE /users/${USER.id}/identities/${IDENTITY.id}`]: problem(404, 'not_found'),
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Unlink' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm unlink' }));
+    expect(await screen.findByText('Identity not unlinked')).toBeInTheDocument();
+    expect(screen.getByText('Password: set')).toBeInTheDocument();
+    expect(screen.getByTestId('identity-row')).toBeInTheDocument();
   });
 
   it('does not offer the admin role for groups and saves group roles', async () => {

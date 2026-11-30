@@ -9,6 +9,7 @@ Invariants enforced here, not in routers:
 
 from __future__ import annotations
 
+import hashlib
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from uuid import UUID
@@ -38,12 +39,14 @@ from plummy.core.ids import new_id
 from plummy.core.security import generate_token, hash_token
 from plummy.domain.audit import AuditAction
 from plummy.domain.identity import (
+    AuthMethod,
     Group,
     InvalidDisplayNameError,
     Permission,
     SessionRevokeReason,
     SystemRole,
     User,
+    UserIdentity,
     UserStatus,
     normalize_display_name,
 )
@@ -438,3 +441,61 @@ class ReissueActivation:
             )
             await uow.commit()
         return link
+
+
+IDENTITY_NOT_FOUND = "Identity not found."
+
+
+class ListUserIdentities:
+    """The identity provider's identities linked to a user (ADR-026 §4); the subject itself is not shown."""
+
+    def __init__(self, uow: UnitOfWorkFactory) -> None:
+        self._uow = uow
+
+    async def execute(self, context: SecurityContext, user_id: UUID) -> list[UserIdentity]:
+        context.require(Permission.USERS_READ)
+        async with self._uow() as uow:
+            user = await _load_user(uow, user_id)
+            return await uow.identities.list_for_user(user.id)
+
+
+class UnlinkUserIdentity:
+    """Removes the link and revokes the user's sessions established through the provider (ADR-026 §4).
+
+    The next sign-in through the provider is a first sign-in again (verified email, allowed domain): unlinking
+    corrects a wrong link, it does not block anyone. To block a user, disable them."""
+
+    def __init__(self, uow: UnitOfWorkFactory, clock: Clock) -> None:
+        self._uow, self._clock = uow, clock
+
+    async def execute(
+        self, context: SecurityContext, client: ClientInfo, user_id: UUID, identity_id: UUID
+    ) -> None:
+        context.require(Permission.USERS_MANAGE)
+        now = self._clock.now()
+        async with self._uow() as uow:
+            user = await _load_user(uow, user_id, for_update=True)
+            identity = next(
+                (item for item in await uow.identities.list_for_user(user.id) if item.id == identity_id), None
+            )
+            # Another user's identity is reported exactly like a missing one.
+            if identity is None or not await uow.identities.delete(identity.id):
+                raise NotFoundError(IDENTITY_NOT_FOUND)
+            revoked = await uow.sessions.revoke_all_for_user(
+                user.id, reason=SessionRevokeReason.IDENTITY_UNLINKED, at=now, auth_method=AuthMethod.OIDC
+            )
+            await uow.audit.record(
+                by_user(
+                    context,
+                    client,
+                    AuditAction.USER_IDENTITY_UNLINKED,
+                    target_type="user",
+                    target_id=user.id,
+                    details={
+                        "issuer": identity.issuer,
+                        "subject_sha256": hashlib.sha256(identity.subject.encode("utf-8")).hexdigest(),
+                        "sessions_revoked": revoked,
+                    },
+                )
+            )
+            await uow.commit()

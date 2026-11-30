@@ -155,10 +155,12 @@ from plummy.application.users.use_cases import (
     CreateUser,
     DeleteUser,
     GetUser,
+    ListUserIdentities,
     ListUsers,
     ReissueActivation,
     RevokeUserSessions,
     SetUserRoles,
+    UnlinkUserIdentity,
     UpdateUser,
 )
 from plummy.core.config import ConfigurationError, Settings, SetupMode, StorageBackend
@@ -237,6 +239,8 @@ class UserServices:
     set_roles: SetUserRoles
     revoke_sessions: RevokeUserSessions
     reissue_activation: ReissueActivation
+    list_identities: ListUserIdentities
+    unlink_identity: UnlinkUserIdentity
 
 
 @dataclass(frozen=True, slots=True)
@@ -880,6 +884,8 @@ def build_resources(
             set_roles=SetUserRoles(uow),
             revoke_sessions=RevokeUserSessions(uow, clock),
             reissue_activation=ReissueActivation(uow, clock, links),
+            list_identities=ListUserIdentities(uow),
+            unlink_identity=UnlinkUserIdentity(uow, clock),
         ),
         groups=GroupServices(
             list=ListGroups(uow),

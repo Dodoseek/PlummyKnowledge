@@ -88,6 +88,8 @@ ROUTES: dict[tuple[str, str], Rule] = {
     ("PUT", "/users/{user_id}/roles"): perm(P.ROLES_ASSIGN),
     ("POST", "/users/{user_id}/sessions/revoke"): perm(P.USERS_MANAGE),
     ("POST", "/users/{user_id}/activation"): perm(P.USERS_MANAGE),
+    ("GET", "/users/{user_id}/identities"): perm(P.USERS_READ),
+    ("DELETE", "/users/{user_id}/identities/{identity_id}"): perm(P.USERS_MANAGE),
     ("GET", "/groups"): perm(P.GROUPS_READ),
     ("POST", "/groups"): perm(P.GROUPS_MANAGE),
     ("GET", "/groups/{group_id}"): perm(P.GROUPS_READ),

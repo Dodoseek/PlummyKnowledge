@@ -356,7 +356,10 @@ RP-initiated logout — вне фазы.
   привязки, `email_verified=false`, чужой домен, смена email, другой `sub` с тем же email, отключённый
   пользователь, `return_to` вне списка, лимит start), 14.4 (маршруты `auth/oidc/config|start|callback`, cookie
   привязки, `PASSWORD_LOGIN_ENABLED` — вход, активация и ссылки, `password_not_set`, `SessionItem.auth_method`,
-  раздел `auth` в `system/settings`, CLI `oidc check`, переменные в `compose.prod.yaml`; `test_oidc_api.py`).
+  раздел `auth` в `system/settings`, CLI `oidc check`, переменные в `compose.prod.yaml`; `test_oidc_api.py`), 14.5
+  (`GET`/`DELETE /users/{id}/identities` с отзывом OIDC-сессий, `User.has_password`; кнопка входа через IdP и
+  сообщения `/login?error=` на `/login`, скрытие формы пароля, раздел Sign-in в карточке пользователя, способ входа
+  сессий и отключённый пароль на `/account`).
 - **Выход:** вход через корпоративный IdP с E2E в CI; **релиз 1.1.0**.
 
 ## 3. Релизы (§19)

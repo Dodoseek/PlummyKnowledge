@@ -20,6 +20,7 @@ const SESSIONS = {
       user_agent: 'This laptop',
       ip_address: '192.0.2.1',
       current: true,
+      auth_method: 'oidc',
     },
     {
       id: 'other-session',
@@ -29,15 +30,19 @@ const SESSIONS = {
       user_agent: 'Old phone',
       ip_address: null,
       current: false,
+      auth_method: 'password',
     },
   ],
 };
+
+const OIDC_CONFIG = { enabled: true, display_name: 'Corp SSO', password_login_enabled: true };
 
 function renderAccount(handlers: Parameters<typeof mockApi>[0]) {
   const fetchMock = mockApi({
     'GET /setup/status': jsonResponse(INITIALIZED),
     'GET /auth/me': jsonResponse(SESSION),
     'GET /auth/sessions': jsonResponse(SESSIONS),
+    'GET /auth/oidc/config': jsonResponse(OIDC_CONFIG),
     ...handlers,
   });
   const store = makeStore();
@@ -119,5 +124,28 @@ describe('AccountPage', () => {
     await waitFor(() => {
       expect(router.state.location.pathname).toBe('/login');
     });
+  });
+});
+
+describe('AccountPage sign-in methods (ADR-026)', () => {
+  it('shows how each session was opened', async () => {
+    renderAccount({});
+    const rows = await screen.findAllByTestId('session-row');
+    expect(rows[0]).toHaveTextContent('Identity provider');
+    expect(rows[1]).toHaveTextContent('Password');
+  });
+
+  it('replaces the password form when password sign-in is off', async () => {
+    renderAccount({
+      'GET /auth/oidc/config': jsonResponse({ ...OIDC_CONFIG, password_login_enabled: false }),
+    });
+    expect(await screen.findByText(/Password sign-in is turned off/)).toBeInTheDocument();
+    expect(screen.queryByLabelText(/^Current password/)).not.toBeInTheDocument();
+  });
+
+  it('explains a missing password', async () => {
+    renderAccount({ 'POST /auth/password/change': problem(409, 'password_not_set') });
+    await changePassword('anything at all', 'brand new passphrase');
+    expect(await screen.findByText(/Your account has no password/)).toBeInTheDocument();
   });
 });

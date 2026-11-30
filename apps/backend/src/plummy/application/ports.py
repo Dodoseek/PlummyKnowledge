@@ -25,6 +25,7 @@ from plummy.domain.documents import (
     JobStatus,
 )
 from plummy.domain.identity import (
+    AuthMethod,
     Group,
     InstanceState,
     SessionRevokeReason,
@@ -358,8 +359,15 @@ class SessionRepository(Protocol):
     ) -> UUID | None: ...
 
     async def revoke_all_for_user(
-        self, user_id: UUID, *, reason: SessionRevokeReason, at: datetime
-    ) -> int: ...
+        self,
+        user_id: UUID,
+        *,
+        reason: SessionRevokeReason,
+        at: datetime,
+        auth_method: AuthMethod | None = None,
+    ) -> int:
+        """Revokes the user's active sessions, only those of ``auth_method`` when it is given."""
+        ...
 
 
 class IdentityRepository(Protocol):
@@ -374,6 +382,14 @@ class IdentityRepository(Protocol):
         ...
 
     async def record_login(self, identity_id: UUID, *, at: datetime, email: str | None) -> None: ...
+
+    async def list_for_user(self, user_id: UUID) -> list[UserIdentity]:
+        """Oldest link first."""
+        ...
+
+    async def delete(self, identity_id: UUID) -> bool:
+        """``True`` if this call deleted it."""
+        ...
 
 
 class InstanceStateRepository(Protocol):

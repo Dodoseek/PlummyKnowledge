@@ -53,7 +53,8 @@ async def test_create_user_returns_invited_user_and_one_time_link(
     assert user["status"] == "invited"
     assert user["roles"] == ["member"]
     assert user["groups"] == []
-    assert "password" not in json.dumps(body).replace("password_", "")
+    assert user["has_password"] is False
+    assert "password" not in json.dumps(body).replace("has_password", "").replace("password_", "")
     url = body["activation"]["url"]
     assert url.startswith(f"{TEST_ORIGIN}/activate#token=")
     token = token_from(url)

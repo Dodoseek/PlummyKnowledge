@@ -11,7 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from plummy.api.v1.auth.schemas import MAX_EMAIL_INPUT_LENGTH
 from plummy.application.pagination import Page
 from plummy.application.users.use_cases import ActivationLink, UserDetails, UserView
-from plummy.domain.identity import Group, User
+from plummy.domain.identity import Group, User, UserIdentity
 
 MAX_ROLES = 20
 MAX_NAME_INPUT_LENGTH = 400
@@ -38,6 +38,7 @@ class UserResponse(BaseModel):
     roles: list[str]
     created_at: datetime
     last_login_at: datetime | None
+    has_password: bool = Field(description="False: the user signs in through the identity provider only.")
 
     @classmethod
     def build(cls, user: User, roles: frozenset[str]) -> UserResponse:
@@ -49,6 +50,7 @@ class UserResponse(BaseModel):
             roles=sorted(roles),
             created_at=user.created_at,
             last_login_at=user.last_login_at,
+            has_password=user.password_hash is not None,
         )
 
     @classmethod
@@ -115,3 +117,27 @@ class SetRolesRequest(_Request):
 
 class RevokedSessionsResponse(BaseModel):
     revoked: int
+
+
+class IdentityResponse(BaseModel):
+    """A linked identity of the identity provider (ADR-026 §4): the subject is never shown."""
+
+    id: UUID
+    issuer: str
+    email: str | None
+    created_at: datetime
+    last_login_at: datetime | None
+
+    @classmethod
+    def build(cls, identity: UserIdentity) -> IdentityResponse:
+        return cls(
+            id=identity.id,
+            issuer=identity.issuer,
+            email=identity.email,
+            created_at=identity.created_at,
+            last_login_at=identity.last_login_at,
+        )
+
+
+class IdentityListResponse(BaseModel):
+    items: list[IdentityResponse]
