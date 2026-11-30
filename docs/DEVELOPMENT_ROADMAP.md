@@ -324,6 +324,31 @@ security gate (проверки безопасности **внутри** фаз
 - **Фаза 13 завершена;** 1.0.0 выпущен 2026-11-30 (тег `v1.0.0`).
 - **Выход:** **релиз 1.0.0** — стабильные contracts и production readiness (§19).
 
+### Фаза 14 — OIDC Single Sign-On (§5, §14) **[Proposed]**
+
+Первая фаза после 1.0.0 (blueprint §14 «Enterprise access»: «OIDC — следующая фаза»). Решение —
+[ADR-026](adr/0026-oidc-single-sign-on.md) (Proposed): один провайдер OpenID Connect на инсталляцию, Authorization
+Code + PKCE, `state` с привязкой к cookie браузера и `nonce`, проверка ID token (`PyJWT`, только `RS256`/`PS256`/
+`ES256`), личность (`iss`, `sub`) в `user_identities`, режимы `link_only` и `auto` с проверенным email и списком
+доменов, сессии ADR-013 без изменений, выключаемый вход по паролю. Группы IdP, несколько IdP, SAML/SCIM и
+RP-initiated logout — вне фазы.
+
+| Шаг | Содержание |
+|---|---|
+| 14.0 | ADR-026 и план фазы (этот раздел); согласование |
+| 14.1 | Спецификации: SECURITY_MODEL §4.7 и threat model, API_CONTRACTS (маршруты, коды, `system/settings`), DATABASE_SCHEMA, DEPLOYMENT (переменные, allowlist `identity`) |
+| 14.2 | Конфигурация и клиент IdP: Instance Settings, `EgressPurpose.IDENTITY`, discovery, JWKS, обмен кода, проверка ID token за портом `IdentityProvider`; unit-тесты подписи, алгоритмов, claims, сроков, `nonce` |
+| 14.3 | Миграция `0018` (`user_identities`, `sessions.auth_method`), use cases start/callback, связывание и provisioning; integration-тесты на PostgreSQL и Redis (повтор `state`, нет cookie привязки, `email_verified=false`, чужой домен, смена email, отключённый пользователь) |
+| 14.4 | API `auth/oidc/*`, `PASSWORD_LOGIN_ENABLED`, `password_not_set`, лимиты, audit, `system/settings`; route inventory, snapshot OpenAPI, CHANGELOG |
+| 14.5 | Личности пользователя: `GET`/`DELETE /users/{id}/identities` с отзывом OIDC-сессий; frontend — кнопка входа, ошибки `/login?error=`, раздел Sign-in в карточке пользователя и `/account` |
+| 14.6 | E2E с фейковым IdP (`deploy/e2e/fake_oidc.py`) в CI; руководство `docs/guides/sso.md` (Keycloak, Entra ID, Google Workspace) |
+| 14.7 | Security gate фазы (SECURITY_MODEL §19); выпуск 1.1.0 — по решению владельца |
+
+- **Security gate:** все контрольные проверки ADR-026 «Security considerations» автоматизированы; токены IdP не
+  попадают в БД, логи, audit и ответы API (сквозной тест логов); вход по паролю при `PASSWORD_LOGIN_ENABLED=false`
+  отклоняется; контрольные сценарии SC-01…SC-09 проходят без изменений.
+- **Выход:** вход через корпоративный IdP с E2E в CI; **релиз 1.1.0**.
+
 ## 3. Релизы (§19)
 
 | Релиз | Содержание | Фазы |
@@ -334,6 +359,7 @@ security gate (проверки безопасности **внутри** фаз
 | 0.4.0 | Microsoft 365 | 10 |
 | 0.5.0 | Hardening, admin, backups | 11–12 |
 | 1.0.0 | Стабильные contracts и production readiness | 13 |
+| 1.1.0 **[Proposed]** | OIDC Single Sign-On | 14 |
 
 Перед каждым релизом — контрольный список §20 blueprint и [SECURITY_MODEL.md §19](SECURITY_MODEL.md).
 
