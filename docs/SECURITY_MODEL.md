@@ -189,8 +189,8 @@ review как изменения кода.
 ## 4. Authentication и сессии ([ADR-013](adr/0013-auth-session-strategy.md))
 
 Требования (§5, §13 Фаза 3): локальная аутентификация, Argon2id, cookies HttpOnly/Secure/SameSite, CSRF strategy,
-отзыв сессий, rate limiting login, password reset только при наличии email infrastructure; OIDC — следующая фаза,
-SAML/SCIM — позднее. Автоматической регистрации нет: пользователей создаёт Administrator (§4.6) или
+отзыв сессий, rate limiting login, password reset только при наличии email infrastructure; OIDC — Фаза 14
+([ADR-026](adr/0026-oidc-single-sign-on.md), §4.7), SAML/SCIM — позднее. Автоматической регистрации нет: пользователей создаёт Administrator (§4.6) или
 первоначальная настройка.
 
 ### 4.1 Пароли
@@ -280,6 +280,30 @@ SAML/SCIM — позднее. Автоматической регистраци�
 - Любая причина отказа (неверный, истёкший, использованный токен, пользователь отключён, удалён или уже активен) →
   одинаковый `400 activation_token_invalid`; причина пишется только в audit (`user.activation.rejected`).
 - Пользователь `invited` не может войти (`invalid_credentials`, как для неизвестного email).
+
+### 4.7 Вход через корпоративный IdP — OIDC ([ADR-026](adr/0026-oidc-single-sign-on.md), Фаза 14 — не реализовано)
+
+- Один провайдер OpenID Connect на инсталляцию, задаётся только в Instance Settings (`OIDC_ISSUER`,
+  `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET_FILE`); client secret не хранится в БД и не возвращается API. Issuer —
+  принадлежащий организации: multi-tenant authority (Entra `common`/`organizations`) не поддерживаются.
+- Authorization Code + PKCE (S256), confidential client. `state` (256 бит, одноразовый, TTL 10 мин, в Redis под
+  SHA-256, `GETDEL`) привязан к cookie браузера `__Host-pk_oidc` (хранится SHA-256 её значения) — это закрывает
+  login CSRF; `nonce` сверяется с ID token (constant-time). Путь возврата — из фиксированного списка.
+- ID token: подпись ключом `jwks_uri` по `kid`, алгоритмы только `RS256`/`PS256`/`ES256` (`none` и `HS*` — отказ
+  всегда); `iss` точно, `aud`/`azp`, `exp`/`iat`/`nbf` с допуском 60 с. Access и refresh token IdP не сохраняются.
+- Пользователь сопоставляется только по (`iss`, `sub`) из `user_identities`. Первый вход требует
+  `email_verified = true` и домена из `OIDC_ALLOWED_EMAIL_DOMAINS` (если задан): `link_only` связывает
+  существующего пользователя (`invited` становится `active` без пароля, ссылка активации аннулируется), `auto`
+  создаёт `member` без доступа к KB. Смена email в IdP не перепривязывает учётную запись.
+- Сессия — §4.2 без изменений, с `auth_method = oidc`; `disabled` и удалённые пользователи не входят и через IdP.
+  Блокировка в IdP действует со следующего входа; уже выданные сессии живут до своих сроков — администратор
+  отключает пользователя и здесь. Отвязка личности отзывает OIDC-сессии пользователя.
+- `PASSWORD_LOGIN_ENABLED=false` отключает вход по паролю (`403 password_login_disabled`) и выдачу ссылок
+  активации; восстановление при недоступном IdP — только на сервере (вернуть настройку, CLI `admin
+  reset-password`).
+- Лимиты `oidc` (30/мин на IP для start и callback, fail closed). Ошибки callback — фиксированные коды в
+  `/login?error=`; `code`, токены, `state`, `nonce` и claims, кроме `iss`, SHA-256 `sub` и домена email, не попадают
+  в логи и audit.
 
 ## 5. Изоляция данных ([ADR-012](adr/0012-single-organization-deployment.md))
 
@@ -494,8 +518,8 @@ append-only обеспечивает runtime-роль без `UPDATE`/`DELETE` �
 | Область | События |
 |---|---|
 | Setup / настройки | `setup.completed`, `setup.initialize.rejected`, `setup.token_issued`, `admin.created_via_cli`, `admin.password_reset_via_cli`, `secrets.rotated`, `settings.updated` |
-| Аутентификация | `auth.login.succeeded`, `auth.login.failed`, `auth.logout`, `auth.session.revoked`, `auth.session.revoked_by_admin`, `auth.password.changed`, `auth.password.reset_requested`, `auth.password.reset` |
-| Пользователи и группы | `user.created`, `user.updated`, `user.disabled`, `user.deleted`, `user.activated`, `user.activation.reissued`, `user.activation.rejected`, `group.created`, `group.updated`, `group.deleted`, `group.members.changed` |
+| Аутентификация | `auth.login.succeeded`, `auth.login.failed` (с Фазы 14 — поле `method`: `password` \| `oidc`), `auth.logout`, `auth.session.revoked`, `auth.session.revoked_by_admin`, `auth.password.changed`, `auth.password.reset_requested`, `auth.password.reset` |
+| Пользователи и группы | `user.created`, `user.updated`, `user.disabled`, `user.deleted`, `user.activated`, `user.activation.reissued`, `user.activation.rejected`, `user.identity.linked`, `user.identity.unlinked` (Фаза 14), `group.created`, `group.updated`, `group.deleted`, `group.members.changed` |
 | Роли и доступ | `role.assigned`, `role.revoked`, `role.created`, `role.updated`, `role.deleted`, `kb.access.granted`, `kb.access.revoked` |
 | Провайдеры | `provider.created`, `provider.updated`, `provider.deleted`, `provider.secret.rotated`, `provider.tested`, `model.created`, `model.updated`, `model.deleted`, `embedding_profile.created`, `embedding_profile.updated` |
 | Источники | `data_source.created`, `data_source.updated`, `data_source.deleted`, `data_source.oauth.started`, `data_source.connected`, `data_source.oauth.failed`, `data_source.disconnected`, `sync.requested` |
@@ -639,6 +663,7 @@ append-only обеспечивает runtime-роль без `UPDATE`/`DELETE` �
 | XSS | React-экранирование, Markdown без сырого HTML, только http(s)-ссылки, CSP без `unsafe-inline` для скриптов (ADR-023 §5) | `AnswerMarkdown.test.tsx`, `viewer.test.tsx`, проверка заголовков в CI-smoke | — (nonce для стилей — §20) |
 | CSRF | Double-submit token + проверка `Origin`, SameSite (ADR-013) | `test_chat_security_gate.py`, тесты auth, `test_rbac_matrix.py` (каждый изменяющий маршрут без CSRF → `403 csrf_failed`) | 12.2 (выполнен) |
 | CORS | Same-origin; allowlist origins, никогда `*` с credentials | `test_config.py` (без `*`, `https` в production), `test_errors_and_middleware.py` (preflight, ответ чужому origin) | 12.5 (выполнен) |
+| Подделка входа через IdP, захват учётной записи по email (Фаза 14, [ADR-026](adr/0026-oidc-single-sign-on.md)) | PKCE, одноразовый `state` с привязкой к cookie браузера, `nonce`; проверка подписи ID token с allowlist алгоритмов, `iss`, `aud`/`azp`, сроков; связь по (`iss`, `sub`), первый вход — только `email_verified` и домены из списка; issuer организации, без multi-tenant (§4.7) | Планируется: шаги 14.2–14.3 (подделанная подпись, `alg=none`/`HS256`, чужой `aud`, повтор `state`, нет cookie привязки, `email_verified=false`, смена email), E2E с фейковым IdP (14.6) | — (Фаза 14) |
 | Session theft | HttpOnly/Secure, хэш токена в БД, idle/абсолютный срок, отзыв, новая сессия при входе (ADR-013) | Тесты revoked/expired sessions, session fixation | — |
 | Resource exhaustion | Лимиты login, setup, activation, upload, chat, provider_test, search, sync, expensive; семафор генераций; лимиты парсинга; pools и timeouts | `test_rate_limiter.py`, `test_generation_control.py`, `test_general_limit.py`, `test_route_inventory.py` (каждый маршрут без сессии ограничен по IP) | 12.5 (выполнен): общий лимит `general` (§13) |
 | Утечки через логи | Запрет payload-логирования, redaction | `test_chat_security_gate.py` (чат), `test_logging_and_version.py`, `test_log_canaries.py` | 12.5 (выполнен): сквозной тест на DEBUG (§14) |

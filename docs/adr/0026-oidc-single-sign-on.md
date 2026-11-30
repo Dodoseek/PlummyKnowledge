@@ -133,7 +133,7 @@ SECURITY_MODEL (§4) называют OIDC следующей фазой пос�
   ID token кроме `iss`, `sub` (в audit — SHA-256 `sub`) и домена email.
 - `GET /system/settings` сообщает `auth.oidc.enabled`, `display_name`, `redirect_uri`, `provisioning` и
   `password_login_enabled` (без client secret); `GET /auth/oidc/config` (публичный) отдаёт
-  странице входа только `enabled` и `display_name`.
+  странице входа только `enabled`, `display_name` и `password_login_enabled`.
 - Контракт: новые маршруты и поля — minor 1.x ([ADR-025](0025-semver-and-contract-stability.md)); snapshot OpenAPI,
   API_CONTRACTS и `tests/route_inventory.py` обновляются в коммитах шагов.
 

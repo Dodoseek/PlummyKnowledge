@@ -213,6 +213,7 @@ docker compose -f compose.prod.yaml --env-file deploy/prod/.env run --rm migrate
 | Jobs | `WORKER_CONCURRENCY` (реализовано в dev compose, §0); retry/backoff — в определении каждой задачи | — |
 | SMTP | `PLUMMY_SMTP_HOST`, `PLUMMY_SMTP_USER`, `PLUMMY_SMTP_PASSWORD_FILE` | да |
 | Коннекторы | `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` / `GOOGLE_OAUTH_CLIENT_SECRET_FILE` (Фаза 9, §7.4, [ADR-020](adr/0020-google-drive-connector.md)); `MICROSOFT_OAUTH_TENANT_ID`, `MICROSOFT_OAUTH_CLIENT_ID`, `MICROSOFT_OAUTH_CLIENT_SECRET` / `MICROSOFT_OAUTH_CLIENT_SECRET_FILE` (Фаза 10, §7.5, [ADR-021](adr/0021-microsoft-365-connector.md)) | да (secret) |
+| Вход через IdP (Фаза 14, не реализовано) | `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET_FILE`, `OIDC_DISPLAY_NAME`, `OIDC_SCOPES`, `OIDC_PROVISIONING` (`link_only` \| `auto`), `OIDC_ALLOWED_EMAIL_DOMAINS`, `PASSWORD_LOGIN_ENABLED` (§7.6, [ADR-026](adr/0026-oidc-single-sign-on.md)) | да (secret) |
 | Сеть | `[[network.allowlist]]` в `CONFIG_FILE` (ADR-007, реализовано; заменяет черновое `PLUMMY_CONFIG_FILE`) | — |
 
 Изменение Instance Settings → перезапуск `api` и worker-сервисов. Через web-интерфейс Instance Settings не меняются.
@@ -452,6 +453,23 @@ Allowlist по умолчанию пуст; примеры выше не явл�
    (администратор).
 
 Client secret Entra имеет срок действия: продлите его до истечения, иначе обновление токенов перестанет работать.
+
+### 7.6 Вход через корпоративный IdP — OIDC ([ADR-026](adr/0026-oidc-single-sign-on.md)) — Фаза 14, не реализовано
+
+1. Зарегистрировать в IdP confidential client (Authorization Code, PKCE) с Redirect URI ровно
+   `<PUBLIC_URL>/api/v1/auth/oidc/callback` и scopes `openid email profile`. IdP должен выдавать `email` и
+   `email_verified`; issuer — принадлежащий организации (у Entra ID — tenant, не `common`/`organizations`).
+2. Передать `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET_FILE` сервису `backend`; при необходимости
+   `OIDC_DISPLAY_NAME`, `OIDC_PROVISIONING` и `OIDC_ALLOWED_EMAIL_DOMAINS` (обязателен при `auto`). Перезапустить
+   `backend`.
+3. Внутренний IdP (Keycloak, Authentik в сети организации) — запись allowlist с `purposes = ["identity"]` и CIDR
+   адреса IdP; внешний IdP проходит обычные проверки сети.
+4. В режиме `link_only` (по умолчанию) создать пользователей в Users до их первого входа; email в
+   PlummyKnowledge должен совпадать с подтверждённым email в IdP.
+5. Отключать вход по паролю (`PASSWORD_LOGIN_ENABLED=false`) — только после проверки входа администратора через
+   IdP. Если IdP недоступен: вернуть `PASSWORD_LOGIN_ENABLED=true`, перезапустить `backend`, при необходимости
+   `plummy.cli admin reset-password`.
+6. Пользователя, заблокированного в IdP, отключите и в Users: блокировка в IdP не завершает уже выданные сессии.
 
 ## 8. TLS и Nginx (реализовано, шаг 11.2)
 

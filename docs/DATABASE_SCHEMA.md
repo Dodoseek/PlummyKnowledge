@@ -139,7 +139,7 @@ Instance Settings и при чтении ограничиваются ими (ef
 |---|---|---|
 | `email` | `citext` | NOT NULL; уникален среди неудалённых пользователей (`uq_users_email_active … WHERE deleted_at IS NULL`, [ADR-012](adr/0012-single-organization-deployment.md), [ADR-015](adr/0015-user-activation-links.md)); хранится в нижнем регистре |
 | `display_name` | `text` | NOT NULL, 1–200 символов |
-| `password_hash` | `text` | Argon2id ([ADR-013](adr/0013-auth-session-strategy.md)); NULL у `invited` (до активации) и у будущих внешних identity (OIDC) |
+| `password_hash` | `text` | Argon2id ([ADR-013](adr/0013-auth-session-strategy.md)); NULL у `invited` (до активации) и у пользователей, входящих только через IdP ([ADR-026](adr/0026-oidc-single-sign-on.md)) |
 | `status` | `text` | `active` \| `disabled` \| `invited`; NOT NULL, по умолчанию `active` |
 | `last_login_at` | `timestamptz` | |
 | `password_changed_at` | `timestamptz` | Сессии, созданные раньше, отклоняются |
@@ -159,6 +159,22 @@ Instance Settings и при чтении ограничиваются ими (ef
 | `created_at` | `timestamptz` | NOT NULL |
 
 Перевыпуск заменяет строку (upsert); активация удаляет её в той же транзакции, что задаёт пароль.
+
+`user_identities` ([ADR-026](adr/0026-oidc-single-sign-on.md)) — Фаза 14, миграция `0018`, не реализовано:
+
+| Колонка | Тип | Ограничения / описание |
+|---|---|---|
+| `id` | `uuid` | PK |
+| `user_id` | `uuid` | NOT NULL, FK `users` `ON DELETE CASCADE` |
+| `issuer` | `text` | NOT NULL; `iss` ID token, совпадает с `OIDC_ISSUER` |
+| `subject` | `text` | NOT NULL, 1–255 символов; `sub` ID token |
+| `email` | `citext` | Email из IdP на момент последнего входа (для отображения; вход по нему не сопоставляется) |
+| `created_at` | `timestamptz` | NOT NULL; момент связывания |
+| `last_login_at` | `timestamptz` | |
+
+Ограничения: `UNIQUE (issuer, subject)`; `UNIQUE (user_id, issuer)` — у пользователя не больше одной личности
+issuer. Первый вход через IdP связывает пользователя `invited` с личностью и удаляет его `user_activation_tokens` в
+той же транзакции.
 
 ### 3.3 `groups`, `user_groups` — реализовано, `0006`
 
@@ -211,7 +227,8 @@ Permission на изменение Instance Settings не существует: 
 | `last_seen_at` | `timestamptz` | NOT NULL; срок простоя = `last_seen_at + SESSION_IDLE_TTL` |
 | `expires_at` | `timestamptz` | NOT NULL; абсолютный срок жизни |
 | `revoked_at` | `timestamptz` | NULL = не отозвана |
-| `revoke_reason` | `text` | `logout` \| `superseded` \| `admin` \| `password_change` \| `user_disabled`; `CHECK ((revoked_at IS NULL) = (revoke_reason IS NULL))` |
+| `revoke_reason` | `text` | `logout` \| `superseded` \| `admin` \| `password_change` \| `user_disabled`; с Фазы 14 — `identity_unlinked`; `CHECK ((revoked_at IS NULL) = (revoke_reason IS NULL))` |
+| `auth_method` | `text` | Фаза 14 ([ADR-026](adr/0026-oidc-single-sign-on.md), миграция `0018`, не реализовано): `password` \| `oidc`, NOT NULL, существующие строки — `password` |
 | `user_agent` | `text` | Усечённый до 512 символов |
 | `ip_address` | `inet` | Персональные данные — retention по политике (SECURITY_MODEL.md) |
 

@@ -1,7 +1,8 @@
 """docs/API_CONTRACTS.md describes exactly the implemented REST operations (ADR-025 §1).
 
 Every operation of the OpenAPI snapshot has a row in a table of API_CONTRACTS.md, and every row names an
-implemented operation unless its description starts with **Вне 1.0** (not implemented, outside the 1.0 contract).
+implemented operation unless its description starts with **Вне 1.0** (not implemented, outside the 1.0 contract) or
+**Планируется** (planned for a later phase and not implemented yet).
 """
 
 from __future__ import annotations
@@ -15,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[2]
 DOC = ROOT / "docs" / "API_CONTRACTS.md"
 SNAPSHOT = ROOT / "apps" / "backend" / "tests" / "contract" / "openapi.snapshot.json"
 ROW = re.compile(r"^\|\s*([A-Z][A-Z /]*?)\s*\|\s*`(/api/v1[^`]*)`\s*\|(.*)$")
-OUTSIDE = "**Вне 1.0"
+OUTSIDE = ("**Вне 1.0", "**Планируется")
 
 
 def normalized(path: str) -> str:

@@ -42,7 +42,8 @@
 - Инсталляция принадлежит одной организации: идентификатора организации в API нет.
 - Пользователь, его роли и permissions определяются **только** из проверенной сессии; клиент не передаёт их в путях,
   query, заголовках или теле.
-- Без аутентификации (scope `public`): `health`, `setup`, `auth/login`, `auth/logout`.
+- Без аутентификации (scope `public`): `health`, `setup`, `auth/login`, `auth/logout`, `auth/activate`; с Фазы 14 —
+  `auth/oidc/config`, `auth/oidc/start`, `auth/oidc/callback` ([ADR-026](adr/0026-oidc-single-sign-on.md)).
 - Нет сессии → `401 unauthenticated` (`session_revoked` для отозванной). Ресурс, к которому у пользователя нет даже
   права чтения (KB без доступа, чужой диалог), → `404 not_found` (не раскрываем существование). Ресурс доступен для
   чтения или endpoint требует permission, которой нет, → `403 permission_denied`.
@@ -94,6 +95,7 @@
 | 401 | `session_revoked` | Сессия отозвана (§12) |
 | 401 | `invalid_credentials` | Логин — одинаково для неизвестного email, неверного пароля и отключённого пользователя |
 | 403 | `csrf_failed` | Нет/неверный `X-CSRF-Token` или `Origin` |
+| 403 | `password_login_disabled` | Вход по паролю выключен (`PASSWORD_LOGIN_ENABLED=false`, [ADR-026](adr/0026-oidc-single-sign-on.md) §6) — Фаза 14, не реализовано |
 | 403 | `permission_denied` | Недостаточно прав |
 | 403 | `assistant_unavailable` | Ассистент собственного диалога пользователя стал недоступен ([ADR-005](adr/0005-assistant-access-model.md)) |
 | 403 | `setup_token_invalid` | Bootstrap token неверен, истёк или погашен ([ADR-006](adr/0006-initial-setup-and-system-configuration.md)) |
@@ -105,6 +107,7 @@
 | 409 | `group_name_taken` | Имя группы (без учёта регистра) уже занято |
 | 409 | `last_administrator` | Операция оставила бы инсталляцию без активного администратора |
 | 409 | `cannot_modify_self` | Администратор пытается отключить или удалить собственную учётную запись |
+| 409 | `password_not_set` | Смена пароля у пользователя, который входит только через IdP ([ADR-026](adr/0026-oidc-single-sign-on.md) §5) — Фаза 14, не реализовано |
 | 409 | `invalid_user_state` | Действие невозможно в текущем статусе пользователя (например, перевыпуск ссылки для `active`) |
 | 409 | `setup_already_completed` | Инсталляция уже инициализирована ([ADR-006](adr/0006-initial-setup-and-system-configuration.md)) |
 | 409 | `reindex_required` | Операция требует переиндексации (смена модели или параметров векторов embedding profile, §5) |
@@ -252,6 +255,9 @@
 | DELETE | `/api/v1/auth/sessions/{session_id}` | Отозвать свою сессию — **реализовано** | сессия | auth | — | `auth.session.revoked` | — |
 | POST | `/api/v1/auth/password/change` | Смена пароля; отзыв всех сессий и новая сессия — **реализовано** | сессия | auth | — | `auth.password.changed` | login |
 | POST | `/api/v1/auth/activate` | Активация учётной записи по одноразовой ссылке ([ADR-015](adr/0015-user-activation-links.md)) — **реализовано** | activation token | pub | — | `user.activated` / `user.activation.rejected` | activation |
+| GET | `/api/v1/auth/oidc/config` | **Планируется (Фаза 14).** Есть ли вход через IdP и подпись кнопки ([ADR-026](adr/0026-oidc-single-sign-on.md)) | — | pub | — | — | general |
+| GET | `/api/v1/auth/oidc/start` | **Планируется (Фаза 14).** `302` на IdP: `state`, `nonce`, PKCE, cookie привязки | — | pub | — | — | oidc |
+| GET | `/api/v1/auth/oidc/callback` | **Планируется (Фаза 14).** Обмен кода, проверка ID token, сессия; `302` в приложение | `state` + cookie привязки | pub | — | `auth.login.succeeded` / `auth.login.failed`, `user.identity.linked`, `user.created` | oidc |
 | POST | `/api/v1/auth/password/reset-request` | **Вне 1.0.** Только при наличии email infrastructure (§5) | — | pub | — | `auth.password.reset_requested` | login |
 | POST | `/api/v1/auth/password/reset` | **Вне 1.0.** Только при наличии email infrastructure (§5) | reset token | pub | — | `auth.password.reset` | login |
 
@@ -305,6 +311,23 @@
 пользователь, который уже не `invited`, → одинаковый `400 activation_token_invalid`. Пароль, нарушающий политику, →
 `422` (`body.password`), ссылка остаётся действующей. Лимит `activation`; требуется доверенный `Origin`.
 
+**OIDC ([ADR-026](adr/0026-oidc-single-sign-on.md), Фаза 14 — не реализовано).**
+
+- `GET /auth/oidc/config` — `200 { "enabled": true, "display_name": "Acme SSO", "password_login_enabled": true }`;
+  без настройки IdP — `enabled: false`. Страница входа показывает кнопку и форму пароля по этим полям.
+- `GET /auth/oidc/start?return_to=/chat` — `302` на `authorization_endpoint` IdP и cookie `__Host-pk_oidc`
+  (dev — `pk_oidc`; `HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=600`). `return_to` — только путь приложения
+  из фиксированного списка, иначе `/`. OIDC не настроен — `404 not_found`; Redis недоступен — `503`.
+- `GET /auth/oidc/callback?code=…&state=…` — успех: `302` на сохранённый путь, cookie сессии (как `POST
+  /auth/login`, прежняя сессия отзывается как `superseded`), cookie привязки удаляется. Отказ: `302` на
+  `/login?error=<код>`, где код — `oidc_failed` (неверный или повторный `state`, нет cookie привязки, ошибка обмена
+  или проверки ID token), `oidc_denied` (пользователь отказал у IdP), `oidc_not_linked` (нет пользователя в режиме
+  `link_only` или домен вне списка), `oidc_email_unverified`, `oidc_user_disabled`. Тело ответа не содержит
+  токенов и описаний ошибок IdP.
+- `POST /auth/login` при `PASSWORD_LOGIN_ENABLED=false` — `403 password_login_disabled` (до проверки пароля).
+  `POST /auth/password/change` у пользователя без пароля — `409 password_not_set`. `SessionItem` получает поле
+  `auth_method` (`password` | `oidc`).
+
 ### 2.3 `settings` — Application Settings ([ADR-006](adr/0006-initial-setup-and-system-configuration.md), [ADR-012](adr/0012-single-organization-deployment.md))
 
 Группы `organizations` нет: инсталляция принадлежит одной организации (ADR-012).
@@ -338,11 +361,14 @@
 | DELETE | `/api/v1/users/{id}` | Soft delete; отзыв сессий, удаление из групп и ролей, email освобождается | `users.manage` | auth | — | `user.deleted` | — |
 | PUT | `/api/v1/users/{id}/roles` | Заменить набор прямых ролей | `roles.assign` | auth | — | `role.assigned`, `role.revoked` | — |
 | POST | `/api/v1/users/{id}/sessions/revoke` | Отозвать все сессии пользователя → `{ "revoked": N }` | `users.manage` | auth | — | `auth.session.revoked_by_admin` | — |
+| GET | `/api/v1/users/{id}/identities` | **Планируется (Фаза 14).** Связанные личности IdP: `id`, `issuer`, `email`, `created_at`, `last_login_at` ([ADR-026](adr/0026-oidc-single-sign-on.md) §4) | `users.read` | auth | — | — | — |
+| DELETE | `/api/v1/users/{id}/identities/{identity_id}` | **Планируется (Фаза 14).** Отвязать личность; OIDC-сессии пользователя отзываются | `users.manage` | auth | — | `user.identity.unlinked` | — |
 | POST | `/api/v1/users/{id}/activation` | Новая ссылка активации (только `invited`); прежняя перестаёт действовать | `users.manage` | auth | — | `user.activation.reissued` | — |
 
 **DTO `User`**: `id`, `email`, `display_name`, `status` (`active` / `invited` / `disabled`), `roles` (прямые роли),
 `created_at`, `last_login_at`; карточка дополнительно содержит `groups: [{ id, name }]`. Пароли, хэши и токены в
-ответах отсутствуют.
+ответах отсутствуют. С Фазы 14 `User` получает `has_password` (`true`, если задан пароль) — subject IdP в `User`
+не выводится.
 
 **`POST /users`** — `{ "email": "…", "display_name": "…", "roles": ["member"] }` (неизвестные поля, в том числе
 `password`, → `422`). `201 { "user": User, "activation": { "url": "…/activate#token=…", "expires_at": "…" } }`.
@@ -983,6 +1009,11 @@ redirect URI для регистрации в Google Cloud ([ADR-020](adr/0020-g
 `connectors.microsoft_365` — то же для приложения Entra ID (`MICROSOFT_OAUTH_TENANT_ID`, `MICROSOFT_OAUTH_CLIENT_ID`
 и секрет, [ADR-021](adr/0021-microsoft-365-connector.md)); redirect URI общий, ни секрет, ни tenant не возвращаются.
 
+С Фазы 14 ([ADR-026](adr/0026-oidc-single-sign-on.md), не реализовано) добавляется раздел `auth`:
+`{ "password_login_enabled": true, "oidc": { "enabled": true, "issuer": "https://id.example.test/realms/acme",
+"display_name": "Acme SSO", "provisioning": "link_only", "allowed_email_domains": ["example.test"],
+"redirect_uri": "https://kb.example.test/api/v1/auth/oidc/callback", "client_secret": { "configured": true } } }`.
+
 Дополнительные разделы (**Вне 1.0**; появятся как новые поля — minor, по мере появления лимитов, SMTP и storage):
 
 ```json
@@ -1159,6 +1190,7 @@ rate_limited` и `Retry-After` — входят.
 | `login` | 5/мин и 20/час на IP + email; 30/мин на IP; 10 неудачных попыток за 15 мин на email | IP, SHA-256(email) |
 | `setup` | 5/мин | IP |
 | `activation` | 10/мин | IP |
+| `oidc` | 30/мин на `oidc/start` и 30/мин на `oidc/callback` (Фаза 14, [ADR-026](adr/0026-oidc-single-sign-on.md) §7) | IP |
 | `upload` | 30/мин (размер файла — `UPLOAD_MAX_BYTES`; лимит объёма в час — **Вне 1.0**) | пользователь |
 | `chat` | 20/мин, не более 2 одновременных генераций (утверждён в [ADR-019](adr/0019-answer-generation-in-api-process.md)) | пользователь |
 | `provider_test` | 10/мин | инсталляция |
