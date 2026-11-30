@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Статус | v1.0 (кандидат) — реализованные группы и SSE образуют публичный контракт 1.x ([ADR-025](adr/0025-semver-and-contract-stability.md)); строки с пометкой **Вне 1.0** не реализованы и в контракт не входят |
+| Статус | v1.0 (выпущен 2026-11-30) — реализованные группы и SSE образуют публичный контракт 1.x ([ADR-025](adr/0025-semver-and-contract-stability.md)); строки с пометкой **Вне 1.0** не реализованы и в контракт не входят |
 | Источник | [PROJECT_BLUEPRINT.md](PROJECT_BLUEPRINT.md) §5, §6, §10, §12 |
 | Решения | [ADR-005](adr/0005-assistant-access-model.md), [ADR-006](adr/0006-initial-setup-and-system-configuration.md) (группы `setup`, `system`), [ADR-007](adr/0007-network-access-and-local-llm.md), [ADR-008](adr/0008-unified-document-ingestion.md), [ADR-010](adr/0010-api-error-format.md), [ADR-016](adr/0016-secret-encryption.md) |
 | Связанные документы | [ARCHITECTURE.md](ARCHITECTURE.md), [DATABASE_SCHEMA.md](DATABASE_SCHEMA.md), [SECURITY_MODEL.md](SECURITY_MODEL.md) |
@@ -26,7 +26,7 @@
 - Все endpoints — под префиксом `/api/v1` (§10).
 - Ломающее изменение = новая версия префикса или ADR с планом миграции. Добавление необязательных полей в ответ
   ломающим не считается; клиенты обязаны игнорировать неизвестные поля.
-- Стабильность контрактов — цель релиза 1.0.0 (§19): что входит в контракт, что считается ломающим изменением и
+- Стабильность контрактов — с релиза 1.0.0 (§19): что входит в контракт, что считается ломающим изменением и
   как устаревают части API — [ADR-025](adr/0025-semver-and-contract-stability.md).
 
 ### 1.2 DTO

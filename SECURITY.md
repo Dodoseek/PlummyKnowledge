@@ -7,14 +7,14 @@ boundaries and required checks are in [docs/SECURITY_MODEL.md](docs/SECURITY_MOD
 
 | Version | Security fixes |
 |---|---|
-| The latest release (currently 0.5.x) | Yes |
-| Earlier releases (0.4.x, 0.1.x) | No: upgrade to the latest release ([upgrade guide](docs/guides/upgrade.md)) |
+| The latest minor release (currently 1.0.x) | Yes |
+| Earlier releases (0.5.x and older) | No: upgrade to the latest release ([upgrade guide](docs/guides/upgrade.md)) |
 | Builds between releases (`X.Y.Z-dev.N`) | No: for development and testing |
 
-From 1.0.0, security fixes are published for the latest minor release, and the public contract follows Semantic
+Security fixes are published for the latest minor release, and the public contract follows Semantic
 Versioning ([ADR-025](docs/adr/0025-semver-and-contract-stability.md)). A fix that cannot be made without changing
 the contract is released anyway and described under `Security` in [CHANGELOG.md](CHANGELOG.md). Before 1.0.0 the
-contract may change between minor versions.
+contract could change between minor versions.
 
 The production profile is `compose.prod.yaml`: Nginx with TLS and CSP, secrets as files, segmented networks
 ([installation guide](docs/guides/installation.md)).

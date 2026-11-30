@@ -321,7 +321,7 @@ security gate (проверки безопасности **внутри** фаз
   13.5 (руководства разработчика провайдеров и коннекторов), 13.6 (CODE_OF_CONDUCT, CONTRIBUTING и SECURITY на
   английском, шаблоны), 13.7 (демо `compose.demo.yaml` с проверкой в CI), 13.8 (release gate 1.0.0 —
   [SECURITY_MODEL.md §19.2](SECURITY_MODEL.md); upgrade path в CI с `v0.5.0`).
-- **Фаза 13 завершена;** выпуск 1.0.0 — по решению владельца (`version.py set 1.0.0-dev.1`, затем `release`).
+- **Фаза 13 завершена;** 1.0.0 выпущен 2026-11-30 (тег `v1.0.0`).
 - **Выход:** **релиз 1.0.0** — стабильные contracts и production readiness (§19).
 
 ## 3. Релизы (§19)

@@ -792,10 +792,9 @@ Backend-тесты всех сценариев запускаются одной
 - Открытые вопросы §20 (RLS, antivirus, nonce в CSP) и сроки исключений Trivy для pgvector — как в §19.1.
 - Обновление на 1.0.0 поддерживается с 0.5.0; с более ранних версий — через 0.5.0.
 
-Перед выпуском владелец задаёт цель `python3 scripts/version.py set 1.0.0-dev.1` (иначе `release` выпустит
-0.6.0), затем `python3 scripts/version.py release`; `Unreleased` CHANGELOG станет разделом 1.0.0, пуш тега
-создаст GitHub Release. После выпуска: SECURITY.md (поддерживаемые версии 1.0.x), статус README, `UPGRADE_FROM`
-остаётся `v0.5.0` до следующего релиза.
+1.0.0 выпущен 2026-11-30 (тег `v1.0.0`, GitHub Release из раздела CHANGELOG): цель задана
+`python3 scripts/version.py set 1.0.0-dev.1`, затем `python3 scripts/version.py release`. SECURITY.md поддерживает
+1.0.x; `UPGRADE_FROM` в CI остаётся `v0.5.0`, пока поддерживается обновление с 0.5.0.
 
 ## 20. Открытые вопросы
 

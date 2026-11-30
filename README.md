@@ -14,8 +14,8 @@ connects document sources, indexes them, gives employees secure search and answe
 - **Least privilege.** People see only the knowledge bases, documents and assistants they have access to. Access
   is checked before retrieval, so text a user cannot read never reaches the model.
 
-> **Status: 0.5.0**, the first release with a production profile ([CHANGELOG](CHANGELOG.md)). The road to 1.0.0,
-> the release with a stable public contract, is in progress ([ADR-025](docs/adr/0025-semver-and-contract-stability.md)).
+> **Status: 1.0.0**, the first release with a stable public contract ([CHANGELOG](CHANGELOG.md)): from now on
+> breaking changes wait for a major release ([ADR-025](docs/adr/0025-semver-and-contract-stability.md)).
 
 ## Features
 
