@@ -10,6 +10,8 @@ separately.
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-11-30
+
 ### Added
 
 - Versioning and stability policy for 1.x: what the public contract is, what counts as a breaking change,
@@ -99,7 +101,8 @@ separately.
   citations and an in-app document viewer.
 - Retrieval evaluation (`plummy.cli eval run`), audit of security events, README and quick start.
 
-[Unreleased]: https://github.com/Dodoseek/PlummyKnowledge/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/Dodoseek/PlummyKnowledge/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/Dodoseek/PlummyKnowledge/compare/v0.5.0...v1.0.0
 [0.5.0]: https://github.com/Dodoseek/PlummyKnowledge/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/Dodoseek/PlummyKnowledge/compare/v0.1.0...v0.4.0
 [0.1.0]: https://github.com/Dodoseek/PlummyKnowledge/releases/tag/v0.1.0
