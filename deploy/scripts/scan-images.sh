@@ -5,7 +5,8 @@
 #   sh deploy/scripts/scan-images.sh plummy/web:local redis:8.6-alpine
 #
 # Fails on a CRITICAL or HIGH vulnerability that has a fixed version: rebuild the image (our Dockerfiles take
-# the security updates of their base images) or move the tag of a third-party image. A finding that does not
+# the security updates of their base images, deploy/postgres/Dockerfile those of pgvector/pgvector) or move the
+# tag of a third-party image. A finding that does not
 # apply goes into deploy/trivy/<image name>.trivyignore with the reason and an expiry date (`exp:`), after
 # which Trivy reports it again and the exception is reviewed. Without arguments the images come from
 # `docker compose config`, so the environment of compose.prod.yaml must be set (COMPOSE_ENV_FILES or
@@ -32,7 +33,7 @@ fi
 trivy image --quiet --download-db-only
 failed=""
 for image in "$@"; do
-  # pgvector/pgvector:0.8.7-pg17 → pgvector, plummy/worker-ingestion:local → worker-ingestion
+  # redis:8.6-alpine → redis, plummy/worker-ingestion:local → worker-ingestion
   name=${image%%@*}
   name=${name%:*}
   name=${name##*/}
