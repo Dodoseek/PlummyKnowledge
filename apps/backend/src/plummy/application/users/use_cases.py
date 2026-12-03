@@ -225,10 +225,16 @@ class CreateUser:
 class UpdateUserCommand:
     display_name: str | None = None
     status: UserStatus | None = None
+    email: str | None = None
 
 
 class UpdateUser:
-    """Rename, disable or re-enable. Disabling revokes every session of the user immediately."""
+    """Rename, change the email, disable or re-enable. Disabling revokes every session of the user at once.
+
+    A new email deletes an unused password reset link: it was mailed to the old address. The activation link
+    of an invited user stays (an administrator hands it over, it is not tied to the address), and so do
+    sessions and identities linked through the identity provider (matched by issuer and subject, ADR-026).
+    """
 
     def __init__(self, uow: UnitOfWorkFactory, clock: Clock) -> None:
         self._uow, self._clock = uow, clock
@@ -242,6 +248,7 @@ class UpdateUser:
         display_name = (
             validate_display_name(command.display_name) if command.display_name is not None else None
         )
+        email = validate_email(command.email, field="email") if command.email is not None else None
         if command.status is UserStatus.DISABLED and user_id == context.user_id:
             raise SelfModificationError("You cannot disable your own account.")
         now = self._clock.now()
@@ -253,6 +260,11 @@ class UpdateUser:
             if display_name is not None and display_name != user.display_name:
                 user.display_name = display_name
                 changed.append("display_name")
+            if email is not None and email != user.email:
+                if await uow.users.get_by_email(email) is not None:
+                    raise EmailTakenError("A user with this email already exists.")
+                user.email = email
+                changed.append("email")
             status_action: AuditAction | None = None
             if command.status is UserStatus.DISABLED and user.status is not UserStatus.DISABLED:
                 await _ensure_another_administrator(uow, user)
@@ -268,7 +280,12 @@ class UpdateUser:
                 changed.append("status")
             if not changed and status_action is None:
                 return await _details(uow, user)
-            await uow.users.update(user, at=now)
+            try:
+                await uow.users.update(user, at=now)
+            except UniqueViolationError:
+                raise EmailTakenError("A user with this email already exists.") from None
+            if "email" in changed:
+                await uow.password_resets.delete(user.id)
             details: dict[str, str | int | bool] = {}
             if status_action is AuditAction.USER_DISABLED:
                 details["sessions_revoked"] = await uow.sessions.revoke_all_for_user(

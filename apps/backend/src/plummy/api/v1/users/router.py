@@ -89,7 +89,9 @@ async def update_user(
     user_id: UUID, body: UpdateUserRequest, request: Request, context: Manager, resources: ResourcesDep
 ) -> UserDetailsResponse:
     command = UpdateUserCommand(
-        display_name=body.display_name, status=UserStatus(body.status) if body.status else None
+        display_name=body.display_name,
+        status=UserStatus(body.status) if body.status else None,
+        email=body.email,
     )
     details = await resources.admin.users.update.execute(context, client_info(request), user_id, command)
     return UserDetailsResponse.from_details(details)

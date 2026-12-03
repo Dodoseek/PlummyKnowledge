@@ -164,6 +164,63 @@ describe('administration pages', () => {
     expect(await screen.findByText(/at least one active administrator/)).toBeInTheDocument();
   });
 
+  it('changes the email and sends only the changed field with the CSRF token', async () => {
+    let current = { ...USER, status: 'active' };
+    const { fetchMock } = renderAt(`/admin/users/${USER.id}`, ADMIN_SESSION, {
+      [`GET /users/${USER.id}`]: () => jsonResponse(current),
+      [`GET /users/${USER.id}/identities`]: jsonResponse({ items: [] }),
+      [`PATCH /users/${USER.id}`]: () => {
+        current = { ...current, email: 'moved@example.com' };
+        return jsonResponse(current);
+      },
+    });
+    const email = await screen.findByLabelText(/^Email/);
+    const save = screen.getByRole('button', { name: 'Save profile' });
+    expect(save).toBeDisabled();
+    await userEvent.clear(email);
+    await userEvent.type(email, ' Moved@Example.com ');
+    await userEvent.click(save);
+    expect(await screen.findByText('Profile saved.')).toBeInTheDocument();
+    const request = fetchMock.mock.calls.map(requestOf).find((item) => item.method === 'PATCH');
+    expect(request!.headers.get(CSRF_HEADER)).toBe(ADMIN_SESSION.csrf_token);
+    expect(await request!.json()).toEqual({ email: 'Moved@Example.com' });
+    expect(await screen.findByText('moved@example.com')).toBeInTheDocument();
+  });
+
+  it('shows a taken email and an invalid email from the server', async () => {
+    let reply = problem(409, 'email_taken');
+    renderAt(`/admin/users/${USER.id}`, ADMIN_SESSION, {
+      [`GET /users/${USER.id}`]: jsonResponse({ ...USER, status: 'active' }),
+      [`GET /users/${USER.id}/identities`]: jsonResponse({ items: [] }),
+      [`PATCH /users/${USER.id}`]: () => reply,
+    });
+    const email = await screen.findByLabelText(/^Email/);
+    await userEvent.clear(email);
+    await userEvent.type(email, 'taken@example.com');
+    await userEvent.click(screen.getByRole('button', { name: 'Save profile' }));
+    expect(await screen.findByText('A user with this email already exists.')).toBeInTheDocument();
+
+    reply = problem(422, 'validation_failed', {
+      errors: [{ field: 'body.email', code: 'invalid_email', message: 'Enter a valid email address.' }],
+    });
+    await userEvent.type(email, 'x');
+    await userEvent.click(screen.getByRole('button', { name: 'Save profile' }));
+    expect(await screen.findByText('Enter a valid email address.')).toBeInTheDocument();
+  });
+
+  it('does not offer profile editing without users.manage', async () => {
+    renderAt(
+      `/admin/users/${USER.id}`,
+      { ...ADMIN_SESSION, permissions: ['users.read'] },
+      {
+        [`GET /users/${USER.id}`]: jsonResponse({ ...USER, status: 'active' }),
+        [`GET /users/${USER.id}/identities`]: jsonResponse({ items: [] }),
+      },
+    );
+    expect(await screen.findByText(USER.email)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Save profile' })).not.toBeInTheDocument();
+  });
+
   it('shows how the user signs in and unlinks an identity with the CSRF token', async () => {
     let linked = true;
     const { fetchMock } = renderAt(`/admin/users/${USER.id}`, ADMIN_SESSION, {

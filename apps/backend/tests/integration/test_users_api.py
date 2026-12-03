@@ -13,6 +13,7 @@ from tests.integration.conftest import TEST_ORIGIN
 from tests.integration.harness import ADMIN_EMAIL, ADMIN_PASSWORD, Harness
 from tests.integration.rbac import (
     CSRF_HEADER,
+    activate,
     active_user,
     audit_actions,
     invite,
@@ -270,6 +271,106 @@ async def test_rename_user(admin: httpx.AsyncClient) -> None:
     response = await admin.patch(f"/api/v1/users/{user_id}", json={"display_name": "Renamed"})
     assert response.json()["display_name"] == "Renamed"
     assert response.json()["status"] == "invited"
+
+
+# --- change email -----------------------------------------------------------------------------------------
+
+
+async def test_change_email_moves_sign_in_to_the_new_address(
+    harness: Harness, admin: httpx.AsyncClient
+) -> None:
+    user_id = await active_user(harness, admin, "old@example.com", ["member"])
+    async with harness.new_client() as member:
+        await login(member, "old@example.com")
+        response = await admin.patch(f"/api/v1/users/{user_id}", json={"email": " New.Address@Example.com "})
+        assert response.status_code == 200, response.text
+        assert response.json()["email"] == "new.address@example.com"
+        # Not a credential: the open session of the user stays valid.
+        assert (await member.get("/api/v1/auth/me")).status_code == 200
+    async with harness.new_client() as browser:
+        assert (await login(browser, "old@example.com")).status_code == 401
+        assert (await login(browser, "NEW.address@example.com")).status_code == 200
+    rows = await harness.sql(
+        "SELECT details::text FROM audit_logs "
+        "WHERE action = 'user.updated' AND target_id = CAST(:id AS uuid)",
+        id=user_id,
+    )
+    assert len(rows) == 1
+    assert '"fields": "email"' in rows[0][0]
+    # Addresses stay out of the audit log.
+    assert "example.com" not in rows[0][0]
+
+
+async def test_change_email_to_a_taken_address_is_a_conflict(
+    harness: Harness, admin: httpx.AsyncClient
+) -> None:
+    user_id = (await invite(admin, "first@example.com"))["user"]["id"]
+    await invite(admin, "second@example.com")
+    for taken in ("SECOND@example.com", ADMIN_EMAIL):
+        response = await admin.patch(f"/api/v1/users/{user_id}", json={"email": taken})
+        assert response.status_code == 409
+        assert response.json()["code"] == "email_taken"
+    stored = await harness.sql("SELECT email FROM users WHERE id = CAST(:id AS uuid)", id=user_id)
+    assert stored == [("first@example.com",)]
+
+
+async def test_change_email_to_the_address_of_a_deleted_user(admin: httpx.AsyncClient) -> None:
+    user_id = (await invite(admin, "keep@example.com"))["user"]["id"]
+    deleted_id = (await invite(admin, "gone@example.com"))["user"]["id"]
+    assert (await admin.delete(f"/api/v1/users/{deleted_id}")).status_code == 204
+    response = await admin.patch(f"/api/v1/users/{user_id}", json={"email": "gone@example.com"})
+    assert response.status_code == 200
+    assert response.json()["email"] == "gone@example.com"
+
+
+@pytest.mark.parametrize("email", ["not-an-email", "user@", "two@@example.com"])
+async def test_change_email_validates_the_address(admin: httpx.AsyncClient, email: str) -> None:
+    user_id = (await invite(admin, "valid@example.com"))["user"]["id"]
+    response = await admin.patch(f"/api/v1/users/{user_id}", json={"email": email})
+    assert response.status_code == 422, response.text
+    error = response.json()["errors"][0]
+    assert (error["field"], error["code"]) == ("body.email", "invalid_email")
+    assert (await admin.patch(f"/api/v1/users/{user_id}", json={"email": ""})).status_code == 422
+
+
+async def test_same_email_changes_nothing(harness: Harness, admin: httpx.AsyncClient) -> None:
+    user_id = (await invite(admin, "same@example.com"))["user"]["id"]
+    response = await admin.patch(f"/api/v1/users/{user_id}", json={"email": "Same@Example.com"})
+    assert response.status_code == 200
+    assert "user.updated" not in await audit_actions(harness)
+
+
+async def test_change_email_deletes_the_reset_link_but_keeps_the_activation_link(
+    harness: Harness, admin: httpx.AsyncClient
+) -> None:
+    active_id = await active_user(harness, admin, "reset@example.com", ["member"])
+    await harness.sql(
+        "INSERT INTO password_reset_tokens (user_id, token_hash, created_at, expires_at) "
+        "VALUES (CAST(:id AS uuid), :hash, now(), now() + interval '30 minutes')",
+        id=active_id,
+        hash=b"\x01" * 32,
+    )
+    invited = await invite(admin, "invited@example.com")
+    assert (
+        await admin.patch(f"/api/v1/users/{active_id}", json={"email": "moved@example.com"})
+    ).status_code == 200
+    assert await harness.sql("SELECT count(*) FROM password_reset_tokens") == [(0,)]
+    fixed = await admin.patch(f"/api/v1/users/{invited['user']['id']}", json={"email": "fixed@example.com"})
+    assert fixed.status_code == 200
+    async with harness.new_client() as browser:
+        response = await activate(browser, token_from(invited["activation"]["url"]))
+        assert response.status_code == 200, response.text
+        assert response.json()["user"]["email"] == "fixed@example.com"
+
+
+async def test_members_cannot_change_emails(harness: Harness, admin: httpx.AsyncClient) -> None:
+    admin_id = await _admin_id(harness)
+    await active_user(harness, admin, "member@example.com", ["member"])
+    async with harness.new_client() as member:
+        await login(member, "member@example.com")
+        response = await member.patch(f"/api/v1/users/{admin_id}", json={"email": "mine@example.com"})
+        assert response.status_code == 403
+    assert await harness.sql("SELECT count(*) FROM users WHERE email = 'mine@example.com'") == [(0,)]
 
 
 async def test_invited_user_cannot_be_activated_by_admin(admin: httpx.AsyncClient) -> None:

@@ -379,7 +379,7 @@
 | GET | `/api/v1/users` | Список: фильтры `status`, `group_id`, `q`; сортировка `email` (по умолчанию), `-email`, `created_at`, `-created_at` | `users.read` | auth | — | — | — |
 | POST | `/api/v1/users` | Создать пользователя `invited` и получить одноразовую ссылку активации ([ADR-015](adr/0015-user-activation-links.md)) | `users.manage` (+ `roles.assign`, если переданы `roles`) | auth | — | `user.created` | — |
 | GET | `/api/v1/users/{id}` | Карточка: прямые роли и группы | `users.read` | auth | — | — | — |
-| PATCH | `/api/v1/users/{id}` | Имя, статус `active`/`disabled` (`disabled` → отзыв всех сессий) | `users.manage` | auth | — | `user.updated`, `user.disabled` | — |
+| PATCH | `/api/v1/users/{id}` | Имя, email, статус `active`/`disabled` (`disabled` → отзыв всех сессий) | `users.manage` | auth | — | `user.updated`, `user.disabled` | — |
 | DELETE | `/api/v1/users/{id}` | Soft delete; отзыв сессий, удаление из групп и ролей, email освобождается | `users.manage` | auth | — | `user.deleted` | — |
 | PUT | `/api/v1/users/{id}/roles` | Заменить набор прямых ролей | `roles.assign` | auth | — | `role.assigned`, `role.revoked` | — |
 | POST | `/api/v1/users/{id}/sessions/revoke` | Отозвать все сессии пользователя → `{ "revoked": N }` | `users.manage` | auth | — | `auth.session.revoked_by_admin` | — |
@@ -398,6 +398,14 @@
 Ссылка показывается один раз и действует 72 часа. Idempotency-Key не нужен: повтор даёт `409 email_taken`
 (email уникален среди неудалённых пользователей, без учёта регистра). Ошибки: `422` (`invalid_email`,
 `invalid_display_name`, `unknown_role`), `403 permission_denied`.
+
+**`PATCH /users/{id}`** — `{ "display_name"?: "…", "email"?: "…", "status"?: "active" | "disabled" }`, любое
+подмножество полей → `200 User`. `email` нормализуется так же, как при создании; адрес другого неудалённого
+пользователя (без учёта регистра) → `409 email_taken`, неверный → `422 invalid_email`. Пользователь входит по новому
+адресу; его сессии, ссылка активации (`invited`) и связанные личности IdP (связь по `iss`/`sub`, ADR-026) не
+меняются, неиспользованная ссылка сброса пароля (ADR-027) удаляется: она отправлена на прежний адрес. Если личность
+IdP ещё не связана, первый вход через IdP свяжет её по новому адресу. Аудит `user.updated` с
+`fields` (например, `email`), без самих адресов. Тот же email (с учётом нормализации) ничего не меняет.
 
 **Инварианты:** в инсталляции всегда есть хотя бы один активный администратор — снятие роли `admin`, отключение и
 удаление, которые нарушили бы это, → `409 last_administrator` (изменения сериализуются блокировкой строки роли

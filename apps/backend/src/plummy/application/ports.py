@@ -245,7 +245,10 @@ class UserRepository(Protocol):
         ...
 
     async def update(self, user: User, *, at: datetime) -> None:
-        """Persist ``display_name``, ``status`` and ``deleted_at``."""
+        """Persist ``email``, ``display_name``, ``status`` and ``deleted_at``.
+
+        Raises :class:`UniqueViolationError` when the email belongs to another user that is not deleted.
+        """
         ...
 
     async def add(self, user: User) -> None: ...

@@ -102,7 +102,7 @@ export const adminApi = baseApi.injectEndpoints({
     }),
     updateUser: build.mutation<
       UserDetails,
-      { id: string; display_name?: string; status?: 'active' | 'disabled' }
+      { id: string; display_name?: string; email?: string; status?: 'active' | 'disabled' }
     >({
       query: ({ id, ...body }) => ({ url: `/users/${encodeURIComponent(id)}`, method: 'PATCH', body }),
       invalidatesTags: (_result, _error, { id }) => [USERS_TAG, userTag(id), GROUPS_TAG],

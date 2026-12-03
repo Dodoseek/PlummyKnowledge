@@ -109,6 +109,7 @@ class CreatedUserResponse(BaseModel):
 class UpdateUserRequest(_Request):
     display_name: str | None = Field(default=None, min_length=1, max_length=MAX_NAME_INPUT_LENGTH)
     status: Literal["active", "disabled"] | None = None
+    email: str | None = Field(default=None, min_length=1, max_length=MAX_EMAIL_INPUT_LENGTH)
 
 
 class SetRolesRequest(_Request):

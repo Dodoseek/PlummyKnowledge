@@ -3,8 +3,13 @@ import {
   Card,
   CardBody,
   CardHeader,
+  FormControl,
+  FormErrorMessage,
+  FormHelperText,
+  FormLabel,
   Heading,
   HStack,
+  Input,
   Link,
   Stack,
   Text,
@@ -12,11 +17,11 @@ import {
   Wrap,
   WrapItem,
 } from '@chakra-ui/react';
-import { useState } from 'react';
+import { useState, type FormEvent } from 'react';
 import { Link as RouterLink, useNavigate, useParams } from 'react-router';
 
 import { toApiError, type ApiError } from '../../shared/api/errors';
-import { messageFor } from '../../shared/api/messages';
+import { fieldErrorsByName, messageFor } from '../../shared/api/messages';
 import { ApiErrorAlert } from '../../shared/components/ApiErrorAlert';
 import { PageSpinner } from '../../shared/components/PageSpinner';
 import { authApi } from '../auth/authApi';
@@ -36,6 +41,86 @@ import {
   type UserDetails,
 } from './adminApi';
 import { ActivationLinkNotice, ConfirmButton, RoleCheckboxes, StatusBadge } from './components';
+
+function ProfileCard({ user }: { user: UserDetails }) {
+  const toast = useToast();
+  const [updateUser, { isLoading, error, reset }] = useUpdateUserMutation();
+  const [name, setName] = useState(user.display_name);
+  const [email, setEmail] = useState(user.email);
+  const apiError = error === undefined ? undefined : toApiError(error);
+  const fields = fieldErrorsByName(apiError);
+  const changes: { display_name?: string; email?: string } = {};
+  if (name.trim() !== user.display_name) changes.display_name = name.trim();
+  if (email.trim().toLowerCase() !== user.email) changes.email = email.trim();
+
+  const onSubmit = async (event: FormEvent) => {
+    event.preventDefault();
+    try {
+      await updateUser({ id: user.id, ...changes }).unwrap();
+      toast({ status: 'success', title: 'Profile saved.' });
+    } catch {
+      // Shown in the form.
+    }
+  };
+
+  return (
+    <Card>
+      <CardHeader pb={0}>
+        <Heading size="md">Profile</Heading>
+      </CardHeader>
+      <CardBody>
+        <form onSubmit={(event) => void onSubmit(event)} noValidate>
+          <Stack spacing={4} maxW="md">
+            {apiError !== undefined && Object.keys(fields).length === 0 && (
+              <ApiErrorAlert
+                error={{ ...apiError, message: messageFor(apiError) }}
+                title="Profile not saved"
+              />
+            )}
+            <FormControl isRequired isInvalid={fields.display_name !== undefined}>
+              <FormLabel>Name</FormLabel>
+              <Input
+                value={name}
+                onChange={(event) => {
+                  reset();
+                  setName(event.target.value);
+                }}
+              />
+              <FormErrorMessage>{fields.display_name}</FormErrorMessage>
+            </FormControl>
+            <FormControl isRequired isInvalid={fields.email !== undefined}>
+              <FormLabel>Email</FormLabel>
+              <Input
+                type="email"
+                value={email}
+                onChange={(event) => {
+                  reset();
+                  setEmail(event.target.value);
+                }}
+              />
+              {fields.email === undefined ? (
+                <FormHelperText>
+                  The user signs in with the new address. An unused password reset link is cancelled.
+                </FormHelperText>
+              ) : (
+                <FormErrorMessage>{fields.email}</FormErrorMessage>
+              )}
+            </FormControl>
+            <Button
+              type="submit"
+              size="sm"
+              alignSelf="flex-start"
+              isLoading={isLoading}
+              isDisabled={Object.keys(changes).length === 0}
+            >
+              Save profile
+            </Button>
+          </Stack>
+        </form>
+      </CardBody>
+    </Card>
+  );
+}
 
 function RolesCard({ user }: { user: UserDetails }) {
   const toast = useToast();
@@ -278,6 +363,8 @@ function UserDetail({ id }: { id: string }) {
           </CardBody>
         </Card>
       )}
+      {/* Remount with the saved values as the new starting point. */}
+      {canManage && <ProfileCard key={`${details.display_name}\n${details.email}`} user={details} />}
       <SignInCard user={details} canManage={canManage} />
       {/* Remount with the saved roles as the new starting point. */}
       {canAssign && <RolesCard key={details.roles.join(',')} user={details} />}

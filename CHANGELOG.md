@@ -12,6 +12,10 @@ separately.
 
 ### Added
 
+- Administrators can change a user's email: `PATCH /api/v1/users/{id}` accepts `email`, and the user page in
+  Administration → Users has a Profile form for the name and the email. The user signs in with the new address;
+  sessions, the activation link and linked identity provider accounts stay, an unused password reset link is
+  cancelled. A taken address answers `409 email_taken`.
 - Outgoing mail through the organization's SMTP relay (ADR-027), the groundwork of password reset by email:
   `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURITY` (`starttls` or `tls`; there is no unencrypted mode),
   `SMTP_USERNAME`, `SMTP_PASSWORD_FILE`, `SMTP_FROM` and `SMTP_CA_FILE` (extra trusted CAs, certificate checks

@@ -261,16 +261,22 @@ class SqlUserRepository:
         return frozenset(rows.all())
 
     async def update(self, user: User, *, at: datetime) -> None:
-        await self._db.execute(
-            update(UserModel)
-            .where(UserModel.id == user.id)
-            .values(
-                display_name=user.display_name,
-                status=user.status.value,
-                deleted_at=user.deleted_at,
-                updated_at=at,
+        try:
+            await self._db.execute(
+                update(UserModel)
+                .where(UserModel.id == user.id)
+                .values(
+                    email=user.email,
+                    display_name=user.display_name,
+                    status=user.status.value,
+                    deleted_at=user.deleted_at,
+                    updated_at=at,
+                )
             )
-        )
+        except IntegrityError as exc:
+            if "uq_users_email_active" in str(exc.orig):
+                raise UniqueViolationError("uq_users_email_active") from None
+            raise
 
     async def add(self, user: User) -> None:
         self._db.add(
