@@ -16,7 +16,10 @@ from plummy.core.network.addresses import IPAddress
 from plummy.core.network.errors import EgressDenialReason, EgressDeniedError
 
 ALLOWED_SCHEMES: Final = frozenset({"http", "https"})
-DEFAULT_PORTS: Final = {"http": 80, "https": 443}
+# Mail relays (ADR-027 §1): ``smtp`` is STARTTLS (mandatory), ``smtps`` implicit TLS. Only allowlist entries
+# of purpose ``mail`` and the SMTP adapter accept them; HTTP clients never do.
+MAIL_SCHEMES: Final = frozenset({"smtp", "smtps"})
+DEFAULT_PORTS: Final = {"http": 80, "https": 443, "smtp": 587, "smtps": 465}
 MAX_URL_LENGTH: Final = 2048
 _LABEL_RE: Final = re.compile(r"(?!-)[a-z0-9_-]{1,63}(?<!-)")
 _NUMERIC_LABEL_RE: Final = re.compile(r"(0x[0-9a-f]*|[0-9]+)")
@@ -68,8 +71,10 @@ def _normalize_hostname(host: str) -> str:
     return ascii_host
 
 
-def parse_egress_url(url: str) -> EgressUrl:
-    """Raises :class:`EgressDeniedError` (``invalid_url`` / ``scheme_not_allowed``)."""
+def parse_egress_url(url: str, *, schemes: frozenset[str] = ALLOWED_SCHEMES) -> EgressUrl:
+    """Raises :class:`EgressDeniedError` (``invalid_url`` / ``scheme_not_allowed``).
+
+    ``schemes`` widens the accepted schemes only where the caller handles them (mail, ADR-027)."""
     if not url or len(url) > MAX_URL_LENGTH:
         raise _invalid("empty or too long")
     if "\\" in url or any(ord(char) <= 0x20 or ord(char) == 0x7F for char in url):
@@ -79,8 +84,10 @@ def parse_egress_url(url: str) -> EgressUrl:
     except ValueError:
         raise _invalid("unparsable URL") from None
     scheme = parts.scheme.lower()
-    if scheme not in ALLOWED_SCHEMES:
-        raise EgressDeniedError(EgressDenialReason.SCHEME_NOT_ALLOWED, "only http and https are allowed")
+    if scheme not in schemes:
+        raise EgressDeniedError(
+            EgressDenialReason.SCHEME_NOT_ALLOWED, f"only {' and '.join(sorted(schemes))} are allowed"
+        )
     if parts.fragment or url.endswith("#"):
         raise _invalid("fragments are not allowed")
     netloc = parts.netloc
@@ -103,6 +110,8 @@ def parse_egress_url(url: str) -> EgressUrl:
         host = str(address) if address is not None else _normalize_hostname(raw_host)
 
     path = parts.path or "/"
+    if scheme in MAIL_SCHEMES and (path != "/" or parts.query):
+        raise _invalid("a mail relay URL has no path or query")
     if not path.startswith("/") or _FORBIDDEN_PATH_RE.search(path):
         raise _invalid("dot segments and encoded separators are not allowed in the path")
     return EgressUrl(scheme=scheme, host=host, port=port or DEFAULT_PORTS[scheme], path=path, address=address)

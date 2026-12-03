@@ -11,6 +11,12 @@ Microsoft 365 connectors (ADR-020 §2, ADR-021 §2, for end-to-end tests with fa
     provider_types = ["ollama"]                 # optional
     allowed_cidrs  = ["172.30.10.0/24"]         # required unless the address is public
 
+    [[network.allowlist]]                       # an internal SMTP relay (ADR-027): smtp:// (STARTTLS) or
+    name           = "mail-relay"               # smtps:// (implicit TLS), purposes = ["mail"] only
+    url            = "smtp://relay.corp.example:587"
+    purposes       = ["mail"]
+    allowed_cidrs  = ["10.20.0.0/24"]
+
     [connectors.google_drive]                   # rejected at startup when APP_ENV=production
     auth_url       = "http://fake-google:8080/o/oauth2/v2/auth"
     token_url      = "http://fake-google:8080/token"
@@ -39,7 +45,7 @@ from plummy.core.config import ConfigurationError
 from plummy.core.network.addresses import IPAddress, IPNetwork, is_public, overlaps_never
 from plummy.core.network.errors import EgressDeniedError
 from plummy.core.network.policy import AllowlistEntry, EgressPolicy, EgressPurpose, RedirectPolicy
-from plummy.core.network.urls import parse_egress_url
+from plummy.core.network.urls import ALLOWED_SCHEMES, MAIL_SCHEMES, parse_egress_url
 from plummy.domain.ai import ProviderType
 from plummy.domain.knowledge import DataSourceType
 
@@ -103,7 +109,7 @@ def _parse_entry(raw: Any, index: int) -> AllowlistEntry:
     if not isinstance(url_text, str):
         raise _fail(f"{where}: url is required")
     try:
-        url = parse_egress_url(url_text)
+        url = parse_egress_url(url_text, schemes=ALLOWED_SCHEMES | MAIL_SCHEMES)
     except EgressDeniedError as exc:
         raise _fail(f"{where}: url: {exc}") from None
     if "?" in url_text:
@@ -116,6 +122,11 @@ def _parse_entry(raw: Any, index: int) -> AllowlistEntry:
         purposes = frozenset(EgressPurpose(item) for item in purposes_raw)
     except ValueError:
         raise _fail(f"{where}: purposes must be from {sorted(p.value for p in EgressPurpose)}") from None
+    is_mail = url.scheme in MAIL_SCHEMES
+    if is_mail != (EgressPurpose.MAIL in purposes) or (is_mail and len(purposes) != 1):
+        raise _fail(f'{where}: smtp:// and smtps:// urls go with purposes = ["mail"] only, and only them')
+    if is_mail and "provider_types" in raw:
+        raise _fail(f"{where}: a mail relay has no provider_types")
 
     provider_types: frozenset[str] | None = None
     if "provider_types" in raw:

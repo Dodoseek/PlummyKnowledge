@@ -97,7 +97,7 @@ from plummy.application.knowledge.vector_index import EnsureVectorIndex
 from plummy.application.maintenance.audit_retention import PruneAuditLog
 from plummy.application.maintenance.deletions import ExportDeletions, ReapplyDeletions
 from plummy.application.maintenance.objects import ExportObjects, ImportObjects
-from plummy.application.ports import Clock, PasswordHasher, SecretCipher
+from plummy.application.ports import Clock, OutgoingMail, PasswordHasher, SecretCipher, UnitOfWorkFactory
 from plummy.application.providers.embedding_profiles import (
     CreateEmbeddingProfile,
     GetEmbeddingProfile,
@@ -189,6 +189,7 @@ from plummy.infrastructure.integrations.sources.google_oauth import GoogleOAuthC
 from plummy.infrastructure.integrations.sources.microsoft_common import MicrosoftEndpoints
 from plummy.infrastructure.integrations.sources.microsoft_graph import MicrosoftGraphConnector
 from plummy.infrastructure.integrations.sources.microsoft_oauth import MicrosoftOAuthClient
+from plummy.infrastructure.mail.smtp import SmtpMailSender
 from plummy.infrastructure.parsing.isolated import IsolatedParser
 from plummy.infrastructure.parsing.text import PlainTextParser
 from plummy.infrastructure.queue.celery_queue import CeleryJobQueue
@@ -724,6 +725,46 @@ async def check_identity_provider(settings: Settings) -> ProviderMetadata | None
         return await client.metadata() if client is not None else None
     finally:
         await http.aclose()
+
+
+def mail_sender(
+    settings: Settings, policy: EgressPolicy, uow: UnitOfWorkFactory | None = None
+) -> SmtpMailSender | None:
+    """The SMTP relay of outgoing mail (ADR-027 §1), or ``None`` when mail is not configured."""
+    if not settings.smtp_configured or settings.smtp_host is None or settings.smtp_from is None:
+        return None
+    password = settings.smtp_password
+    return SmtpMailSender(
+        policy,
+        host=settings.smtp_host,
+        port=settings.smtp_effective_port,
+        security=settings.smtp_security,
+        sender=settings.smtp_from,
+        local_hostname=urlsplit(settings.public_url or "").hostname or "localhost",
+        username=settings.smtp_username,
+        password=SecretValue(password.get_secret_value()) if password is not None else None,
+        ca_file=settings.smtp_ca_file,
+        on_denied=EgressDenialAuditor(uow) if uow is not None else None,
+    )
+
+
+async def check_mail(settings: Settings, send_to: str | None = None) -> bool:
+    """``plummy.cli mail check``: connect, TLS and authentication, optionally a test message. ``False`` when
+    mail is not configured; raises :class:`MailDeliveryError` with a fixed reason."""
+    sender = mail_sender(settings, load_egress_policy(settings))
+    if sender is None:
+        return False
+    if send_to is None:
+        await sender.check()
+    else:
+        await sender.send(
+            OutgoingMail(
+                to=send_to,
+                subject="PlummyKnowledge test message",
+                text="This test message was sent by `plummy.cli mail check`. Outgoing mail works.\n",
+            )
+        )
+    return True
 
 
 def oidc_policy(settings: Settings) -> OidcPolicy | None:

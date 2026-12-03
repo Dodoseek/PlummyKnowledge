@@ -84,7 +84,7 @@ class EgressDenial:
 DenialHook = Callable[[EgressDenial], Awaitable[None]]
 
 
-async def _report(denial: EgressDenial, on_denied: DenialHook | None) -> None:
+async def report_denial(denial: EgressDenial, on_denied: DenialHook | None) -> None:
     logger.warning(
         "outbound connection denied",
         extra={
@@ -269,7 +269,7 @@ class _EgressTransport(httpx.AsyncBaseTransport):
             reason=exc.reason,
             rule=rule.entry if rule else None,
         )
-        await _report(denial, self._on_denied)
+        await report_denial(denial, self._on_denied)
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
         context = request.extensions.get(_CONTEXT_EXTENSION)
@@ -494,7 +494,7 @@ class SafeHttpClient:
             if target.scheme != "https" or not redirects.allows_host(target.host):
                 raise EgressDeniedError(EgressDenialReason.REDIRECT_NOT_ALLOWED)
         except EgressDeniedError as exc:
-            await _report(
+            await report_denial(
                 EgressDenial(
                     purpose=context.purpose,
                     provider_type=context.provider_type,

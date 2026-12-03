@@ -10,6 +10,16 @@ separately.
 
 ## [Unreleased]
 
+### Added
+
+- Outgoing mail through the organization's SMTP relay (ADR-027), the groundwork of password reset by email:
+  `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURITY` (`starttls` or `tls`; there is no unencrypted mode),
+  `SMTP_USERNAME`, `SMTP_PASSWORD_FILE`, `SMTP_FROM` and `SMTP_CA_FILE` (extra trusted CAs, certificate checks
+  cannot be turned off). The connection follows the network policy: a public relay is reached directly, an
+  internal one only through an allowlist entry `smtp://host:port` or `smtps://host:port` with
+  `purposes = ["mail"]`. `python -m plummy.cli mail check [--send-to <email>]` tests connection, TLS and
+  authentication.
+
 ### Changed
 
 - The web interface is a chat workspace: after signing in, users land in the chat. A collapsible sidebar holds

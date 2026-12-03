@@ -384,3 +384,75 @@ def test_allowlist_overlapping_platform_services_is_a_configuration_error() -> N
         build_egress_policy(config, [("Redis", ip_address("10.1.2.3"))])
     policy = build_egress_policy(config, [("Redis", ip_address("10.2.2.3"))])
     assert ip_address("10.2.2.3") in policy.forbidden_addresses
+
+
+# --- mail relays (ADR-027 §1) ---------------------------------------------------------------------------
+
+MAIL = EgressPurpose.MAIL
+MAIL_SCHEMES = frozenset({"smtp", "smtps"})
+
+
+def test_mail_urls_parse_only_when_the_caller_accepts_them() -> None:
+    parsed = parse_egress_url("smtp://Relay.Example.com", schemes=MAIL_SCHEMES)
+    assert (parsed.scheme, parsed.host, parsed.port) == ("smtp", "relay.example.com", 587)
+    assert parse_egress_url("smtps://relay.example.com", schemes=MAIL_SCHEMES).port == 465
+    with pytest.raises(EgressDeniedError) as exc_info:
+        parse_egress_url("smtp://relay.example.com:587")  # HTTP clients never get a mail URL
+    assert exc_info.value.reason is EgressDenialReason.SCHEME_NOT_ALLOWED
+    with pytest.raises(EgressDeniedError):
+        parse_egress_url("smtp://relay.example.com/path", schemes=MAIL_SCHEMES)
+
+
+def test_public_mail_relay_needs_no_entry_but_internal_does() -> None:
+    policy = EgressPolicy()
+    url = parse_egress_url("smtp://relay.example.com:587", schemes=MAIL_SCHEMES)
+    rule = policy.rule_for(url, MAIL, None)
+    assert rule == PUBLIC_RULE
+    policy.check_addresses(rule, [ip_address("1.1.1.1")])
+    with pytest.raises(EgressDeniedError):
+        policy.check_addresses(rule, [ip_address("10.0.0.5")])
+
+
+def test_mail_purpose_and_scheme_must_match() -> None:
+    policy = EgressPolicy()
+    with pytest.raises(EgressDeniedError) as exc_info:
+        policy.rule_for(parse_egress_url("https://relay.example.com"), MAIL, None)
+    assert exc_info.value.reason is EgressDenialReason.SCHEME_NOT_ALLOWED
+    with pytest.raises(EgressDeniedError):
+        policy.rule_for(parse_egress_url("smtp://relay.example.com", schemes=MAIL_SCHEMES), LLM, None)
+
+
+def test_mail_allowlist_entry_is_parsed_and_bounds_addresses() -> None:
+    config = parse_instance_config(b"""
+[[network.allowlist]]
+name          = "relay"
+url           = "smtp://relay.corp.example:587"
+purposes      = ["mail"]
+allowed_cidrs = ["10.20.0.0/24"]
+""")
+    policy = build_egress_policy(config)
+    rule = policy.rule_for(
+        parse_egress_url("smtp://relay.corp.example:587", schemes=MAIL_SCHEMES), MAIL, None
+    )
+    assert rule.entry == "relay"
+    policy.check_addresses(rule, [ip_address("10.20.0.9")])
+    with pytest.raises(EgressDeniedError):
+        policy.check_addresses(rule, [ip_address("10.21.0.9")])
+    # The entry is for smtp://...:587 only: implicit TLS on 465 is another origin.
+    other = policy.rule_for(parse_egress_url("smtps://relay.corp.example", schemes=MAIL_SCHEMES), MAIL, None)
+    assert other == PUBLIC_RULE
+
+
+@pytest.mark.parametrize(
+    ("entry", "message"),
+    [
+        (b'url = "smtp://relay:587"\npurposes = ["mail", "llm"]', "only"),
+        (b'url = "smtp://relay:587"\npurposes = ["llm"]', "only"),
+        (b'url = "https://relay"\npurposes = ["mail"]', "only"),
+        (b'url = "smtp://relay:587"\npurposes = ["mail"]\nprovider_types = ["ollama"]', "provider_types"),
+        (b'url = "ftp://relay"\npurposes = ["mail"]', "scheme"),
+    ],
+)
+def test_invalid_mail_entries_are_rejected(entry: bytes, message: str) -> None:
+    with pytest.raises(ConfigurationError, match=message):
+        parse_instance_config(b'[[network.allowlist]]\nname = "relay"\n' + entry + b"\n")

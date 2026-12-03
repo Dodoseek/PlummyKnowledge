@@ -13,6 +13,7 @@ import os
 import re
 import secrets
 from datetime import timedelta
+from email.utils import getaddresses, parseaddr
 from enum import StrEnum
 from functools import lru_cache
 from pathlib import Path
@@ -54,6 +55,10 @@ _ROLE_NAME: Final = re.compile(r"[a-z_][a-z0-9_]{0,62}")
 MIN_AUDIT_RETENTION_DAYS: Final = 30
 # A scope token (RFC 6749 §3.3): printable ASCII except space, quote and backslash.
 _OIDC_SCOPE: Final = re.compile(r"[\x21\x23-\x5b\x5d-\x7e]{1,128}")
+# The address part of SMTP_FROM: one local part and a domain, nothing a header could be split on.
+_MAIL_ADDRESS: Final = re.compile(
+    r"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@(?:[A-Za-z0-9-]{1,63}\.)+[A-Za-z]{2,63}"
+)
 _TENANT_DOMAIN: Final = re.compile(r"(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}")
 
 FILE_SECRET_FIELDS: tuple[str, ...] = (
@@ -63,6 +68,7 @@ FILE_SECRET_FIELDS: tuple[str, ...] = (
     "google_oauth_client_secret",
     "microsoft_oauth_client_secret",
     "oidc_client_secret",
+    "smtp_password",
     "s3_access_key_id",
     "s3_secret_access_key",
 )
@@ -105,6 +111,13 @@ class OidcProvisioning(StrEnum):
 
     LINK_ONLY = "link_only"  # link a user the administrator created; never create one
     AUTO = "auto"  # also create a member without knowledge-base access
+
+
+class SmtpSecurity(StrEnum):
+    """How the connection to the mail relay is encrypted (ADR-027 §1). There is no unencrypted option."""
+
+    STARTTLS = "starttls"  # plain connect, then STARTTLS before anything else (port 587)
+    TLS = "tls"  # implicit TLS from the first byte (port 465)
 
 
 class LogLevel(StrEnum):
@@ -258,6 +271,16 @@ class Settings(BaseSettings):
     # False: users sign in through the identity provider only (ADR-026 §6).
     password_login_enabled: bool = True
 
+    # Outgoing mail through the organization's SMTP relay (ADR-027 §1): password reset links. Unset host: no
+    # mail. TLS is mandatory; SMTP_CA_FILE adds trusted CAs (an internal relay), it never disables checks.
+    smtp_host: str | None = Field(default=None, max_length=253)
+    smtp_port: int | None = Field(default=None, ge=1, le=65535)
+    smtp_security: SmtpSecurity = SmtpSecurity.STARTTLS
+    smtp_username: str | None = Field(default=None, max_length=256)
+    smtp_password: SecretStr | None = None
+    smtp_from: str | None = Field(default=None, max_length=320)
+    smtp_ca_file: Path | None = None
+
     _secret_key_generated: bool = PrivateAttr(default=False)
 
     @classmethod
@@ -386,6 +409,31 @@ class Settings(BaseSettings):
             raise ValueError("OIDC_ALLOWED_EMAIL_DOMAINS must contain domain names")
         return domains
 
+    @field_validator("smtp_host")
+    @classmethod
+    def _check_smtp_host(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        value = value.strip().lower()
+        if not value or any(char in value for char in "/@:[]? \\") or not value.isascii():
+            raise ValueError("must be a host name or an IPv4 address, without scheme or port (SMTP_PORT)")
+        return value
+
+    @field_validator("smtp_from")
+    @classmethod
+    def _check_smtp_from(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        value = value.strip()
+        _, address = parseaddr(value)
+        if (
+            any(char in value for char in "\r\n\0")
+            or not _MAIL_ADDRESS.fullmatch(address)
+            or getaddresses([value]) != [parseaddr(value)]
+        ):
+            raise ValueError("must be one address: kb@example.test or 'Name <kb@example.test>'")
+        return value
+
     @field_validator("public_url")
     @classmethod
     def _check_public_url(cls, value: str | None) -> str | None:
@@ -488,6 +536,12 @@ class Settings(BaseSettings):
         oidc = (self.oidc_issuer, self.oidc_client_id, self.oidc_client_secret)
         if any(value is not None for value in oidc) and any(value is None for value in oidc):
             raise ValueError("OIDC_ISSUER, OIDC_CLIENT_ID and OIDC_CLIENT_SECRET must be set together")
+        if self.smtp_host is not None and self.smtp_from is None:
+            raise ValueError("SMTP_HOST requires SMTP_FROM")
+        if (self.smtp_username is None) != (self.smtp_password is None):
+            raise ValueError("SMTP_USERNAME and SMTP_PASSWORD must be set together")
+        if self.smtp_host is None and (self.smtp_username is not None or self.smtp_from is not None):
+            raise ValueError("SMTP_USERNAME, SMTP_PASSWORD and SMTP_FROM need SMTP_HOST")
         if self.oidc_provisioning is OidcProvisioning.AUTO and not self.oidc_allowed_email_domains:
             raise ValueError("OIDC_PROVISIONING=auto requires OIDC_ALLOWED_EMAIL_DOMAINS")
         if self.storage_backend is StorageBackend.S3:
@@ -554,6 +608,17 @@ class Settings(BaseSettings):
         return self.oidc_issuer is not None and self.public_url is not None
 
     @property
+    def smtp_configured(self) -> bool:
+        """Mail needs the relay and the public URL its links point to (ADR-027 §2)."""
+        return self.smtp_host is not None and self.public_url is not None
+
+    @property
+    def smtp_effective_port(self) -> int:
+        if self.smtp_port is not None:
+            return self.smtp_port
+        return 465 if self.smtp_security is SmtpSecurity.TLS else 587
+
+    @property
     def oidc_redirect_uri(self) -> str | None:
         """The exact redirect URI registered with the identity provider (ADR-026 §2)."""
         if self.public_url is None:
@@ -606,6 +671,9 @@ class Settings(BaseSettings):
             "oidc_issuer": self.oidc_issuer,
             "oidc_provisioning": self.oidc_provisioning.value,
             "password_login_enabled": self.password_login_enabled,
+            "smtp_configured": self.smtp_configured,
+            "smtp_host": self.smtp_host,
+            "smtp_security": self.smtp_security.value,
         }
 
 

@@ -402,3 +402,68 @@ def test_general_rate_limit_setting() -> None:
         with pytest.raises(ConfigurationError):
             make_settings(rate_limit_general_per_minute=invalid)
     assert make_settings().safe_summary()["rate_limit_general_per_minute"] == 300
+
+
+# --- outgoing mail (ADR-027 §1) -------------------------------------------------------------------------
+
+
+def test_mail_is_off_by_default() -> None:
+    settings = make_settings()
+    assert not settings.smtp_configured
+    assert settings.safe_summary()["smtp_configured"] is False
+
+
+def test_mail_settings_and_default_ports() -> None:
+    settings = make_settings(smtp_host="Relay.Example.com", smtp_from="PlummyKnowledge <kb@example.test>")
+    assert settings.smtp_configured
+    assert settings.smtp_host == "relay.example.com"
+    assert settings.smtp_effective_port == 587
+    assert (
+        make_settings(
+            smtp_host="r.example", smtp_from="kb@example.test", smtp_security="tls"
+        ).smtp_effective_port
+        == 465
+    )
+    assert (
+        make_settings(smtp_host="r.example", smtp_from="kb@example.test", smtp_port=2525).smtp_effective_port
+        == 2525
+    )
+
+
+def test_mail_needs_public_url() -> None:
+    assert not make_settings(
+        smtp_host="r.example", smtp_from="kb@example.test", public_url=None
+    ).smtp_configured
+
+
+def test_mail_password_is_read_from_file_and_masked(clean_env: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    secret = tmp_path / "smtp_password"
+    secret.write_text("relay-secret-canary\n", encoding="utf-8")
+    clean_env.setenv("SMTP_PASSWORD_FILE", str(secret))
+    settings = make_settings(smtp_host="r.example", smtp_from="kb@example.test", smtp_username="relay")
+    assert settings.smtp_password is not None
+    assert settings.smtp_password.get_secret_value() == "relay-secret-canary"
+    assert "relay-secret-canary" not in repr(settings) + str(settings.safe_summary())
+
+
+@pytest.mark.parametrize(
+    ("overrides", "message"),
+    [
+        ({"smtp_host": "r.example"}, "SMTP_FROM"),
+        ({"smtp_host": "r.example", "smtp_from": "kb@example.test", "smtp_username": "u"}, "together"),
+        ({"smtp_from": "kb@example.test"}, "need SMTP_HOST"),
+        ({"smtp_host": "smtp://r.example", "smtp_from": "kb@example.test"}, "SMTP_HOST"),
+        ({"smtp_host": "r.example:587", "smtp_from": "kb@example.test"}, "SMTP_HOST"),
+        ({"smtp_host": "r.example", "smtp_from": "not an address"}, "SMTP_FROM"),
+        ({"smtp_host": "r.example", "smtp_from": "a@example.test, b@example.test"}, "SMTP_FROM"),
+        ({"smtp_host": "r.example", "smtp_from": "kb@example.test\r\nBcc: x@evil.test"}, "SMTP_FROM"),
+        (
+            {"smtp_host": "r.example", "smtp_from": "kb@example.test", "smtp_security": "none"},
+            "SMTP_SECURITY",
+        ),
+        ({"smtp_host": "r.example", "smtp_from": "kb@example.test", "smtp_port": 0}, "SMTP_PORT"),
+    ],
+)
+def test_invalid_mail_settings_are_rejected(overrides: dict[str, object], message: str) -> None:
+    with pytest.raises(ConfigurationError, match=message):
+        make_settings(**overrides)

@@ -14,7 +14,10 @@ from plummy.core.network.addresses import (
     unwrap,
 )
 from plummy.core.network.errors import EgressDenialReason, EgressDeniedError
-from plummy.core.network.urls import EgressUrl, parse_egress_url
+from plummy.core.network.urls import MAIL_SCHEMES, EgressUrl, parse_egress_url
+
+# Schemes whose connections are always encrypted: reachable on public addresses without an allowlist entry.
+_ENCRYPTED_SCHEMES = frozenset({"https"}) | MAIL_SCHEMES
 
 
 class EgressPurpose(StrEnum):
@@ -23,6 +26,7 @@ class EgressPurpose(StrEnum):
     CONNECTOR = "connector"  # document sources: OAuth, listing and downloads (ADR-020)
     STORAGE = "storage"  # S3-compatible document storage (ADR-022)
     IDENTITY = "identity"  # the OpenID Connect provider of the sign-in (ADR-026)
+    MAIL = "mail"  # the SMTP relay of outgoing mail (ADR-027)
 
 
 @dataclass(frozen=True, slots=True)
@@ -102,11 +106,16 @@ class EgressPolicy:
 
     def rule_for(self, url: EgressUrl, purpose: EgressPurpose, provider_type: str | None) -> EgressRule:
         """Static part of the decision (no DNS). Raises :class:`EgressDeniedError`."""
+        if (purpose is EgressPurpose.MAIL) != (url.scheme in MAIL_SCHEMES):
+            # Mail goes only to smtp/smtps, and HTTP clients never get a mail relay.
+            raise EgressDeniedError(
+                EgressDenialReason.SCHEME_NOT_ALLOWED, "scheme does not match the purpose"
+            )
         matching = [entry for entry in self.allowlist if entry.matches(url, purpose, provider_type)]
         if matching:
             entry = max(matching, key=lambda candidate: len(candidate.path_prefix))
             rule = EgressRule(entry=entry.name, allowed_cidrs=entry.allowed_cidrs)
-        elif url.scheme != "https":
+        elif url.scheme not in _ENCRYPTED_SCHEMES:
             raise EgressDeniedError(
                 EgressDenialReason.SCHEME_NOT_ALLOWED, "plain http needs an allowlist entry"
             )

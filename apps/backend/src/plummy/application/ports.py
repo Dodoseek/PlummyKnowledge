@@ -1162,6 +1162,32 @@ class IngestionJobRepository(Protocol):
         ...
 
 
+@dataclass(frozen=True, slots=True)
+class OutgoingMail:
+    """One plain-text message to one recipient (ADR-027 §4). The adapter adds sender, date and message ID."""
+
+    to: str
+    subject: str
+    text: str
+
+
+class MailDeliveryError(Exception):
+    """The message was not delivered. ``reason`` is a fixed code (``connection_failed``, ``tls_failed``,
+    ``starttls_unavailable``, ``auth_failed``, ``rejected``, ``egress_denied``); ``smtp_code`` is the
+    server's reply code when there is one. The server's reply text is never kept: it may echo addresses or
+    credentials."""
+
+    def __init__(self, reason: str, *, transient: bool, smtp_code: int | None = None) -> None:
+        super().__init__(reason if smtp_code is None else f"{reason} ({smtp_code})")
+        self.reason, self.transient, self.smtp_code = reason, transient, smtp_code
+
+
+class MailSender(Protocol):
+    """Outgoing mail through the organization's relay (ADR-027 §1). Raises :class:`MailDeliveryError`."""
+
+    async def send(self, mail: OutgoingMail) -> None: ...
+
+
 class JobQueueUnavailableError(Exception):
     """The broker is unreachable; the job stays ``queued`` in the database and is sent again later."""
 

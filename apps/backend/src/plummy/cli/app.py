@@ -46,7 +46,7 @@ from plummy.application.evaluation.dataset import DatasetError, parse_dataset
 from plummy.application.evaluation.runner import DEFAULT_KS, EvalOptions, operator_context
 from plummy.application.maintenance.audit_retention import PruneAuditLog
 from plummy.application.maintenance.deletions import DeletionExport, DeletionsFileError
-from plummy.application.ports import IdentityProviderError
+from plummy.application.ports import IdentityProviderError, MailDeliveryError
 from plummy.application.retrieval.model import (
     DEFAULT_KEYWORD_WEIGHT,
     DEFAULT_RRF_K,
@@ -56,7 +56,7 @@ from plummy.application.retrieval.model import (
     SearchMode,
 )
 from plummy.application.setup.use_cases import TokenIssueOutcome
-from plummy.application.setup.validation import AdministratorInput
+from plummy.application.setup.validation import AdministratorInput, validate_email
 from plummy.composition import (
     CliServices,
     EvaluationServices,
@@ -66,6 +66,7 @@ from plummy.composition import (
     build_evaluation_services,
     build_restore_services,
     check_identity_provider,
+    check_mail,
 )
 from plummy.core.config import ConfigurationError, Settings, get_settings
 from plummy.domain.secrets import is_valid_key_id
@@ -182,6 +183,11 @@ def _parser() -> argparse.ArgumentParser:
     oidc.add_subparsers(dest="command", required=True).add_parser(
         "check", help="read the provider's discovery document through the network policy"
     )
+    mail = groups.add_parser("mail", help="outgoing mail through the SMTP relay (ADR-027)")
+    mail_check = mail.add_subparsers(dest="command", required=True).add_parser(
+        "check", help="connect through the network policy, negotiate TLS and authenticate"
+    )
+    mail_check.add_argument("--send-to", help="also send a test message to this address")
     evaluation = groups.add_parser("eval", help="retrieval evaluation (docs/evaluation/)")
     eval_commands = evaluation.add_subparsers(dest="command", required=True)
     run = eval_commands.add_parser(
@@ -487,6 +493,22 @@ async def _oidc_check(settings: Settings, out: TextIO) -> None:
     print(f"Password sign-in: {'enabled' if settings.password_login_enabled else 'disabled'}", file=out)
 
 
+async def _mail_check(args: argparse.Namespace, settings: Settings, out: TextIO) -> None:
+    send_to = validate_email(args.send_to, field="send_to") if args.send_to else None
+    try:
+        configured = await check_mail(settings, send_to)
+    except MailDeliveryError as exc:
+        raise CliError(f"mail relay: {exc}") from None
+    if not configured:
+        raise CliError("mail is not configured (SMTP_HOST, SMTP_FROM, PUBLIC_URL)")
+    print(
+        f"Relay: {settings.smtp_host}:{settings.smtp_effective_port} ({settings.smtp_security.value}), "
+        f"authentication {'on' if settings.smtp_username else 'off'}",
+        file=out,
+    )
+    print("Test message sent." if send_to else "Connection, TLS and authentication: OK", file=out)
+
+
 def _key_id(value: str) -> str:
     if not is_valid_key_id(value):
         raise argparse.ArgumentTypeError("must be 1-32 characters of [A-Za-z0-9._-]")
@@ -677,6 +699,9 @@ def main(
             return 0
         if args.group == "oidc":
             asyncio.run(_oidc_check(resolved, out))
+            return 0
+        if args.group == "mail":
+            asyncio.run(_mail_check(args, resolved, out))
             return 0
         if args.group == "maintenance":
             asyncio.run(_maintenance(args, resolved, out, err, inp, maintenance_factory))

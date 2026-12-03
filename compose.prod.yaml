@@ -68,6 +68,12 @@ x-api-env: &api-env
   OIDC_PROVISIONING: ${OIDC_PROVISIONING:-}
   OIDC_ALLOWED_EMAIL_DOMAINS: ${OIDC_ALLOWED_EMAIL_DOMAINS:-}
   PASSWORD_LOGIN_ENABLED: ${PASSWORD_LOGIN_ENABLED:-}
+  # Outgoing mail (ADR-027): password reset links. The relay password comes as a file through an override.
+  SMTP_HOST: ${SMTP_HOST:-}
+  SMTP_PORT: ${SMTP_PORT:-}
+  SMTP_SECURITY: ${SMTP_SECURITY:-}
+  SMTP_USERNAME: ${SMTP_USERNAME:-}
+  SMTP_FROM: ${SMTP_FROM:-}
 
 x-app-depends: &app-depends
   migrate:
