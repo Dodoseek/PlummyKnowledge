@@ -106,7 +106,12 @@ async def test_config_tells_the_login_page_what_to_offer(env: Env) -> None:
     async with env.harness.new_client() as anonymous:
         response = await anonymous.get(f"{V1}/auth/oidc/config")
     assert response.status_code == 200
-    assert response.json() == {"enabled": True, "display_name": "Acme SSO", "password_login_enabled": True}
+    assert response.json() == {
+        "enabled": True,
+        "display_name": "Acme SSO",
+        "password_login_enabled": True,
+        "password_reset_enabled": False,  # no mail relay in this environment (ADR-027)
+    }
     assert response.headers["cache-control"] == "no-store"
 
 
@@ -115,7 +120,12 @@ async def test_without_a_provider_config_is_disabled_and_the_legs_are_not_found(
         config = await anonymous.get(f"{V1}/auth/oidc/config")
         start = await anonymous.get(f"{V1}/auth/oidc/start")
         callback = await anonymous.get(f"{V1}/auth/oidc/callback", params={"state": "s" * 43, "code": "c"})
-    assert config.json() == {"enabled": False, "display_name": None, "password_login_enabled": True}
+    assert config.json() == {
+        "enabled": False,
+        "display_name": None,
+        "password_login_enabled": True,
+        "password_reset_enabled": False,
+    }
     assert (start.status_code, start.json()["code"]) == (404, "not_found")
     assert (callback.status_code, callback.json()["code"]) == (404, "not_found")
 
