@@ -77,6 +77,19 @@ class ActivateRequest(BaseModel):
     password: SecretStr = Field(min_length=1, max_length=MAX_PASSWORD_INPUT_LENGTH)
 
 
+class PasswordResetRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    email: str = Field(min_length=1, max_length=MAX_EMAIL_INPUT_LENGTH)
+
+
+class PasswordResetCompleteRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    token: SecretStr = Field(min_length=1, max_length=MAX_TOKEN_INPUT_LENGTH)
+    password: SecretStr = Field(min_length=1, max_length=MAX_PASSWORD_INPUT_LENGTH)
+
+
 class SessionItem(BaseModel):
     """One of the user's own sessions. Token hashes are never exposed."""
 
@@ -114,3 +127,7 @@ class OidcConfigResponse(BaseModel):
     enabled: bool
     display_name: str | None
     password_login_enabled: bool
+    password_reset_enabled: bool = Field(
+        description='A "Forgot password?" link is offered: mail is configured and password sign-in is on '
+        "(ADR-027)."
+    )

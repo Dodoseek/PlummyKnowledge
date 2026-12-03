@@ -258,8 +258,8 @@
 | GET | `/api/v1/auth/oidc/config` | Есть ли вход через IdP и подпись кнопки ([ADR-026](adr/0026-oidc-single-sign-on.md)) — **реализовано** | — | pub | — | — | general |
 | GET | `/api/v1/auth/oidc/start` | `302` на IdP: `state`, `nonce`, PKCE, cookie привязки — **реализовано** | — | pub | — | — | oidc |
 | GET | `/api/v1/auth/oidc/callback` | Обмен кода, проверка ID token, сессия; `302` в приложение — **реализовано** | `state` + cookie привязки | pub | — | `auth.login.succeeded` / `auth.login.failed`, `user.identity.linked`, `user.created` | oidc |
-| POST | `/api/v1/auth/password/reset-request` | **Вне 1.0.** Только при наличии email infrastructure (§5) | — | pub | — | `auth.password.reset_requested` | login |
-| POST | `/api/v1/auth/password/reset` | **Вне 1.0.** Только при наличии email infrastructure (§5) | reset token | pub | — | `auth.password.reset` | login |
+| POST | `/api/v1/auth/password/reset-request` | Письмо со ссылкой сброса пароля ([ADR-027](adr/0027-password-reset-by-email.md)) — **реализовано** | — | pub | — | `auth.password.reset_requested` (пишет worker) | login + 3/час на email |
+| POST | `/api/v1/auth/password/reset` | Новый пароль по одноразовой ссылке; отзыв всех сессий — **реализовано** | reset token | pub | — | `auth.password.reset` | activation |
 
 Первоначальная настройка вынесена в группу `setup` (§2.0). Endpoint `/auth/refresh` не существует (ADR-013).
 Автоматической регистрации нет.
@@ -311,10 +311,29 @@
 пользователь, который уже не `invited`, → одинаковый `400 activation_token_invalid`. Пароль, нарушающий политику, →
 `422` (`body.password`), ссылка остаётся действующей. Лимит `activation`; требуется доверенный `Origin`.
 
+**Сброс пароля по почте ([ADR-027](adr/0027-password-reset-by-email.md), реализовано).** Оба маршрута публичные,
+требуют доверенный `Origin`; почта не настроена (`SMTP_HOST`, `SMTP_FROM`, `PUBLIC_URL`) — `404 not_found`;
+`PASSWORD_LOGIN_ENABLED=false` — `403 password_login_disabled` (до любой проверки).
+
+- `POST /auth/password/reset-request` — `{ "email": "…" }` (неизвестные поля → `422`). **`202` с пустым телом для
+  любого email правильного формата** — существующего, несуществующего, отключённого, приглашённого или входящего
+  только через IdP: учётную запись проверяет worker (очередь `mail`), письмо получает только активный пользователь
+  с паролем. Ошибки: `422` (`invalid_email`), `403 csrf_failed`, `429 rate_limited` + `Retry-After`,
+  `503 service_unavailable` (Redis или брокер недоступен).
+- Письмо — plain text со ссылкой `{PUBLIC_URL}/reset-password#token=…`; ссылка одноразовая, действует 30 минут,
+  новый запрос заменяет прежнюю, смена пароля после выдачи ссылки её аннулирует; повтор в течение 60 секунд письма
+  не отправляет.
+- `POST /auth/password/reset` — `{ "token": "…", "password": "…" }`. `204` без тела и без cookie: пароль
+  установлен, все сессии пользователя отозваны (причина `password_reset`), пользователь входит заново. Неверный,
+  истёкший, использованный или заменённый токен, неподходящий пользователь → одинаковый
+  `400 password_reset_token_invalid`. Пароль, нарушающий политику, → `422` (`body.password`), ссылка остаётся
+  действующей. `429`, `403 csrf_failed`.
+
 **OIDC ([ADR-026](adr/0026-oidc-single-sign-on.md), реализовано).**
 
-- `GET /auth/oidc/config` — `200 { "enabled": true, "display_name": "Acme SSO", "password_login_enabled": true }`;
-  без настройки IdP — `enabled: false`. Страница входа показывает кнопку и форму пароля по этим полям.
+- `GET /auth/oidc/config` — `200 { "enabled": true, "display_name": "Acme SSO", "password_login_enabled": true,
+  "password_reset_enabled": true }`; без настройки IdP — `enabled: false`. Страница входа показывает кнопку,
+  форму пароля и ссылку «Forgot password?» (почта настроена и вход по паролю включён, ADR-027) по этим полям.
 - `GET /auth/oidc/start?return_to=/chat` — `302` на `authorization_endpoint` IdP и cookie `__Host-pk_oidc`
   (dev — `pk_oidc`; `HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=600`). `return_to` — только путь приложения
   из фиксированного списка (`/`, `/chat`, `/assistants`, `/knowledge-bases`, `/account`), иначе `/`. OIDC не
@@ -1018,14 +1037,16 @@ redirect URI для регистрации в Google Cloud ([ADR-020](adr/0020-g
 "display_name": "Acme SSO", "provisioning": "link_only", "allowed_email_domains": ["example.test"],
 "redirect_uri": "https://kb.example.test/api/v1/auth/oidc/callback", "client_secret": { "configured": true } } }`.
 
-Дополнительные разделы (**Вне 1.0**; появятся как новые поля — minor, по мере появления лимитов, SMTP и storage):
+Раздел `smtp` ([ADR-027](adr/0027-password-reset-by-email.md)) — почтовый relay ссылок сброса пароля, без пароля
+и имени пользователя: `{ "configured": true, "host": "smtp.example.test", "port": 587, "security": "starttls",
+"sender": "PlummyKnowledge <kb@example.test>", "auth": { "configured": true } }`; без `SMTP_HOST` — `configured:
+false` и `null` в остальных полях (`configured` требует ещё `SMTP_FROM` и `PUBLIC_URL`).
+
+Дополнительные разделы (**Вне 1.0**; появятся как новые поля — minor, по мере появления лимитов и storage):
 
 ```json
 {
-  "public_url": "https://kb.example.test",
-  "setup_mode": "web",
   "limits": { "upload_max_bytes": 52428800, "max_concurrent_generations_per_user": 2 },
-  "smtp": { "configured": false },
   "storage": { "backend": "local" }
 }
 ```
@@ -1191,9 +1212,9 @@ rate_limited` и `Retry-After` — входят.
 
 | Профиль | Лимит | Ключ |
 |---|---|---|
-| `login` | 5/мин и 20/час на IP + email; 30/мин на IP; 10 неудачных попыток за 15 мин на email | IP, SHA-256(email) |
+| `login` | 5/мин и 20/час на IP + email; 30/мин на IP; 10 неудачных попыток за 15 мин на email; у `password/reset-request` ещё 3/час на email ([ADR-027](adr/0027-password-reset-by-email.md)) | IP, SHA-256(email) |
 | `setup` | 5/мин | IP |
-| `activation` | 10/мин | IP |
+| `activation` | 10/мин (`auth/activate`, `auth/password/reset`) | IP |
 | `oidc` | 30/мин на `oidc/start` и 30/мин на `oidc/callback` ([ADR-026](adr/0026-oidc-single-sign-on.md) §7), вместе с `general` | IP |
 | `upload` | 30/мин (размер файла — `UPLOAD_MAX_BYTES`; лимит объёма в час — **Вне 1.0**) | пользователь |
 | `chat` | 20/мин, не более 2 одновременных генераций (утверждён в [ADR-019](adr/0019-answer-generation-in-api-process.md)) | пользователь |
@@ -1228,7 +1249,8 @@ rate_limited` и `Retry-After` — входят.
 1. Хранилище idempotency keys (PostgreSQL / Redis) — при добавлении `Idempotency-Key` в 1.x.
 2. Пользовательские роли — после 1.0.
 3. Нужен ли endpoint скачивания оригинала документа (и с какими заголовками безопасности).
-4. Application Settings (`/settings`) и восстановление пароля по email — после 1.0.
+4. Application Settings (`/settings`) — после 1.0 (восстановление пароля по email реализовано в 1.x,
+   [ADR-027](adr/0027-password-reset-by-email.md)).
 
 Решено: формат ошибок ([ADR-010](adr/0010-api-error-format.md)), пагинация ([ADR-014](adr/0014-list-pagination.md)),
 создание пользователей ссылкой активации ([ADR-015](adr/0015-user-activation-links.md)), setup и системные настройки ([ADR-006](adr/0006-initial-setup-and-system-configuration.md)), доступ к

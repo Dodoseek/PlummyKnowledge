@@ -155,7 +155,7 @@ review как изменения кода.
 
 | Вид | Маршруты | Проверка |
 |---|---|---|
-| Без сессии | `health/*`, `setup/*`, `auth/login`, `auth/logout`, `auth/activate`, `data-sources/oauth/callback` | bootstrap token (§4.5), токен активации (§4.6), OAuth state, привязанный к сессии (§15), или ничего (health) |
+| Без сессии | `health/*`, `setup/*`, `auth/login`, `auth/logout`, `auth/activate`, `auth/password/reset-request`, `auth/password/reset`, `data-sources/oauth/callback` | bootstrap token (§4.5), токен активации (§4.6), токен сброса пароля (ADR-027), OAuth state, привязанный к сессии (§15), или ничего (health) |
 | Своё (`own`) | `auth/me`, `auth/sessions*`, `auth/password/change`, `conversations*`, `chat/*` | Данные владельца сессии, чужие — `404`; диалоги и чат — ещё `chat.use` и доступность ассистента (§6.3). Администратор чужие диалоги тоже не видит |
 | Право (`permission`) | `users*`, `groups*`, `roles*`, `providers*`, `embedding-profiles*`, `data-sources*`, `jobs*`, `system/settings`, `POST`/`DELETE knowledge-bases` | `require_permission` в маршруте (ранний отказ) и повторно в use case; отказ — `403 permission_denied` |
 | Доступ к KB | Остальные `knowledge-bases/*`, `documents/*` | Уровень доступа к KB (§3.4) в use case: без доступа — `404 not_found`, `read` вместо `manage` — `403 permission_denied`; список KB — только доступные |

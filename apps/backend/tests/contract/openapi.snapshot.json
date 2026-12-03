@@ -2509,6 +2509,9 @@
           "setup_mode": {
             "title": "Setup Mode",
             "type": "string"
+          },
+          "smtp": {
+            "$ref": "#/components/schemas/SmtpSettings"
           }
         },
         "required": [
@@ -2520,7 +2523,8 @@
           "secrets",
           "network",
           "connectors",
-          "auth"
+          "auth",
+          "smtp"
         ],
         "title": "InstanceSettingsResponse",
         "type": "object"
@@ -3286,12 +3290,18 @@
           "password_login_enabled": {
             "title": "Password Login Enabled",
             "type": "boolean"
+          },
+          "password_reset_enabled": {
+            "description": "A \"Forgot password?\" link is offered: mail is configured and password sign-in is on (ADR-027).",
+            "title": "Password Reset Enabled",
+            "type": "boolean"
           }
         },
         "required": [
           "enabled",
           "display_name",
-          "password_login_enabled"
+          "password_login_enabled",
+          "password_reset_enabled"
         ],
         "title": "OidcConfigResponse",
         "type": "object"
@@ -3353,6 +3363,49 @@
           "client_secret"
         ],
         "title": "OidcSettings",
+        "type": "object"
+      },
+      "PasswordResetCompleteRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "password": {
+            "format": "password",
+            "maxLength": 4096,
+            "minLength": 1,
+            "title": "Password",
+            "type": "string",
+            "writeOnly": true
+          },
+          "token": {
+            "format": "password",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Token",
+            "type": "string",
+            "writeOnly": true
+          }
+        },
+        "required": [
+          "token",
+          "password"
+        ],
+        "title": "PasswordResetCompleteRequest",
+        "type": "object"
+      },
+      "PasswordResetRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "email": {
+            "maxLength": 320,
+            "minLength": 1,
+            "title": "Email",
+            "type": "string"
+          }
+        },
+        "required": [
+          "email"
+        ],
+        "title": "PasswordResetRequest",
         "type": "object"
       },
       "PermissionListResponse": {
@@ -4360,6 +4413,88 @@
           "web_setup_enabled"
         ],
         "title": "SetupStatusResponse",
+        "type": "object"
+      },
+      "SmtpAuthState": {
+        "properties": {
+          "configured": {
+            "title": "Configured",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "configured"
+        ],
+        "title": "SmtpAuthState",
+        "type": "object"
+      },
+      "SmtpSettings": {
+        "description": "The mail relay of password reset links (ADR-027 §3): no password or user name.",
+        "properties": {
+          "auth": {
+            "$ref": "#/components/schemas/SmtpAuthState"
+          },
+          "configured": {
+            "description": "SMTP_HOST, SMTP_FROM and PUBLIC_URL are set: reset mail is on.",
+            "title": "Configured",
+            "type": "boolean"
+          },
+          "host": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Host"
+          },
+          "port": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Port"
+          },
+          "security": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`starttls` or `tls`.",
+            "title": "Security"
+          },
+          "sender": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "SMTP_FROM.",
+            "title": "Sender"
+          }
+        },
+        "required": [
+          "configured",
+          "host",
+          "port",
+          "security",
+          "sender",
+          "auth"
+        ],
+        "title": "SmtpSettings",
         "type": "object"
       },
       "SourceViewResponse": {
@@ -6444,6 +6579,76 @@
           }
         },
         "summary": "Change Password",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/password/reset": {
+      "post": {
+        "description": "Public: the one-time token from the reset link sets a new password and ends every session of the user.\nNo session is issued: the user signs in with the new password.",
+        "operationId": "complete_password_reset_api_v1_auth_password_reset_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasswordResetCompleteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Complete Password Reset",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/password/reset-request": {
+      "post": {
+        "description": "Public (ADR-027 §3): the same empty ``202`` for every well-formed address; a message is sent only to an\nactive user with a password, by the worker.",
+        "operationId": "request_password_reset_api_v1_auth_password_reset_request_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasswordResetRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted, whether or not an account exists for the address"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Request Password Reset",
         "tags": [
           "auth"
         ]

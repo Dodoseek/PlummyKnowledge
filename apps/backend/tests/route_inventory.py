@@ -79,6 +79,8 @@ ROUTES: dict[tuple[str, str], Rule] = {
     ("GET", "/auth/sessions"): own(),
     ("DELETE", "/auth/sessions/{session_id}"): own(),
     ("POST", "/auth/password/change"): own(),
+    ("POST", "/auth/password/reset-request"): public(),
+    ("POST", "/auth/password/reset"): public(),
     # Users, groups, roles.
     ("GET", "/users"): perm(P.USERS_READ),
     ("POST", "/users"): perm(P.USERS_MANAGE),

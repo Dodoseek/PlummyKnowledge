@@ -19,6 +19,14 @@ separately.
   internal one only through an allowlist entry `smtp://host:port` or `smtps://host:port` with
   `purposes = ["mail"]`. `python -m plummy.cli mail check [--send-to <email>]` tests connection, TLS and
   authentication.
+- Password reset by email (ADR-027): `POST /api/v1/auth/password/reset-request` answers `202` for every address
+  and a worker on the new `mail` queue (add `mail` to the `--queues` of `worker` when you keep your own Compose
+  file) sends a one-time link valid for 30 minutes to an active user with a password;
+  `POST /api/v1/auth/password/reset` sets the new password and signs the user out everywhere (sessions revoked
+  with reason `password_reset`). Both answer `404` without mail configured and `403 password_login_disabled`
+  when password sign-in is off. New audit events `auth.password.reset_requested` and `auth.password.reset`,
+  `GET /auth/oidc/config` gains `password_reset_enabled` and `GET /system/settings` an `smtp` section (the
+  relay password is never returned).
 
 ### Changed
 

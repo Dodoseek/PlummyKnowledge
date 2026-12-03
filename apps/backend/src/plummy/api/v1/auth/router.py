@@ -1,4 +1,5 @@
-"""``/api/v1/auth``: login, logout, own sessions, password change, activation (ADR-013, ADR-015).
+"""``/api/v1/auth``: login, logout, own sessions, password change, activation, password reset by email
+(ADR-013, ADR-015, ADR-027).
 
 Thin adapters over use cases.
 """
@@ -24,6 +25,8 @@ from plummy.api.v1.auth.schemas import (
     ActivateRequest,
     ChangePasswordRequest,
     LoginRequest,
+    PasswordResetCompleteRequest,
+    PasswordResetRequest,
     SessionItem,
     SessionListResponse,
     SessionResponse,
@@ -31,6 +34,7 @@ from plummy.api.v1.auth.schemas import (
 from plummy.api.v1.common import attach_session_cookie, no_store
 from plummy.application.auth.account import ChangePasswordCommand
 from plummy.application.auth.activation import ActivateCommand
+from plummy.application.auth.password_reset import CompletePasswordResetCommand
 from plummy.application.auth.use_cases import LoginCommand
 from plummy.application.errors import AuthenticationRequiredError
 
@@ -146,3 +150,40 @@ async def activate(
     )
     attach_session_cookie(response, settings, issued)
     return SessionResponse.from_issued(issued)
+
+
+@router.post(
+    "/password/reset-request",
+    status_code=status.HTTP_202_ACCEPTED,
+    response_class=Response,
+    responses={202: {"description": "Accepted, whether or not an account exists for the address"}},
+    dependencies=[Depends(limit_by_address)],
+)
+async def request_password_reset(
+    body: PasswordResetRequest, request: Request, resources: ResourcesDep
+) -> Response:
+    """Public (ADR-027 §3): the same empty ``202`` for every well-formed address; a message is sent only to an
+    active user with a password, by the worker."""
+    await resources.auth.request_password_reset.execute(email=body.email, client=client_info(request))
+    return Response(status_code=status.HTTP_202_ACCEPTED, headers={"Cache-Control": "no-store"})
+
+
+@router.post(
+    "/password/reset",
+    status_code=status.HTTP_204_NO_CONTENT,
+    response_class=Response,
+    dependencies=[Depends(limit_by_address)],
+)
+async def complete_password_reset(
+    body: PasswordResetCompleteRequest, request: Request, resources: ResourcesDep
+) -> Response:
+    """Public: the one-time token from the reset link sets a new password and ends every session of the user.
+    No session is issued: the user signs in with the new password."""
+    await resources.auth.complete_password_reset.execute(
+        CompletePasswordResetCommand(
+            token=body.token.get_secret_value(),
+            password=body.password.get_secret_value(),
+            client=client_info(request),
+        )
+    )
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

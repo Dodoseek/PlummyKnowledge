@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Annotated
 
 from fastapi import APIRouter, Depends
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from plummy.api.dependencies import ResourcesDep
 from plummy.api.security import require_permission
@@ -71,6 +71,21 @@ class AuthSettings(BaseModel):
     oidc: OidcSettings
 
 
+class SmtpAuthState(BaseModel):
+    configured: bool
+
+
+class SmtpSettings(BaseModel):
+    """The mail relay of password reset links (ADR-027 §3): no password or user name."""
+
+    configured: bool = Field(description="SMTP_HOST, SMTP_FROM and PUBLIC_URL are set: reset mail is on.")
+    host: str | None
+    port: int | None
+    security: str | None = Field(description="`starttls` or `tls`.")
+    sender: str | None = Field(description="SMTP_FROM.")
+    auth: SmtpAuthState
+
+
 class InstanceSettingsResponse(BaseModel):
     app_env: str
     public_url: str | None
@@ -81,6 +96,7 @@ class InstanceSettingsResponse(BaseModel):
     network: NetworkSettings
     connectors: ConnectorsSettings
     auth: AuthSettings
+    smtp: SmtpSettings
 
 
 @router.get("/settings", response_model=InstanceSettingsResponse)
@@ -122,6 +138,14 @@ async def get_instance_settings(context: Reader, resources: ResourcesDep) -> Ins
             ),
         ),
         auth=_auth(view),
+        smtp=SmtpSettings(
+            configured=view.smtp.configured,
+            host=view.smtp.host,
+            port=view.smtp.port,
+            security=view.smtp.security,
+            sender=view.smtp.sender,
+            auth=SmtpAuthState(configured=view.smtp.auth_configured),
+        ),
     )
 
 
