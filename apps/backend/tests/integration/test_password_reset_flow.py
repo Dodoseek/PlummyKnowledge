@@ -4,6 +4,7 @@ or audit log. The HTTP routes are covered by ``test_password_reset_api.py``."""
 
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 from dataclasses import dataclass, field
@@ -157,6 +158,24 @@ async def test_a_link_works_once(env: Env) -> None:
     with pytest.raises(PasswordResetTokenInvalidError):
         await env.reset(token, "yet another password 42")
     assert await _login(env, NEW_PASSWORD) == 200
+
+
+async def test_concurrent_use_of_one_link_succeeds_once(env: Env) -> None:
+    await _user(env)
+    await env.mailer.execute(EMAIL)
+    token = env.outbox.token()
+    passwords = [f"concurrent new password {n}" for n in range(4)]
+    results = await asyncio.gather(
+        *(env.reset(token, password) for password in passwords), return_exceptions=True
+    )
+    winners = [password for password, result in zip(passwords, results, strict=True) if result == 0]
+    assert len(winners) == 1, results
+    assert all(isinstance(result, PasswordResetTokenInvalidError) for result in results if result != 0), (
+        results
+    )
+    assert await _login(env, winners[0]) == 200
+    outcomes = [outcome for outcome, _, _ in await env.audit("auth.password.reset")]
+    assert sorted(outcomes) == ["denied", "denied", "denied", "success"]
 
 
 @pytest.mark.parametrize("token", ["", "short", "x" * 43, "A" * 42 + "!", "a" * 500])

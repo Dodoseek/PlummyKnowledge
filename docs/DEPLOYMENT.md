@@ -134,12 +134,16 @@ redirect URI и PKCE и Drive v3 с фиксированным деревом; b
 получают `MICROSOFT_OAUTH_*` фейка и адреса из секции `[connectors.microsoft_365]`. С Фазы 14 там же работает
 `fake-oidc` (`deploy/e2e/fake_oidc.py`, только stdlib): OpenID Connect provider входа с discovery, JWKS и ID token
 `RS256` (ключ генерируется при старте), PKCE и client secret; backend получает `OIDC_*` фейка (`link_only`), запись
-allowlist с назначением `identity`, а тест выбирает на странице фейка email, его подтверждение или отказ. Всё это —
+allowlist с назначением `identity`, а тест выбирает на странице фейка email, его подтверждение или отказ. С Фазы 15
+работает `fake-smtp` (`deploy/e2e/fake_smtp.py`, на образе backend ради `cryptography`): почтовый relay со
+`STARTTLS` и `AUTH PLAIN`; свой CA он пишет в общий volume, откуда его читает worker (`SMTP_CA_FILE`), запись
+allowlist — `smtp://fake-smtp:2525` с назначением `mail`; доставленные письма тест сброса пароля читает через
+HTTP-порт фейка. Всё это —
 тестовая инфраструктура, в production не используется.
 
 ```bash
 export COMPOSE_PROJECT_NAME=plummy-e2e COMPOSE_FILE=compose.yaml:compose.e2e.yaml COMPOSE_PROFILES=e2e
-docker compose up --build --detach --wait backend worker worker-ingestion scheduler frontend fake-llm fake-google fake-microsoft fake-oidc
+docker compose up --build --detach --wait backend worker worker-ingestion scheduler frontend fake-llm fake-google fake-microsoft fake-oidc fake-smtp
 docker compose run --rm -T e2e
 docker compose down --volumes
 ```
@@ -479,6 +483,33 @@ Client secret Entra имеет срок действия: продлите ег�
 
 Пошаговая настройка Keycloak, Google Workspace и Entra ID — [docs/guides/sso.md](guides/sso.md). Ограничение:
 Entra ID не выдаёт claim `email_verified`, поэтому первый вход через Entra ID отклоняется (`oidc_email_unverified`).
+
+### 7.7 Почта и сброс пароля ([ADR-027](adr/0027-password-reset-by-email.md))
+
+Исходящая почта нужна только для сброса пароля по ссылке из письма. Без `SMTP_HOST` маршруты сброса отвечают `404`,
+а на странице входа нет ссылки «Forgot password?».
+
+1. Взять у почтовой службы организации relay с TLS: `starttls` (обычно порт 587) или `tls` (implicit TLS, обычно
+   465). Нешифрованного режима нет: relay без `STARTTLS` отклоняется (`starttls_unavailable`), сертификат
+   проверяется всегда; собственный CA — `SMTP_CA_FILE` (PEM, дополняет системные корневые сертификаты).
+2. Задать `SMTP_HOST`, `SMTP_FROM` (`kb@example.com` или `PlummyKnowledge <kb@example.com>`), при необходимости
+   `SMTP_PORT`, `SMTP_SECURITY`, `SMTP_USERNAME` с паролем. В production несекретные значения — в `.env`
+   (`compose.prod.yaml` передаёт их `backend` и `worker`), пароль — файлом в `deploy/prod/secrets/` и override-файлом
+   с `SMTP_PASSWORD_FILE`, как у OIDC. `PUBLIC_URL` обязателен: из него строится ссылка в письме.
+3. Внутренний relay (адрес в сети организации) — запись allowlist в `CONFIG_FILE`:
+   `url = "smtp://relay.corp.example:587"` (или `smtps://…:465`), `purposes = ["mail"]` и `allowed_cidrs` адреса
+   relay. Публичный relay проходит обычные проверки сети; metadata, loopback и адреса сервисов платформы запрещены
+   всегда (ADR-007).
+4. Письма отправляет `worker` из очереди `mail` (`--queues …,mail`; в `compose.yaml` и `compose.prod.yaml` уже
+   так). Собственный Compose-файл без этой очереди оставит запросы сброса без писем.
+5. Перезапустить `backend` и `worker` и проверить: `python -m plummy.cli mail check` (соединение, TLS,
+   аутентификация) и `mail check --send-to <адрес>` (тестовое письмо). Секреты и ответы сервера команда не печатает.
+
+Поведение: ссылка `<PUBLIC_URL>/reset-password#token=…` действует 30 минут и один раз; повторный запрос для той же
+учётной записи в течение 60 секунд письма не отправляет, на адрес — не больше 3 запросов в час. Сброс завершает все
+сессии пользователя. Письма получают только активные пользователи с паролем; при `PASSWORD_LOGIN_ENABLED=false`
+сброс недоступен (`403`). События — `auth.password.reset_requested` (отказы с причиной, ошибки доставки с кодом
+SMTP) и `auth.password.reset` в журнале аудита.
 
 ## 8. TLS и Nginx (реализовано, шаг 11.2)
 

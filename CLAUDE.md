@@ -11,9 +11,9 @@ PlummyKnowledge — open-source **self-hosted** платформа корпор�
 Лицензия — Apache License 2.0. Одна инсталляция принадлежит **одной** организации и работает на её серверах или в её
 облаке: multi-tenancy, сущности Organization и `organization_id` нет ([ADR-012](docs/adr/0012-single-organization-deployment.md)).
 
-**Текущее состояние:** Фазы 1–14 roadmap завершены (Foundation, Bootstrap & Authentication, Users & RBAC, AI providers
+**Текущее состояние:** Фазы 1–14 roadmap завершены, Фаза 15 реализована (Foundation, Bootstrap & Authentication, Users & RBAC, AI providers
 & network policy, Local document ingestion, Retrieval & RAG evaluation, Knowledge Bases & Assistants, Chat UI &
-streaming, Google Drive, Microsoft 365, Production deployment, Security hardening, Open-source release, OIDC SSO); выпущены релизы 0.1.0, 0.4.0, 0.5.0, 1.0.0, 1.0.1 и 1.1.0 (теги `v0.1.0`, `v0.4.0`, `v0.5.0`, `v1.0.0`, `v1.0.1`, `v1.1.0`; 0.2.0 и 0.3.0 отдельно не
+streaming, Google Drive, Microsoft 365, Production deployment, Security hardening, Open-source release, OIDC SSO; Фаза 15 — Password reset by email, без релиза); выпущены релизы 0.1.0, 0.4.0, 0.5.0, 1.0.0, 1.0.1 и 1.1.0 (теги `v0.1.0`, `v0.4.0`, `v0.5.0`, `v1.0.0`, `v1.0.1`, `v1.1.0`; 0.2.0 и 0.3.0 отдельно не
 выпускались). Backend:
 FastAPI, Pydantic Settings, SQLAlchemy async, Alembic (`vector`/`citext`, users, activation tokens, groups,
 RBAC-каталог и назначения ролей, sessions, audit_logs), Redis (rate limit, брокер Celery), health live/ready; Celery
@@ -30,7 +30,7 @@ local storage с quarantine, KB с источником `upload`, upload док�
 `worker-ingestion` с Docling без сети и секретов, стадии 8–12 — `worker`: chunking, embeddings, атомарное
 переключение версии), API `knowledge-bases`, `documents`, `jobs`, удаление с purge, Celery beat `scheduler`.
 Frontend: React 18, Chakra UI, RTK Query, страницы `/setup`, `/login`, `/activate`, `/account`, `/admin/users`,
-`/admin/groups`, `/admin/providers`, `/admin/embedding-profiles`, `/admin/assistants`, `/admin/jobs`, `/admin/audit`, `/assistants`,
+`/admin/groups`, `/forgot-password`, `/reset-password`, `/admin/providers`, `/admin/embedding-profiles`, `/admin/assistants`, `/admin/jobs`, `/admin/audit`, `/assistants`,
 `/knowledge-bases`,
 `/knowledge-bases/:id`, `/chat`, `/viewer`, guard, выход.
 CI (GitHub Actions), pre-commit (secret scan, lint), Dependabot. Фаза 6: FTS ([ADR-018](docs/adr/0018-full-text-search-configuration.md), миграции `0011`/`0012`),
@@ -70,7 +70,11 @@ audit `maintenance prune-audit`; threat model пересмотрена (SECURITY
 `scripts/tests/test_public_docs.py`). Фаза 14 (OIDC SSO, [ADR-026](docs/adr/0026-oidc-single-sign-on.md), security gate — SECURITY_MODEL §19.3) завершена,
 1.1.0 выпущен: вход через OpenID Connect provider (`auth/oidc/*`, `PASSWORD_LOGIN_ENABLED`, личности пользователя), E2E с
 `deploy/e2e/fake_oidc.py`, руководство `docs/guides/sso.md`; образы redis и versitygw собираются из `deploy/redis`,
-`deploy/versitygw` с обновлениями Alpine. Application Settings ещё нет ([DEVELOPMENT_ROADMAP.md](docs/DEVELOPMENT_ROADMAP.md)).
+`deploy/versitygw` с обновлениями Alpine. Фаза 15 (сброс пароля по email,
+[ADR-027](docs/adr/0027-password-reset-by-email.md)) реализована в `Unreleased`: исходящая почта через SMTP relay
+(`SMTP_*`, назначение `mail` в allowlist, адаптер `infrastructure/mail/smtp.py`, CLI `mail check`), миграция `0019`
+(`password_reset_tokens`), письмо отправляет worker очереди `mail`, маршруты `auth/password/reset-request|reset`,
+страницы `/forgot-password` и `/reset-password`, E2E с `deploy/e2e/fake_smtp.py`. Application Settings ещё нет ([DEVELOPMENT_ROADMAP.md](docs/DEVELOPMENT_ROADMAP.md)).
 Не начинать Google OAuth, Microsoft Graph и сложный RAG до стабильного запуска каркаса.
 
 ## Приоритет источников
@@ -276,6 +280,7 @@ CLI на сервере (dev — в контейнере `migrate`, подроб
 docker compose run --rm migrate cat /var/lib/plummy/bootstrap/setup-token        # прочитать setup token
 docker compose run --rm migrate python -m plummy.cli setup status
 docker compose exec backend python -m plummy.cli oidc check                      # discovery IdP (ADR-026)
+docker compose exec backend python -m plummy.cli mail check --send-to you@example.com  # SMTP relay (ADR-027)
 docker compose run --rm migrate python -m plummy.cli setup init-token --rotate   # новый токен
 docker compose run --rm -it migrate python -m plummy.cli admin reset-password --email admin@example.com
 ```
@@ -349,7 +354,7 @@ E2E (Playwright, `apps/e2e`): отдельный Compose-проект без о�
 
 ```bash
 export COMPOSE_PROJECT_NAME=plummy-e2e COMPOSE_FILE=compose.yaml:compose.e2e.yaml COMPOSE_PROFILES=e2e
-docker compose up --build --detach --wait backend worker worker-ingestion scheduler frontend fake-llm fake-google fake-microsoft fake-oidc
+docker compose up --build --detach --wait backend worker worker-ingestion scheduler frontend fake-llm fake-google fake-microsoft fake-oidc fake-smtp
 docker compose run --rm -T e2e                                  # tsc + playwright test (Chromium)
 docker compose down --volumes
 ```

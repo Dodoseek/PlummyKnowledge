@@ -388,6 +388,16 @@ RP-initiated logout — вне фазы.
 - **Security gate:** все проверки ADR-027 «Security considerations» автоматизированы; токен, ссылка, пароли и
   SMTP-пароль не попадают в логи, audit, ответы API и сообщения брокера; ответ на запрос сброса не различает
   существование учётной записи; контрольные сценарии SC-01…SC-09 проходят без изменений.
+- **Выполнено:** 15.0 (ADR-027 утверждён), 15.1 (`SMTP_*`, назначение `mail` и схемы `smtp`/`smtps`,
+  `SmtpMailSender` на `smtplib` с pinning адреса и обязательным TLS, CLI `mail check`; `test_mail_smtp.py` против
+  фейкового relay), 15.2 (миграция `0019`, `application/auth/password_reset.py` — запрос, выдача токена и письмо в
+  worker очереди `mail`, сброс с отзывом сессий; `test_password_reset_flow.py`, `test_mail_task.py`), 15.3
+  (маршруты `auth/password/reset-request|reset`, `password_reset_enabled`, раздел `smtp` в `system/settings`;
+  `test_password_reset_api.py`, snapshot OpenAPI без ломающих изменений), 15.4 («Forgot password?», страницы
+  `/forgot-password` и `/reset-password`; Vitest), 15.5 (`deploy/e2e/fake_smtp.py` — `STARTTLS`, `AUTH PLAIN`,
+  CA через общий volume; `apps/e2e/tests/password-reset.spec.ts` в CI), 15.6 (SECURITY_MODEL §4.8, §8, §13,
+  §17, §18; DEPLOYMENT §7.7; `docs/guides/configuration.md`; CHANGELOG `Unreleased`).
+- **Выход:** сброс пароля по email с E2E в CI; выпуск — по решению владельца.
 
 ## 3. Релизы (§19)
 

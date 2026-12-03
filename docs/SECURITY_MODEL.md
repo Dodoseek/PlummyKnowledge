@@ -305,6 +305,29 @@ review как изменения кода.
   `/login?error=`; `code`, токены, `state`, `nonce` и claims, кроме `iss`, SHA-256 `sub` и домена email, не попадают
   в логи и audit.
 
+
+### 4.8 Сброс пароля по email ([ADR-027](adr/0027-password-reset-by-email.md), Фаза 15 — реализовано)
+
+- Доступен, только если настроена почта (`SMTP_HOST`, `SMTP_FROM`, `PUBLIC_URL`) и включён вход по паролю; иначе
+  маршруты отвечают `404` или `403 password_login_disabled`, а страница входа не предлагает сброс.
+- `POST /auth/password/reset-request` — публичный, с проверкой `Origin`, лимитами входа (на IP и адрес) и 3/час
+  на адрес (Redis, fail closed). Ответ — пустой `202` для любого корректного адреса: API только ставит
+  канонический email в очередь `mail`, существование и пригодность учётной записи решает worker. Адрес в
+  сообщении брокера скрыт в `argsrepr`.
+- Worker выдаёт токен только активному пользователю с паролем (не `invited`, не отключённому, не удалённому, не
+  OIDC-only); повтор в течение 60 с письма не отправляет. Токен — 256 бит, в БД только SHA-256
+  (`password_reset_tokens`), 30 минут, один на пользователя; новая ссылка заменяет прежнюю. Ссылка
+  `{PUBLIC_URL}/reset-password#token=…` — токен во фрагменте; frontend сразу убирает его из адресной строки и не
+  сохраняет. Постоянная ошибка доставки удаляет токен, временная — до двух повторов.
+- `POST /auth/password/reset` — публичный, с проверкой `Origin` и лимитом активации (10/мин на IP). Токен
+  проверяется дважды, второй раз — под блокировкой строки пользователя; ссылка отклоняется и после любой смены
+  пароля позже её выдачи. Пароль — политика §4.1 (нарушение не тратит ссылку). Установка пароля, удаление токена
+  и отзыв **всех** сессий пользователя (`password_reset`) — одна транзакция; новая сессия не создаётся.
+- Любая причина отказа → одинаковый `400 password_reset_token_invalid`; причина — только в audit
+  (`auth.password.reset`, `outcome = denied`, `reason`). Выдача и отказы выдачи — `auth.password.reset_requested`
+  (`unknown_email`, `not_eligible`, `cooldown`; ошибка доставки — `reason` и код SMTP, без адреса и ответа сервера).
+- Письмо — фиксированный текст без пользовательского ввода, кроме адреса получателя. Отправка — только через
+  адаптер SMTP под сетевой политикой (§8): обязательный TLS, проверка сертификата, pinning адреса.
 ## 5. Изоляция данных ([ADR-012](adr/0012-single-organization-deployment.md))
 
 Инсталляция принадлежит одной организации; изоляция **разных** организаций обеспечивается отдельными инсталляциями
@@ -431,6 +454,11 @@ OpenAI/Anthropic). Полный алгоритм — в ADR-007; здесь — 
 - Connection test ограничен лимитом `provider_test` (10/мин на инсталляцию) и не держит транзакцию БД во время сетевого
   вызова.
 - Коннекторы обращаются только к фиксированным хостам провайдеров (Google APIs, Microsoft Graph и login endpoints).
+- Почта ([ADR-027](adr/0027-password-reset-by-email.md)): назначение `mail` и схемы `smtp`/`smtps` допустимы только
+  вместе; адрес relay проверяется и закрепляется так же, как в `SafeHttpClient` (одно разрешение DNS, проверка всех
+  адресов, подключение к проверенному IP); TLS обязателен (`STARTTLS` или implicit TLS, TLS ≥ 1.2, проверка
+  сертификата по имени `SMTP_HOST`), отказ relay от `STARTTLS` — ошибка, а не переход на открытый канал. Ответы
+  relay наружу и в логи не передаются — только типизированная причина и код SMTP.
 - Парсер не выполняет сетевых запросов (внешние ресурсы в документах не загружаются).
 - Тела ответов внешних сервисов ограничены по размеру и времени.
 - **Второй рубеж** — сегментация Docker networks и egress-фильтрация на уровне хоста ([DEPLOYMENT.md](DEPLOYMENT.md)).
@@ -552,7 +580,8 @@ append-only обеспечивает runtime-роль без `UPDATE`/`DELETE` �
 
 ## 13. Rate limiting и resource exhaustion (§8 п.5, п.6)
 
-- Rate limits для login, setup, activation, upload, chat, provider test, search, sync и дорогих операций (§8 п.5);
+- Rate limits для login, setup, activation, сброса пароля (запрос — лимиты login и 3/час на адрес; завершение —
+  лимит activation), upload, chat, provider test, search, sync и дорогих операций (§8 п.5);
   общий лимит `general` (реализован в шаге 12.5): `RATE_LIMIT_GENERAL_PER_MINUTE` (300) запросов в минуту на
   пользователя для маршрутов с сессией, на IP — для маршрутов без сессии (setup, login, logout, activate, OAuth
   callback); health и SSE-поток чата (у него свои лимит и слоты) не считаются. Отказанные запросы тоже считаются.
@@ -654,6 +683,7 @@ append-only обеспечивает runtime-роль без `UPDATE`/`DELETE` �
 | RBAC bypass | `require_permission` и policy в каждом use case, deny by default, frontend не boundary | Negative RBAC tests по модулям (`tests/integration/rbac.py`); инвентаризация и матрица ролей (§3.6) | 12.2 (выполнен): тест падает, если маршрут не описан в таблице прав; `401` без сессии, `403` без права и в use case без проверки маршрута |
 | Потеря управления и эскалация через управление пользователями | Последний активный администратор защищён блокировкой строки роли `admin`; запрет отключать/удалять себя; роли при создании — только с `roles.assign` (§3.1) | Тесты последнего администратора, в том числе параллельные | — |
 | Перехват ссылки активации | Токен во фрагменте URL, только SHA-256 в БД, 72 ч, одноразовость под блокировкой, лимит на IP (ADR-015) | Тесты повторной, параллельной, истёкшей и перевыпущенной активации | — |
+| Захват учётной записи через сброс пароля, перебор адресов, mail bombing (Фаза 15, [ADR-027](adr/0027-password-reset-by-email.md)) | Одинаковый `202` для любого адреса, решение о письме — в worker; токен во фрагменте URL, только SHA-256 в БД, 30 мин, один раз, отзыв после смены пароля; повторная проверка под блокировкой; отзыв всех сессий; лимиты на IP и адрес, cooldown 60 с; почта только через TLS и сетевую политику (§4.8, §8) | `test_password_reset_flow.py` (неверный, истёкший, повторный, заменённый токен, параллельное использование, смена пароля после выдачи, неподходящие пользователи, cooldown, ошибки доставки), `test_password_reset_api.py` (одинаковый ответ, лимиты, выключатели, CSRF, канарейки логов и audit), `test_mail_smtp.py` (нет `STARTTLS`, чужой сертификат, внутренний адрес без allowlist, metadata), `test_mail_task.py`; E2E `password-reset.spec.ts` с `fake_smtp.py` | — (Фаза 15) |
 | Утечка API keys / OAuth tokens | AES-256-GCM, key ring вне БД и вне backup, write-only API, redaction ошибок, нет в prompt (ADR-016) | `test_secrets.py`, тесты API провайдеров и источников, E2E: токены фейковых Google/Microsoft не попадают в страницу | 12.5 (выполнен): `test_log_canaries.py` (§14) |
 | Подмена или удаление audit log, DDL при компрометации API/worker | Runtime-роль сервисов без DDL, `TRUNCATE`, `TEMPORARY` и без `UPDATE`/`DELETE` на `audit_logs`; владелец схемы — только у `migrate`; единственный путь к DDL — две функции `SECURITY DEFINER` для HNSW-индексов профиля (ADR-024 §2.1); отказ старта в production с ролью владельца; retention — CLI владельца ([ADR-024](adr/0024-database-owner-and-runtime-roles.md), шаг 12.1) | `test_database_roles.py`, `checks.sh` в CI (роли подключений и права runtime-роли) | — (закрыто в 12.1) |
 | SSRF | `SafeHttpClient`: валидация URL и IP, запрет private/metadata/loopback, allowlist в Instance Settings, pinning адреса, проверка redirect (ADR-007); сегментация сетей Compose | `test_safe_http_client.py`, `test_safe_http_redirects.py`, `test_network_policy.py`, `test_network_egress.py` (SC-06, SC-07) | 12.3 (выполнен): SC-прогон, §18.2 |
@@ -691,6 +721,8 @@ append-only обеспечивает runtime-роль без `UPDATE`/`DELETE` �
   `test_source_sync.py`, E2E `drive.spec.ts`; Фаза 10 — удаление в SharePoint: `test_microsoft_sync.py`, E2E
   `microsoft.spec.ts`);
 - [x] выдуманные citation IDs отклоняются (Фазы 6, 8: потоковый фильтр, `test_chat_stream.py`, E2E).
+- [x] ссылка сброса пароля одноразовая и не раскрывает существование учётной записи; сброс отзывает все сессии
+  (Фаза 15: `test_password_reset_flow.py`, `test_password_reset_api.py`, E2E `password-reset.spec.ts`).
 
 Security gate Фазы 8 — `test_chat_security_gate.py`: CSRF-токен и доверенный `Origin` на каждом изменяющем запросе
 чата (поток, stop, rename, delete), отказ не занимает слот генерации и лимит, приватные ответы с `no-store`, текст

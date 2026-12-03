@@ -58,17 +58,38 @@ Sign-in attempts, the number of simultaneous answers per user (2) and parser lim
 `GOOGLE_OAUTH_CLIENT_ID`, `MICROSOFT_OAUTH_CLIENT_ID` and `MICROSOFT_OAUTH_TENANT_ID` go into `.env`; client
 secrets are files. See [Connectors](connectors.md).
 
+## Outgoing mail (password reset)
+
+With an SMTP relay configured, users who forgot their password can ask for a one-time link on the sign-in page
+("Forgot password?"). Without `SMTP_HOST` there is no password reset: an administrator issues a new activation link
+or uses `plummy.cli admin reset-password`.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `SMTP_HOST` | — | Host name of the organization's relay. Setting it turns password reset on |
+| `SMTP_PORT` | `587` (`465` with `tls`) | Relay port |
+| `SMTP_SECURITY` | `starttls` | `starttls` or `tls` (implicit TLS). There is no unencrypted mode and certificates are always checked |
+| `SMTP_FROM` | — (required with `SMTP_HOST`) | Sender, `kb@example.com` or `PlummyKnowledge <kb@example.com>` |
+| `SMTP_USERNAME` | — | Relay account; its password is the file named by `SMTP_PASSWORD_FILE` |
+| `SMTP_CA_FILE` | — | Extra trusted CA certificates (PEM) for a relay with a private CA |
+
+The messages are sent by the `worker` service (queue `mail`) and link to `PUBLIC_URL`. A link works once, for
+30 minutes, and resetting the password signs the user out everywhere. A relay on an internal address needs an
+allowlist entry `smtp://host:port` (or `smtps://`) with `purposes = ["mail"]`. Check the setup with
+`python -m plummy.cli mail check --send-to <your address>` in the `backend` container. Details:
+[DEPLOYMENT.md §7.7](../DEPLOYMENT.md).
+
 ## Network allowlist
 
-Every outbound connection of the application (AI providers, connectors, storage) is checked: addresses in private,
-loopback, link-local and metadata ranges are refused unless an entry of the instance configuration file allows
+Every outbound connection of the application (AI providers, connectors, storage, identity provider, mail relay) is
+checked: addresses in private, loopback, link-local and metadata ranges are refused unless an entry of the instance configuration file allows
 them. The production file is `deploy/prod/plummy.toml` (another file: `PLUMMY_CONFIG_FILE` in `.env`):
 
 ```toml
 [[network.allowlist]]
 name           = "local-ollama"          # a label for logs and errors
 url            = "http://ollama:11434"   # scheme, host and port that may be used
-purposes       = ["llm", "embedding"]    # llm, embedding, connector, storage
+purposes       = ["llm", "embedding"]    # llm, embedding, connector, storage, identity, mail
 provider_types = ["ollama"]              # optional: which provider types may use it
 allowed_cidrs  = ["172.30.210.0/24"]     # addresses the host name may resolve to
 ```
