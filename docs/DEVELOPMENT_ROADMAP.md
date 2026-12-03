@@ -362,7 +362,9 @@ RP-initiated logout — вне фазы.
   сессий и отключённый пароль на `/account`), 14.6 (`deploy/e2e/fake_oidc.py` — discovery, JWKS, ID token `RS256`,
   PKCE; `apps/e2e/tests/sso.spec.ts` в CI — вход приглашённого, отвязка завершает OIDC-сессию, отказ, незнакомый и
   неподтверждённый email, коды и токены IdP не попадают в браузер; руководство `docs/guides/sso.md`; выявлено:
-  Entra ID не выдаёт `email_verified`, первый вход через него отклоняется).
+  Entra ID не выдаёт `email_verified`, первый вход через него отклоняется), 14.7 (security gate — SECURITY_MODEL
+  §19.3: canary-тест логов входа через IdP; образы redis и versitygw с обновлениями Alpine; открытый вопрос §20 п.6
+  по Entra ID).
 - **Выход:** вход через корпоративный IdP с E2E в CI; **релиз 1.1.0**.
 
 ## 3. Релизы (§19)

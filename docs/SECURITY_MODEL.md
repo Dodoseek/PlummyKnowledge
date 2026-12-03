@@ -772,7 +772,7 @@ Backend-тесты всех сценариев запускаются одной
 | Пункт | Результат | Чем подтверждено |
 |---|---|---|
 | Миграции на чистой БД и upgrade path | ✓ | Integration-тесты создают и мигрируют чистую БД владельцем схемы; CI «Production stack»: БД `v0.4.0` → `split-db-roles.sh` → миграции до head (ADR-024 §5) |
-| Нет известных critical/high issues | ✓ | Threat model (§17): все строки закрыты или «—», открытые вопросы — §20; Trivy: в собственных образах и redis, S3-сервере нет исправимых CRITICAL/HIGH, в pgvector — только исключения `deploy/trivy/pgvector.trivyignore` со сроком; pip-audit и npm audit — CI «Dependency audit» |
+| Нет известных critical/high issues | ✓ | Threat model (§17): все строки закрыты или «—», открытые вопросы — §20; Trivy: в собственных образах и redis, S3-сервере нет исправимых CRITICAL/HIGH, в pgvector — только исключения `deploy/trivy/pgvector.trivyignore` со сроком; pip-audit и npm audit — CI «Dependency audit»; CI на `0cca53e` — все jobs зелёные |
 | Изоляция KB и пользователей, permission tests | ✓ | `test_rbac_matrix.py` и `test_route_inventory.py` (каждый маршрут, каждая роль, §3.6), SC-01…SC-09 — 55 passed (§18.2), E2E `access.spec.ts` |
 | Secrets не попадают в logs и ответы API | ✓ | `test_log_canaries.py` (§14), `test_audit_api.py` (журнал без секретов), `test_secrets.py`, тесты API провайдеров и источников (write-only), `checks.sh` (секреты не в `docker inspect`) |
 | Upload/parser limits и идемпотентность ingestion | ✓ | `test_file_inspection.py`, `test_hostile_files.py`, ingestion `test_docling_parser.py` (CI «Ingestion»), SC-09 (`test_indexing.py`) |
@@ -825,6 +825,34 @@ Backend-тесты всех сценариев запускаются одной
 `python3 scripts/version.py set 1.0.0-dev.1`, затем `python3 scripts/version.py release`. SECURITY.md поддерживает
 1.0.x; `UPGRADE_FROM` в CI остаётся `v0.5.0`, пока поддерживается обновление с 0.5.0.
 
+### 19.3 Security gate Фазы 14 — OIDC SSO (шаг 14.7)
+
+Прогон 2026-12-03 на коммитах шагов 14.5 (`a8a01d0`), 14.6 (`1f570d4`), исправления образов (`0cca53e`) и рабочей
+копии 14.7. Пункты — PROJECT_BLUEPRINT §20, список «Перед релизом» выше и требования [ADR-026](adr/0026-oidc-single-sign-on.md).
+
+| Пункт | Результат | Чем подтверждено |
+|---|---|---|
+| Миграции на чистой БД и upgrade path | ✓ | Миграция `0018` (`user_identities`, `sessions.auth_method`, причина `identity_unlinked`) — тесты миграций на чистой БД, downgrade; CI «Production stack»: схема `v0.5.0` → head, smoke и restore drill |
+| Нет известных critical/high issues | ✓ | Threat model (§17): строка «Подделка входа через IdP» закрыта тестами; Trivy — после `0cca53e` в образах redis и versitygw нет исправимых CRITICAL/HIGH (локальный скан и CI); `cross-spawn` обновлён, npm audit и pip-audit — CI «Dependency audit»; CI на `0cca53e` — все jobs зелёные |
+| Подделка и повтор входа | ✓ | `test_oidc_client.py` (подпись, `alg=none`, HS256 с публичным ключом, `aud`, `iss`, сроки, `nonce`, неизвестный `kid`), `test_oidc_sign_in.py` (повтор `state`, нет или чужая cookie привязки, `return_to` вне списка), `test_oidc_api.py` (код в чужом браузере, повтор кода) |
+| Захват учётной записи по email | ✓ | `test_oidc_sign_in.py`: `email_verified=false`, домен вне списка, смена email у IdP, другой `sub` с тем же email, отключённый пользователь, `link_only` без приглашения; E2E `sso.spec.ts` |
+| Изоляция пользователей и права | ✓ | `GET`/`DELETE /users/{id}/identities` в `tests/route_inventory.py` и матрице ролей (`users.read`/`users.manage`); личность другого пользователя — `404`; отвязка отзывает только OIDC-сессии этого пользователя; backend полностью — 1946 passed, 3 skipped |
+| Secrets не попадают в logs, API и браузер | ✓ | `test_no_code_token_or_subject_of_the_provider_is_logged` (код, `state`, `nonce`, challenge, cookie, client secret, токены, ID token, subject, описание ошибки IdP — нет ни в одной записи лога сервера; сервер пишет путь без query, access log uvicorn выключен); `system/settings` без секрета; subject не выводится в API; E2E: коды и токены фейкового IdP не попадают в адрес, страницу, cookies и storage |
+| Отключение входа по паролю | ✓ | `test_oidc_api.py`: `PASSWORD_LOGIN_ENABLED=false` — `403 password_login_disabled` на входе и активации, без ссылок активации; `password_not_set` |
+| Docker images, healthchecks и CI | ✓ | E2E 13 passed (локально и в CI, с `fake-oidc`); frontend — 204 passed, lint, typecheck, format, build |
+| Документация | ✓ | API_CONTRACTS §2.2, §2.4; DEPLOYMENT §7.6; `docs/guides/sso.md`; CHANGELOG `Unreleased` |
+
+Решения и ограничения гейта:
+
+- **Microsoft Entra ID не выдаёт `email_verified`** (только необязательный claim `xms_edov`): первый вход через
+  Entra ID отклоняется (`oidc_email_unverified`). Это не уязвимость, а функциональное ограничение; принимать ли
+  `xms_edov` или доверять email tenant-issuer — решение владельца, при изменении — дополнение ADR-026 (§20, вопрос 6).
+- Блокировка пользователя в IdP не завершает выданные сессии: пользователя отключают и в PlummyKnowledge
+  (DEPLOYMENT §7.6, `docs/guides/sso.md`); back-channel logout — вне Фазы 14.
+- Открытые вопросы §20 (RLS, antivirus, nonce в CSP) и сроки исключений Trivy для postgres — как в §19.1.
+
+Решение о выпуске 1.1.0 (`python3 scripts/version.py release`) принимает владелец проекта (ADR-009).
+
 ## 20. Открытые вопросы
 
 1. RLS как второй рубеж доступа на уровне KB (планируемый ADR). Разделение ролей БД
@@ -833,6 +861,8 @@ Backend-тесты всех сценариев запускаются одной
 3. CSP для стилей Chakra UI: nonce вместо `unsafe-inline` (пока `unsafe-inline`, ADR-023 §5).
 4. Нужно ли аудировать просмотр документов и чтение аудита.
 5. Список распространённых паролей для парольной политики (источник, лицензия).
+6. Microsoft Entra ID и `email_verified` (§19.3): принимать ли `xms_edov=true` или email single-tenant issuer как
+   подтверждённый при первом входе через IdP (дополнение [ADR-026](adr/0026-oidc-single-sign-on.md)).
 
 Решено: алгоритм и ротация ключа шифрования секретов ([ADR-016](adr/0016-secret-encryption.md)), роли БД и
 retention журнала аудита ([ADR-024](adr/0024-database-owner-and-runtime-roles.md)), одна организация на

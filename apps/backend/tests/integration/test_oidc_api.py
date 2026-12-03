@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import io
+import logging
 from collections.abc import AsyncIterator, Callable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from dataclasses import dataclass
@@ -16,6 +17,7 @@ import httpx
 import pytest
 
 from plummy.cli.app import main
+from plummy.core.logging import JsonFormatter
 from tests.fake_http import serve
 from tests.fake_oidc import CLIENT_ID, CLIENT_SECRET, FakeOidc, identity_config
 from tests.integration.harness import ADMIN_EMAIL, ADMIN_PASSWORD, Harness, running_auth_app
@@ -399,3 +401,73 @@ async def test_identities_need_the_user_permissions(env: Env) -> None:
         assert (unlink.status_code, unlink.json()["code"]) == (403, "permission_denied")
     finally:
         await browser.aclose()
+
+
+# --- logs (SECURITY_MODEL §14) ------------------------------------------------------------------------
+
+
+async def test_no_code_token_or_subject_of_the_provider_is_logged(
+    env: Env, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every log record of a sign-in, a replayed code and an error from the provider, at DEBUG and rendered by
+    the production JSON formatter, is searched for the values of the flow (log canaries of Phase 12.5)."""
+    caplog.set_level(logging.DEBUG)
+    subject = "canary-subject-Qe71"
+    id_tokens: list[str] = []
+    sign = env.fake.sign
+
+    def recording_sign(claims: dict[str, Any], **kwargs: Any) -> str:
+        token = sign(claims, **kwargs)
+        id_tokens.append(token)
+        return token
+
+    monkeypatch.setattr(env.fake, "sign", recording_sign)
+    await invite(env.admin, EMAIL, display_name="Ada", roles=["member"])
+    sensitive = [CLIENT_SECRET, "fake-oidc-access-token", "fake-oidc-refresh-token", subject]
+
+    async with env.harness.new_client() as browser:
+        started = await _start(browser)
+        location = started.headers["location"]
+        query = parse_qs(urlsplit(location).query)
+        code = env.fake.authorize(location, sub=subject, email=EMAIL)
+        sensitive += [code, query["state"][0], query["nonce"][0], query["code_challenge"][0]]
+        sensitive += [cookie.value for cookie in browser.cookies.jar if cookie.value]
+        callback = await browser.get(
+            f"{V1}/auth/oidc/callback", params={"code": code, "state": query["state"][0]}
+        )
+        assert callback.headers["location"] == "/"
+        sensitive += [cookie.value for cookie in browser.cookies.jar if cookie.value]
+
+    # The same code again, in a new browser: refused.
+    async with env.harness.new_client() as other:
+        replay_start = await _start(other)
+        replay_state = parse_qs(urlsplit(replay_start.headers["location"]).query)["state"][0]
+        replayed = await other.get(f"{V1}/auth/oidc/callback", params={"code": code, "state": replay_state})
+        assert replayed.headers["location"] == "/login?error=oidc_failed"
+        # The provider reports an error with a description of its own.
+        error_start = await _start(other)
+        error_state = parse_qs(urlsplit(error_start.headers["location"]).query)["state"][0]
+        described = await other.get(
+            f"{V1}/auth/oidc/callback",
+            params={
+                "error": "canary-error-Wd58",
+                "error_description": "canary-detail-Np33",
+                "state": error_state,
+            },
+        )
+        assert described.headers["location"].startswith("/login?error=")
+        sensitive += [replay_state, error_state, "canary-error-Wd58", "canary-detail-Np33"]
+
+    assert id_tokens, "the provider issued an ID token"
+    sensitive += id_tokens
+    # The test's own HTTP client logs the URLs it calls, query included; the server logs the path only
+    # (``plummy.access``) and runs without the uvicorn access log, so those records are not the server's.
+    server_records = [
+        record
+        for record in caplog.records
+        if not (record.name == "httpx" and "https://testserver/" in record.getMessage())
+    ]
+    formatter = JsonFormatter()
+    text = "\n".join(formatter.format(record) for record in server_records)
+    assert any(record.name == "plummy.access" for record in server_records), "positive control"
+    assert [value for value in sensitive if value in text] == []
