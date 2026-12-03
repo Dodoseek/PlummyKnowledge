@@ -11,9 +11,9 @@ PlummyKnowledge — open-source **self-hosted** платформа корпор�
 Лицензия — Apache License 2.0. Одна инсталляция принадлежит **одной** организации и работает на её серверах или в её
 облаке: multi-tenancy, сущности Organization и `organization_id` нет ([ADR-012](docs/adr/0012-single-organization-deployment.md)).
 
-**Текущее состояние:** Фазы 1–13 roadmap завершены (Foundation, Bootstrap & Authentication, Users & RBAC, AI providers
+**Текущее состояние:** Фазы 1–14 roadmap завершены (Foundation, Bootstrap & Authentication, Users & RBAC, AI providers
 & network policy, Local document ingestion, Retrieval & RAG evaluation, Knowledge Bases & Assistants, Chat UI &
-streaming, Google Drive, Microsoft 365, Production deployment, Security hardening, Open-source release); выпущены релизы 0.1.0, 0.4.0, 0.5.0, 1.0.0 и 1.0.1 (теги `v0.1.0`, `v0.4.0`, `v0.5.0`, `v1.0.0`, `v1.0.1`; 0.2.0 и 0.3.0 отдельно не
+streaming, Google Drive, Microsoft 365, Production deployment, Security hardening, Open-source release, OIDC SSO); выпущены релизы 0.1.0, 0.4.0, 0.5.0, 1.0.0, 1.0.1 и 1.1.0 (теги `v0.1.0`, `v0.4.0`, `v0.5.0`, `v1.0.0`, `v1.0.1`, `v1.1.0`; 0.2.0 и 0.3.0 отдельно не
 выпускались). Backend:
 FastAPI, Pydantic Settings, SQLAlchemy async, Alembic (`vector`/`citext`, users, activation tokens, groups,
 RBAC-каталог и назначения ролей, sessions, audit_logs), Redis (rate limit, брокер Celery), health live/ready; Celery
@@ -67,7 +67,10 @@ audit `maintenance prune-audit`; threat model пересмотрена (SECURITY
 совместимости `scripts/openapi_compat.py` — изменение API обновляет snapshot и API_CONTRACTS в том же коммите;
 нереализованное в API_CONTRACTS помечено **Вне 1.0**. CHANGELOG и workflow GitHub Release — шаг 13.2; README на
 английском с Mermaid-диаграммами и `README.ru.md` — 13.3 (ссылки публичных документов проверяет
-`scripts/tests/test_public_docs.py`). Application Settings ещё нет ([DEVELOPMENT_ROADMAP.md](docs/DEVELOPMENT_ROADMAP.md)).
+`scripts/tests/test_public_docs.py`). Фаза 14 (OIDC SSO, [ADR-026](docs/adr/0026-oidc-single-sign-on.md), security gate — SECURITY_MODEL §19.3) завершена,
+1.1.0 выпущен: вход через OpenID Connect provider (`auth/oidc/*`, `PASSWORD_LOGIN_ENABLED`, личности пользователя), E2E с
+`deploy/e2e/fake_oidc.py`, руководство `docs/guides/sso.md`; образы redis и versitygw собираются из `deploy/redis`,
+`deploy/versitygw` с обновлениями Alpine. Application Settings ещё нет ([DEVELOPMENT_ROADMAP.md](docs/DEVELOPMENT_ROADMAP.md)).
 Не начинать Google OAuth, Microsoft Graph и сложный RAG до стабильного запуска каркаса.
 
 ## Приоритет источников

@@ -851,7 +851,8 @@ Backend-тесты всех сценариев запускаются одной
   (DEPLOYMENT §7.6, `docs/guides/sso.md`); back-channel logout — вне Фазы 14.
 - Открытые вопросы §20 (RLS, antivirus, nonce в CSP) и сроки исключений Trivy для postgres — как в §19.1.
 
-Решение о выпуске 1.1.0 (`python3 scripts/version.py release`) принимает владелец проекта (ADR-009).
+1.1.0 выпущен 2026-12-03 по решению владельца (тег `v1.1.0`, GitHub Release из раздела CHANGELOG); SECURITY.md
+поддерживает 1.1.x.
 
 ## 20. Открытые вопросы
 

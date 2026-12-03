@@ -365,7 +365,7 @@ RP-initiated logout — вне фазы.
   Entra ID не выдаёт `email_verified`, первый вход через него отклоняется), 14.7 (security gate — SECURITY_MODEL
   §19.3: canary-тест логов входа через IdP; образы redis и versitygw с обновлениями Alpine; открытый вопрос §20 п.6
   по Entra ID).
-- **Выход:** вход через корпоративный IdP с E2E в CI; **релиз 1.1.0**.
+- **Выход:** вход через корпоративный IdP с E2E в CI; **релиз 1.1.0** — выпущен 2026-12-03 (тег `v1.1.0`).
 
 ## 3. Релизы (§19)
 
@@ -377,7 +377,7 @@ RP-initiated logout — вне фазы.
 | 0.4.0 | Microsoft 365 | 10 |
 | 0.5.0 | Hardening, admin, backups | 11–12 |
 | 1.0.0 | Стабильные contracts и production readiness | 13 |
-| 1.1.0 | OIDC Single Sign-On | 14 |
+| 1.1.0 | OIDC Single Sign-On (выпущен 2026-12-03) | 14 |
 
 Перед каждым релизом — контрольный список §20 blueprint и [SECURITY_MODEL.md §19](SECURITY_MODEL.md).
 

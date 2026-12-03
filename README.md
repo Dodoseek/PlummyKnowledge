@@ -14,13 +14,16 @@ connects document sources, indexes them, gives employees secure search and answe
 - **Least privilege.** People see only the knowledge bases, documents and assistants they have access to. Access
   is checked before retrieval, so text a user cannot read never reaches the model.
 
-> **Status: 1.0.0**, the first release with a stable public contract ([CHANGELOG](CHANGELOG.md)): from now on
-> breaking changes wait for a major release ([ADR-025](docs/adr/0025-semver-and-contract-stability.md)).
+> **Status: 1.1.0**: single sign-on through your OpenID Connect provider on top of the stable 1.x public contract
+> ([CHANGELOG](CHANGELOG.md)); breaking changes wait for a major release
+> ([ADR-025](docs/adr/0025-semver-and-contract-stability.md)).
 
 ## Features
 
 - First-run setup protected by a one-time token or the server CLI; local accounts with server-side sessions;
   users invited by activation link; groups and roles.
+- Single sign-on through your organization's OpenID Connect provider (Keycloak, Google Workspace and others), with
+  password sign-in optional ([guide](docs/guides/sso.md)).
 - AI providers: OpenAI, Anthropic, Ollama and OpenAI-compatible APIs, with connection tests. API keys are
   encrypted with a key ring kept outside the database and are never returned by the API.
 - Knowledge bases with access for users and groups. Upload PDF and DOCX, as well as TXT, Markdown, CSV and XLSX.

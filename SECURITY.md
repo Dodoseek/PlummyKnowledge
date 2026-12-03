@@ -7,8 +7,8 @@ boundaries and required checks are in [docs/SECURITY_MODEL.md](docs/SECURITY_MOD
 
 | Version | Security fixes |
 |---|---|
-| The latest minor release (currently 1.0.x) | Yes |
-| Earlier releases (0.5.x and older) | No: upgrade to the latest release ([upgrade guide](docs/guides/upgrade.md)) |
+| The latest minor release (currently 1.1.x) | Yes |
+| Earlier releases (1.0.x, 0.5.x and older) | No: upgrade to the latest release ([upgrade guide](docs/guides/upgrade.md)) |
 | Builds between releases (`X.Y.Z-dev.N`) | No: for development and testing |
 
 Security fixes are published for the latest minor release, and the public contract follows Semantic
