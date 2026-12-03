@@ -27,6 +27,9 @@ separately.
   when password sign-in is off. New audit events `auth.password.reset_requested` and `auth.password.reset`,
   `GET /auth/oidc/config` gains `password_reset_enabled` and `GET /system/settings` an `smtp` section (the
   relay password is never returned).
+- Web interface: "Forgot password?" on the sign-in page when password reset is available, and the pages
+  `/forgot-password` and `/reset-password` (the token is read from the link's fragment and removed from the
+  address bar).
 
 ### Changed
 

@@ -33,6 +33,8 @@ export interface OidcConfig {
   enabled: boolean;
   display_name: string | null;
   password_login_enabled: boolean;
+  /** Mail is configured and password sign-in is on: "Forgot password?" is offered (ADR-027). */
+  password_reset_enabled: boolean;
 }
 
 export interface ChangePasswordRequest {
@@ -41,6 +43,15 @@ export interface ChangePasswordRequest {
 }
 
 export interface ActivateRequest {
+  token: string;
+  password: string;
+}
+
+export interface PasswordResetRequest {
+  email: string;
+}
+
+export interface CompletePasswordResetRequest {
   token: string;
   password: string;
 }
@@ -102,6 +113,23 @@ export const authApi = baseApi.injectEndpoints({
       query: (body) => ({ url: '/auth/activate', method: 'POST', body }),
       onQueryStarted: storeNewSession,
     }),
+    // `202` for every address: the answer never tells whether an account exists (ADR-027).
+    requestPasswordReset: build.mutation<null, PasswordResetRequest>({
+      query: (body) => ({ url: '/auth/password/reset-request', method: 'POST', body }),
+    }),
+    // `204`: every session of the user ends, this browser included; no new session is issued.
+    completePasswordReset: build.mutation<null, CompletePasswordResetRequest>({
+      query: (body) => ({ url: '/auth/password/reset', method: 'POST', body }),
+      async onQueryStarted(_arg, { dispatch, queryFulfilled }) {
+        try {
+          await queryFulfilled;
+          dispatch(csrfTokenCleared());
+          dispatch(baseApi.util.resetApiState());
+        } catch {
+          // The page shows the error.
+        }
+      },
+    }),
     // eslint-disable-next-line @typescript-eslint/no-invalid-void-type
     listMySessions: build.query<{ items: SessionItem[] }, void>({
       query: () => '/auth/sessions',
@@ -134,6 +162,8 @@ export const {
   useLogoutMutation,
   useChangePasswordMutation,
   useActivateMutation,
+  useRequestPasswordResetMutation,
+  useCompletePasswordResetMutation,
   useListMySessionsQuery,
   useRevokeMySessionMutation,
 } = authApi;

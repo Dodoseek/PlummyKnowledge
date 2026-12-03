@@ -62,6 +62,8 @@ const MESSAGES: Record<string, string> = {
   internal_error: 'Something went wrong on the server. Try again later.',
   activation_token_invalid:
     'This activation link is invalid, expired or already used. Ask your administrator for a new one.',
+  password_reset_token_invalid:
+    'This password reset link is invalid, expired or already used. Ask for a new one.',
   password_login_disabled:
     'Password sign-in is turned off on this instance. Sign in through your organization’s identity provider.',
   password_not_set:

@@ -11,8 +11,10 @@ import { UserDetailPage } from '../features/admin/UserDetailPage';
 import { UsersPage } from '../features/admin/UsersPage';
 import { AuditPage } from '../features/audit/AuditPage';
 import { ActivatePage } from '../features/auth/ActivatePage';
+import { ForgotPasswordPage } from '../features/auth/ForgotPasswordPage';
 import { LoginPage } from '../features/auth/LoginPage';
 import { RequireAuth } from '../features/auth/RequireAuth';
+import { ResetPasswordPage } from '../features/auth/ResetPasswordPage';
 import { ChatPage } from '../features/chat/ChatPage';
 import { JobsPage } from '../features/jobs/JobsPage';
 import { KnowledgeBasePage } from '../features/knowledge/KnowledgeBasePage';
@@ -44,6 +46,8 @@ export const routes: RouteObject[] = [
           { path: 'setup', element: <SetupPage /> },
           { path: 'login', element: <LoginPage /> },
           { path: 'activate', element: <ActivatePage /> },
+          { path: 'forgot-password', element: <ForgotPasswordPage /> },
+          { path: 'reset-password', element: <ResetPasswordPage /> },
         ],
       },
       {

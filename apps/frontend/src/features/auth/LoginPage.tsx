@@ -12,9 +12,10 @@ import {
   Heading,
   Input,
   Stack,
+  Text,
 } from '@chakra-ui/react';
 import { useState, type FormEvent } from 'react';
-import { Navigate, useNavigate, useSearchParams } from 'react-router';
+import { Link as RouterLink, Navigate, useNavigate, useSearchParams } from 'react-router';
 
 import { toApiError } from '../../shared/api/errors';
 import { messageFor, signInErrorMessage } from '../../shared/api/messages';
@@ -60,6 +61,8 @@ export function LoginPage() {
   const ssoEnabled = oidc.data?.enabled === true;
   const passwordEnabled = oidc.data?.password_login_enabled !== false;
   const ssoName = oidc.data?.display_name ?? 'your identity provider';
+  const resetEnabled = passwordEnabled && oidc.data?.password_reset_enabled === true;
+  const resetDone = searchParams.get('reset') === 'done';
 
   const emailMissing = submitted && email.trim() === '';
   const passwordMissing = submitted && password === '';
@@ -84,6 +87,12 @@ export function LoginPage() {
       <Card>
         <CardBody>
           <Stack spacing={4}>
+            {resetDone && (
+              <Alert status="success" borderRadius="md" role="status">
+                <AlertIcon />
+                <AlertDescription>Your password was changed. Sign in with the new password.</AlertDescription>
+              </Alert>
+            )}
             {signInError !== undefined && (
               <Alert status="error" borderRadius="md" role="alert">
                 <AlertIcon />
@@ -148,6 +157,11 @@ export function LoginPage() {
                   <Button type="submit" colorScheme="brand" isLoading={isLoading}>
                     Sign in
                   </Button>
+                  {resetEnabled && (
+                    <Text textAlign="center">
+                      <RouterLink to="/forgot-password">Forgot password?</RouterLink>
+                    </Text>
+                  )}
                 </Stack>
               </form>
             )}
