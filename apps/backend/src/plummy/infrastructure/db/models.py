@@ -198,12 +198,30 @@ class ActivationTokenModel(Base):
     created_at: Mapped[datetime] = _ts(nullable=False, default_now=True)
 
 
+class PasswordResetTokenModel(Base):
+    """The only password reset link of a user (ADR-027 §2): its SHA-256, never the token."""
+
+    __tablename__ = "password_reset_tokens"
+    __table_args__ = (
+        CheckConstraint("octet_length(token_hash) = 32", name="token_hash_length"),
+        CheckConstraint("expires_at > created_at", name="expiry"),
+        Index("ix_password_reset_tokens_expires_at", "expires_at"),
+    )
+
+    user_id: Mapped[UUID] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    token_hash: Mapped[bytes] = mapped_column(LargeBinary(), nullable=False, unique=True)
+    created_at: Mapped[datetime] = _ts(nullable=False)
+    expires_at: Mapped[datetime] = _ts(nullable=False)
+
+
 class SessionModel(Base):
     __tablename__ = "sessions"
     __table_args__ = (
         CheckConstraint(
             "revoke_reason IN ('logout', 'superseded', 'admin', 'password_change', 'user_disabled', "
-            "'identity_unlinked')",
+            "'identity_unlinked', 'password_reset')",
             name="revoke_reason",
         ),
         CheckConstraint("auth_method IN ('password', 'oidc')", name="auth_method"),

@@ -8,7 +8,7 @@ from types import TracebackType
 from typing import Any, Self
 from uuid import UUID
 
-from sqlalchemy import Select, and_, cast, delete, exists, func, or_, select, union, update
+from sqlalchemy import ColumnElement, Select, and_, cast, delete, exists, func, or_, select, union, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -42,6 +42,8 @@ from plummy.application.ports import (
     MessageRepository,
     ModelConfigRepository,
     NewEmbedding,
+    PasswordResetRecord,
+    PasswordResetTokenRepository,
     PermissionInfo,
     ProviderRepository,
     RoleInfo,
@@ -130,6 +132,7 @@ from plummy.infrastructure.db.models import (
     KnowledgeBaseModel,
     KnowledgeBaseSourceModel,
     ModelConfigModel,
+    PasswordResetTokenModel,
     PermissionModel,
     RoleModel,
     RolePermissionModel,
@@ -591,6 +594,57 @@ class SqlActivationTokenRepository:
 
     async def delete(self, user_id: UUID) -> None:
         await self._db.execute(delete(ActivationTokenModel).where(ActivationTokenModel.user_id == user_id))
+
+
+class SqlPasswordResetTokenRepository:
+    def __init__(self, session: AsyncSession) -> None:
+        self._db = session
+
+    async def put(
+        self, user_id: UUID, token_hash: bytes, *, created_at: datetime, expires_at: datetime
+    ) -> None:
+        statement = pg_insert(PasswordResetTokenModel).values(
+            user_id=user_id, token_hash=token_hash, created_at=created_at, expires_at=expires_at
+        )
+        await self._db.execute(
+            statement.on_conflict_do_update(
+                index_elements=[PasswordResetTokenModel.user_id],
+                set_={
+                    "token_hash": statement.excluded.token_hash,
+                    "created_at": statement.excluded.created_at,
+                    "expires_at": statement.excluded.expires_at,
+                },
+            )
+        )
+
+    async def _one(self, condition: ColumnElement[bool]) -> PasswordResetRecord | None:
+        row = (
+            await self._db.execute(
+                select(
+                    PasswordResetTokenModel.user_id,
+                    PasswordResetTokenModel.created_at,
+                    PasswordResetTokenModel.expires_at,
+                ).where(condition)
+            )
+        ).one_or_none()
+        return PasswordResetRecord(user_id=row[0], created_at=row[1], expires_at=row[2]) if row else None
+
+    async def find(self, token_hash: bytes) -> PasswordResetRecord | None:
+        return await self._one(PasswordResetTokenModel.token_hash == token_hash)
+
+    async def get_for_user(self, user_id: UUID) -> PasswordResetRecord | None:
+        return await self._one(PasswordResetTokenModel.user_id == user_id)
+
+    async def delete(self, user_id: UUID) -> None:
+        await self._db.execute(
+            delete(PasswordResetTokenModel).where(PasswordResetTokenModel.user_id == user_id)
+        )
+
+    async def delete_expired(self, *, now: datetime) -> int:
+        result = await self._db.execute(
+            delete(PasswordResetTokenModel).where(PasswordResetTokenModel.expires_at <= now)
+        )
+        return int(getattr(result, "rowcount", 0) or 0)
 
 
 class SqlSessionRepository:
@@ -2666,6 +2720,7 @@ class SqlAlchemyUnitOfWork:
     roles: RoleRepository
     groups: GroupRepository
     activations: ActivationTokenRepository
+    password_resets: PasswordResetTokenRepository
     sessions: SessionRepository
     identities: IdentityRepository
     instance: InstanceStateRepository
@@ -2699,6 +2754,7 @@ class SqlAlchemyUnitOfWork:
         self.roles = SqlRoleRepository(session)
         self.groups = SqlGroupRepository(session)
         self.activations = SqlActivationTokenRepository(session)
+        self.password_resets = SqlPasswordResetTokenRepository(session)
         self.sessions = SqlSessionRepository(session)
         self.identities = SqlIdentityRepository(session)
         self.instance = SqlInstanceStateRepository(session)

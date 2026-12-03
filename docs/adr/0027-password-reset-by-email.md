@@ -72,7 +72,8 @@ CLI на сервере (`plummy.cli admin reset-password`, [ADR-006](0006-initi
   выдачи токена (`password_changed_at < created_at`). Токен одноразовый: удаляется в той же транзакции, что меняет
   пароль, под блокировкой строки пользователя (как ADR-015 §3).
 - Токен существует только в worker и в письме: API его не видит, в сообщение Celery и в логи он не попадает (§4).
-- Retention: истёкшие строки удаляет периодическая задача `scheduler` (как прочий sweep).
+- Retention: истёкшие строки удаляет worker при каждом выпуске нового токена (уточнено при реализации: отдельная
+  периодическая задача не нужна — строк не больше одной на пользователя, и в них только хэши).
 
 ### 3. API (minor 1.x)
 
@@ -95,8 +96,8 @@ CLI на сервере (`plummy.cli admin reset-password`, [ADR-006](0006-initi
   страницы входа») добавляется поле `password_reset_enabled` = почта настроена **и** вход по паролю включён. Новый
   публичный маршрут ради одного булева не вводим.
 - `GET /system/settings` (администратор): `"smtp": { "configured": true, "host": "smtp.example.test", "port": 587,
-  "security": "starttls", "from": "kb@example.test", "auth": { "configured": true } }` — без пароля и имени
-  пользователя. Публично раскрывается только `password_reset_enabled`.
+  "security": "starttls", "sender": "kb@example.test", "auth": { "configured": true } }` — без пароля и имени
+  пользователя (поле `sender`, а не `from`, — уточнено при реализации: `from` — ключевое слово Python). Публично раскрывается только `password_reset_enabled`.
 
 ### 4. Отправка письма — Celery
 

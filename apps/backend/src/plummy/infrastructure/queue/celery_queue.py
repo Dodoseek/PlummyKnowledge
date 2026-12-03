@@ -17,7 +17,9 @@ from plummy.workers.app import (
     INDEXING_TASK,
     INGESTION_QUEUE,
     INGESTION_TASK,
+    MAIL_QUEUE,
     MAINTENANCE_QUEUE,
+    PASSWORD_RESET_MAIL_TASK,
     PURGE_TASK,
     SYNC_TASK,
     VECTOR_INDEX_TASK,
@@ -44,6 +46,20 @@ class CeleryJobQueue:
 
     async def enqueue_sync(self, job_id: UUID) -> str:
         return await self._send(SYNC_TASK, job_id, CONNECTORS_QUEUE)
+
+    async def enqueue_password_reset_mail(self, email: str) -> None:
+        """The only message with something other than an ID (ADR-027 §4): the email is masked in the task's
+        ``argsrepr``, so worker logs and monitoring never show it."""
+        try:
+            await asyncio.to_thread(
+                self._app.send_task,
+                PASSWORD_RESET_MAIL_TASK,
+                args=[email],
+                queue=MAIL_QUEUE,
+                argsrepr="['***']",
+            )
+        except (OperationalError, OSError) as exc:
+            raise JobQueueUnavailableError(str(type(exc).__name__)) from None
 
     async def _send(self, task: str, object_id: UUID, queue: str) -> str:
         try:

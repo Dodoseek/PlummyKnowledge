@@ -337,6 +337,31 @@ class ActivationTokenRepository(Protocol):
     async def delete(self, user_id: UUID) -> None: ...
 
 
+@dataclass(frozen=True, slots=True)
+class PasswordResetRecord:
+    user_id: UUID
+    created_at: datetime
+    expires_at: datetime
+
+
+class PasswordResetTokenRepository(Protocol):
+    """The only password reset link of a user, as a SHA-256 (ADR-027 §2)."""
+
+    async def put(
+        self, user_id: UUID, token_hash: bytes, *, created_at: datetime, expires_at: datetime
+    ) -> None:
+        """Store the user's reset token, replacing an earlier one."""
+        ...
+
+    async def find(self, token_hash: bytes) -> PasswordResetRecord | None: ...
+
+    async def get_for_user(self, user_id: UUID) -> PasswordResetRecord | None: ...
+
+    async def delete(self, user_id: UUID) -> None: ...
+
+    async def delete_expired(self, *, now: datetime) -> int: ...
+
+
 class SessionRepository(Protocol):
     async def add(self, session: UserSession, token_hash: bytes) -> None: ...
 
@@ -1219,6 +1244,14 @@ class JobQueue(Protocol):
         ...
 
 
+class PasswordResetMailQueue(Protocol):
+    """Hands a reset request to the worker of the ``mail`` queue (ADR-027 §4). The message carries the
+    canonical email only: the worker decides whether the account may get a link, so the API's answer and
+    timing do not depend on it. Raises :class:`JobQueueUnavailableError`."""
+
+    async def enqueue_password_reset_mail(self, email: str) -> None: ...
+
+
 class UnitOfWork(Protocol):
     """One database transaction. Leaving the context without ``commit()`` rolls back."""
 
@@ -1226,6 +1259,7 @@ class UnitOfWork(Protocol):
     roles: RoleRepository
     groups: GroupRepository
     activations: ActivationTokenRepository
+    password_resets: PasswordResetTokenRepository
     sessions: SessionRepository
     identities: IdentityRepository
     instance: InstanceStateRepository

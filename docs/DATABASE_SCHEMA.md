@@ -82,7 +82,7 @@ erDiagram
 
 | Группа (§9) | Таблицы |
 |---|---|
-| Identity | `users`, `user_activation_tokens`, `groups`, `user_groups`, `roles`, `permissions`, `role_permissions`, `user_roles`, `group_roles`, `sessions` |
+| Identity | `users`, `user_activation_tokens`, `password_reset_tokens`, `groups`, `user_groups`, `roles`, `permissions`, `role_permissions`, `user_roles`, `group_roles`, `sessions` |
 | AI | `ai_providers`, `embedding_provider_configs`, `model_configs`, `secret_references` |
 | Knowledge | `knowledge_bases`, `knowledge_base_access`, `assistants`, `assistant_knowledge_bases`, `data_sources`, `data_source_credentials`, `knowledge_base_sources`, `documents`, `document_versions`, `document_chunks`, `embeddings` |
 | Chat | `conversations`, `messages`, `message_citations`, `generation_runs` |
@@ -160,6 +160,19 @@ Instance Settings и при чтении ограничиваются ими (ef
 
 Перевыпуск заменяет строку (upsert); активация удаляет её в той же транзакции, что задаёт пароль.
 
+`password_reset_tokens` ([ADR-027](adr/0027-password-reset-by-email.md)) — реализовано, `0019`:
+
+| Колонка | Тип | Ограничения / описание |
+|---|---|---|
+| `user_id` | `uuid` | PK, FK `users` `ON DELETE CASCADE` — не больше одной действующей ссылки на пользователя |
+| `token_hash` | `bytea` | NOT NULL, UNIQUE, ровно 32 байта (SHA-256 256-битного токена; сам токен не хранится) |
+| `created_at` | `timestamptz` | NOT NULL; ссылка отклоняется, если `users.password_changed_at` не раньше этого момента |
+| `expires_at` | `timestamptz` | NOT NULL, индекс; создание + 30 мин; `CHECK (expires_at > created_at)` |
+
+Строку создаёт worker очереди `mail` (новая ссылка заменяет прежнюю, upsert) и при каждой выдаче удаляет
+истёкшие строки; сброс пароля удаляет её в той же транзакции, что задаёт пароль и отзывает сессии
+(`revoke_reason = 'password_reset'`). Постоянная ошибка доставки письма удаляет строку сразу.
+
 `user_identities` ([ADR-026](adr/0026-oidc-single-sign-on.md)) — реализовано, `0018`:
 
 | Колонка | Тип | Ограничения / описание |
@@ -227,7 +240,7 @@ Permission на изменение Instance Settings не существует: 
 | `last_seen_at` | `timestamptz` | NOT NULL; срок простоя = `last_seen_at + SESSION_IDLE_TTL` |
 | `expires_at` | `timestamptz` | NOT NULL; абсолютный срок жизни |
 | `revoked_at` | `timestamptz` | NULL = не отозвана |
-| `revoke_reason` | `text` | `logout` \| `superseded` \| `admin` \| `password_change` \| `user_disabled` \| `identity_unlinked` (отвязка личности IdP, `0018`); `CHECK ((revoked_at IS NULL) = (revoke_reason IS NULL))` |
+| `revoke_reason` | `text` | `logout` \| `superseded` \| `admin` \| `password_change` \| `password_reset` (сброс по ссылке из письма, `0019`) \| `user_disabled` \| `identity_unlinked` (отвязка личности IdP, `0018`); `CHECK ((revoked_at IS NULL) = (revoke_reason IS NULL))` |
 | `auth_method` | `text` | [ADR-026](adr/0026-oidc-single-sign-on.md), миграция `0018`: `password` \| `oidc`, NOT NULL, по умолчанию и у существующих строк — `password` |
 | `user_agent` | `text` | Усечённый до 512 символов |
 | `ip_address` | `inet` | Персональные данные — retention по политике (SECURITY_MODEL.md) |
@@ -753,7 +766,8 @@ Blueprint требует **определить** lifecycle и сроки; ко�
   generation runs), `0015` (sync state источников, `data_source_credentials`, `sync_jobs`, одна KB на источник),
   `0016` (уникальность `external_id` только среди живых документов), `0017` (функции владельца `SECURITY DEFINER`
   `plummy_ensure_vector_index`/`plummy_drop_vector_index` для HNSW-индексов, ADR-024 §2.1), `0018`
-  (`user_identities`, `sessions.auth_method`, причина отзыва `identity_unlinked`, ADR-026).
+  (`user_identities`, `sessions.auth_method`, причина отзыва `identity_unlinked`, ADR-026), `0019`
+  (`password_reset_tokens`, причина отзыва `password_reset`, ADR-027).
 
 ## 10. Открытые вопросы
 

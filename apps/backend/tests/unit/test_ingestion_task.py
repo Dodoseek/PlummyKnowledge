@@ -16,7 +16,9 @@ from plummy.workers.app import (
     INDEXING_TASK,
     INGESTION_QUEUE,
     INGESTION_TASK,
+    MAIL_QUEUE,
     MAINTENANCE_QUEUE,
+    PASSWORD_RESET_MAIL_TASK,
     PRUNE_VERSIONS_TASK,
     PURGE_TASK,
     REQUEUE_JOBS_TASK,
@@ -107,6 +109,7 @@ def test_tasks_are_routed_to_their_queues() -> None:
         SCHEDULE_SYNCS_TASK: {"queue": MAINTENANCE_QUEUE},
         PRUNE_VERSIONS_TASK: {"queue": MAINTENANCE_QUEUE},
         SYNC_TASK: {"queue": CONNECTORS_QUEUE},  # the worker with network and secrets (ADR-020 §8)
+        PASSWORD_RESET_MAIL_TASK: {"queue": MAIL_QUEUE},  # the worker with the SMTP relay (ADR-027 §4)
     }
     assert config["accept_content"] == ["json"]
 

@@ -126,6 +126,7 @@ async def test_identity_tables_are_created(migrator: Migrator, database_url: str
         "message_citations",
         "messages",
         "model_configs",
+        "password_reset_tokens",
         "permissions",
         "role_permissions",
         "roles",

@@ -1,5 +1,5 @@
-"""Attempt limits for login, setup, account activation and sign-in through the IdP (ADR-013 §4, ADR-015,
-ADR-026 §7).
+"""Attempt limits for login, setup, account activation, sign-in through the IdP and password reset
+(ADR-013 §4, ADR-015, ADR-026 §7, ADR-027 §5).
 
 Counters live in Redis; Redis down → fail closed.
 """
@@ -31,6 +31,8 @@ SETUP_IP_PER_MINUTE = Limit("setup:ip:1m", 5, 60)
 ACTIVATION_IP_PER_MINUTE = Limit("activation:ip:1m", 10, 60)
 OIDC_START_IP_PER_MINUTE = Limit("oidc:start:ip:1m", 30, 60)
 OIDC_CALLBACK_IP_PER_MINUTE = Limit("oidc:callback:ip:1m", 30, 60)
+# Reset mail to one address: nobody can flood someone else's mailbox (ADR-027 §5).
+RESET_REQUESTS_PER_EMAIL = Limit("password_reset:email:1h", 3, 3600)
 
 UNKNOWN_IP = "unknown"
 
@@ -83,6 +85,23 @@ class AttemptThrottle:
 
     async def before_oidc_callback(self, *, ip_address: str | None) -> None:
         await self._enforce([(OIDC_CALLBACK_IP_PER_MINUTE, ip_address or UNKNOWN_IP, True)])
+
+    async def before_password_reset_request(self, *, ip_address: str | None, email: str) -> None:
+        """The ``login`` limits on IP and email, plus three reset mails an hour per address."""
+        ip = ip_address or UNKNOWN_IP
+        email_key = _email_key(email)
+        await self._enforce(
+            [
+                (LOGIN_IP_EMAIL_PER_MINUTE, f"{ip}|{email_key}", True),
+                (LOGIN_IP_EMAIL_PER_HOUR, f"{ip}|{email_key}", True),
+                (LOGIN_IP_PER_MINUTE, ip, True),
+                (RESET_REQUESTS_PER_EMAIL, email_key, True),
+            ]
+        )
+
+    async def before_password_reset(self, *, ip_address: str | None) -> None:
+        """Completing a reset: the ``activation`` limit (the token cannot be guessed; this bounds hashing)."""
+        await self._enforce([(ACTIVATION_IP_PER_MINUTE, ip_address or UNKNOWN_IP, True)])
 
     async def _enforce(self, checks: list[tuple[Limit, str, bool]]) -> None:
         retry_after = 0

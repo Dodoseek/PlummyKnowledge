@@ -41,6 +41,18 @@ class OidcSettingsView:
 
 
 @dataclass(frozen=True, slots=True)
+class SmtpSettingsView:
+    """The mail relay (ADR-027 §3): never the password, nor the user name."""
+
+    configured: bool = False
+    host: str | None = None
+    port: int | None = None
+    security: str | None = None
+    sender: str | None = None
+    auth_configured: bool = False
+
+
+@dataclass(frozen=True, slots=True)
 class InstanceSettingsView:
     """Only non-secret values; secrets and connection strings are never part of this view."""
 
@@ -58,6 +70,7 @@ class InstanceSettingsView:
     oauth_redirect_uri: str | None = None  # what to register as the redirect URI at the provider
     password_login_enabled: bool = True
     oidc: OidcSettingsView = OidcSettingsView()
+    smtp: SmtpSettingsView = SmtpSettingsView()
 
 
 class GetInstanceSettings:

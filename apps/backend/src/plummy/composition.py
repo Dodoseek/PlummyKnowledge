@@ -31,6 +31,12 @@ from plummy.application.auth.account import ChangePassword, ListMySessions, Revo
 from plummy.application.auth.activation import ActivateAccount
 from plummy.application.auth.general_limit import GeneralRateLimit
 from plummy.application.auth.oidc import CompleteSignIn, OidcPolicy, StartSignIn
+from plummy.application.auth.password_reset import (
+    CompletePasswordReset,
+    PasswordResetAvailability,
+    RequestPasswordReset,
+    SendPasswordResetMail,
+)
 from plummy.application.auth.sessions import SessionIssuer, SessionPolicy
 from plummy.application.auth.throttle import AttemptThrottle
 from plummy.application.auth.use_cases import AuthenticateSession, Login, Logout
@@ -149,6 +155,7 @@ from plummy.application.system.use_cases import (
     InstanceSettingsView,
     OidcSettingsView,
     SecretsSettingsView,
+    SmtpSettingsView,
 )
 from plummy.application.users.use_cases import (
     ActivationLinks,
@@ -228,6 +235,9 @@ class AuthServices:
     general_limit: GeneralRateLimit
     oidc_start: StartSignIn
     oidc_callback: CompleteSignIn
+    password_reset: PasswordResetAvailability
+    request_password_reset: RequestPasswordReset
+    complete_password_reset: CompletePasswordReset
 
 
 @dataclass(frozen=True, slots=True)
@@ -539,6 +549,23 @@ async def sync_runner(settings: Settings) -> AsyncIterator[RunSyncJob]:
         await engine.dispose()
 
 
+@asynccontextmanager
+async def password_reset_mailer(settings: Settings) -> AsyncIterator[SendPasswordResetMail]:
+    """One reset mail (the worker on the ``mail`` queue, ADR-027 §4): the relay through the network policy."""
+    engine = create_engine(settings, application_name="plummy-worker")
+    uow = SqlAlchemyUnitOfWorkFactory(create_session_factory(engine))
+    try:
+        yield SendPasswordResetMail(
+            uow,
+            SystemClock(),
+            mail_sender(settings, load_egress_policy(settings), uow),
+            public_url=settings.public_url,
+            password_login_enabled=settings.password_login_enabled,
+        )
+    finally:
+        await engine.dispose()
+
+
 @dataclass(frozen=True, slots=True)
 class MaintenanceServices:
     purge: PurgeDocument
@@ -833,6 +860,14 @@ def instance_settings_view(
             redirect_uri=settings.oidc_redirect_uri,
             client_secret_configured=settings.oidc_client_secret is not None,
         ),
+        smtp=SmtpSettingsView(
+            configured=settings.smtp_configured,
+            host=settings.smtp_host,
+            port=settings.smtp_effective_port if settings.smtp_host is not None else None,
+            security=settings.smtp_security.value if settings.smtp_host is not None else None,
+            sender=settings.smtp_from,
+            auth_configured=settings.smtp_password is not None,
+        ),
         network_allowlist=tuple(
             AllowlistEntryView(
                 name=entry.name,
@@ -894,6 +929,9 @@ def build_resources(
     identity = identity_provider(settings, http)
     sign_in_policy = oidc_policy(settings)
     sign_in_states = RedisSignInStateStore(redis)
+    reset = PasswordResetAvailability(
+        mail_configured=settings.smtp_configured, password_login_enabled=settings.password_login_enabled
+    )
     auth = AuthServices(
         authenticate=AuthenticateSession(uow, clock, policy),
         login=Login(
@@ -913,6 +951,9 @@ def build_resources(
         general_limit=GeneralRateLimit(limiter, per_minute=settings.rate_limit_general_per_minute),
         oidc_start=StartSignIn(identity, sign_in_policy, sign_in_states, throttle, clock),
         oidc_callback=CompleteSignIn(uow, clock, identity, sign_in_policy, sign_in_states, throttle, issuer),
+        password_reset=reset,
+        request_password_reset=RequestPasswordReset(reset, throttle, jobs),
+        complete_password_reset=CompletePasswordReset(uow, clock, hasher, throttle, reset),
     )
     links = ActivationLinks(settings.public_url, enabled=settings.password_login_enabled)
     admin = AdminServices(

@@ -26,11 +26,13 @@ INGESTION_QUEUE = "ingestion"
 EMBEDDINGS_QUEUE = "embeddings"
 MAINTENANCE_QUEUE = "maintenance"
 CONNECTORS_QUEUE = "connectors"  # sync of external sources: network and secrets, the ``worker`` (ADR-020 §8)
+MAIL_QUEUE = "mail"  # outgoing mail through the SMTP relay, the ``worker`` (ADR-027 §4)
 INGESTION_TASK = "plummy.ingestion.run_job"  # stages 2-7, worker-ingestion (no network)
 INDEXING_TASK = "plummy.ingestion.index_job"  # stages 8-12, worker with egress to embedding providers
 VECTOR_INDEX_TASK = "plummy.maintenance.ensure_vector_index"
 PURGE_TASK = "plummy.maintenance.purge_document"
 SYNC_TASK = "plummy.connectors.sync"
+PASSWORD_RESET_MAIL_TASK = "plummy.auth.send_password_reset"  # noqa: S105 - a task name
 # Periodic tasks, sent by the single ``scheduler`` (Celery beat) process.
 CLEANUP_QUARANTINE_TASK = "plummy.maintenance.cleanup_quarantine"
 REQUEUE_JOBS_TASK = "plummy.maintenance.requeue_jobs"
@@ -69,6 +71,7 @@ TASK_MODULES = (
     "plummy.workers.tasks.ingestion",
     "plummy.workers.tasks.maintenance",
     "plummy.workers.tasks.connectors",
+    "plummy.workers.tasks.mail",
 )
 
 
@@ -105,6 +108,7 @@ def celery_config(
             INGESTION_TASK: {"queue": INGESTION_QUEUE},
             INDEXING_TASK: {"queue": EMBEDDINGS_QUEUE},
             SYNC_TASK: {"queue": CONNECTORS_QUEUE},
+            PASSWORD_RESET_MAIL_TASK: {"queue": MAIL_QUEUE},
             **{task: {"queue": MAINTENANCE_QUEUE} for task in MAINTENANCE_TASKS},
         },
         "beat_schedule": {

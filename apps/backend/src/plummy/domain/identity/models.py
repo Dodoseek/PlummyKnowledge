@@ -26,6 +26,7 @@ class SessionRevokeReason(StrEnum):
     PASSWORD_CHANGE = "password_change"  # noqa: S105 - a revoke reason, not a secret
     USER_DISABLED = "user_disabled"
     IDENTITY_UNLINKED = "identity_unlinked"
+    PASSWORD_RESET = "password_reset"  # noqa: S105 - a revoke reason, not a secret
 
 
 class AuthMethod(StrEnum):

@@ -33,6 +33,8 @@ class AuditAction(StrEnum):
     AUTH_SESSION_REVOKED = "auth.session.revoked"
     AUTH_SESSION_REVOKED_BY_ADMIN = "auth.session.revoked_by_admin"
     AUTH_PASSWORD_CHANGED = "auth.password.changed"  # noqa: S105 - an event name
+    AUTH_PASSWORD_RESET_REQUESTED = "auth.password.reset_requested"  # noqa: S105 - an event name
+    AUTH_PASSWORD_RESET = "auth.password.reset"  # noqa: S105 - an event name
     USER_CREATED = "user.created"
     USER_UPDATED = "user.updated"
     USER_DISABLED = "user.disabled"

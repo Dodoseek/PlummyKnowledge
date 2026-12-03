@@ -164,6 +164,12 @@ class ActivationTokenInvalidError(ApplicationError):
     code = "activation_token_invalid"
 
 
+class PasswordResetTokenInvalidError(ApplicationError):
+    """The password reset link is invalid, expired, already used or replaced (ADR-027 §3)."""
+
+    code = "password_reset_token_invalid"
+
+
 class ProviderNameTakenError(ConflictError):
     """Another AI provider already has this name."""
 

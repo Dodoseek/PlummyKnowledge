@@ -184,7 +184,7 @@ services:
       - >-
         python -m plummy.check_config &&
         exec celery -A plummy.workers.main --quiet worker --loglevel INFO
-        --concurrency ${WORKER_CONCURRENCY:-2} --queues default,embeddings,maintenance,connectors
+        --concurrency ${WORKER_CONCURRENCY:-2} --queues default,embeddings,maintenance,connectors,mail
         --without-gossip --without-mingle
     environment: *backend-env
     volumes:
