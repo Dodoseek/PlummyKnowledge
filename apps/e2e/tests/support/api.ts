@@ -9,6 +9,7 @@ export const FAKE_LLM_URL = process.env.E2E_FAKE_LLM_URL ?? 'http://fake-llm:808
 export const FAKE_GOOGLE_URL = process.env.E2E_FAKE_GOOGLE_URL ?? 'http://fake-google:8080';
 export const FAKE_MICROSOFT_URL = process.env.E2E_FAKE_MICROSOFT_URL ?? 'http://fake-microsoft:8080';
 export const FAKE_OIDC_URL = process.env.E2E_FAKE_OIDC_URL ?? 'http://fake-oidc:8080';
+export const FAKE_SMTP_URL = process.env.E2E_FAKE_SMTP_URL ?? 'http://fake-smtp:8080';
 
 /**
  * Test accounts of the e2e instance only. The administrator is created by the first run on a fresh stack

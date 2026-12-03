@@ -1,13 +1,15 @@
 # PlummyKnowledge — end-to-end tests (Playwright) against the dev stack and a fake OpenAI-compatible provider.
 #
 #   docker compose -p plummy-e2e -f compose.yaml -f compose.e2e.yaml --profile e2e up --build --detach --wait \
-#     backend worker worker-ingestion scheduler frontend fake-llm fake-google fake-microsoft fake-oidc
+#     backend worker worker-ingestion scheduler frontend fake-llm fake-google fake-microsoft fake-oidc \
+#     fake-smtp
 #   docker compose -p plummy-e2e -f compose.yaml -f compose.e2e.yaml --profile e2e run --rm e2e
 #   docker compose -p plummy-e2e -f compose.yaml -f compose.e2e.yaml --profile e2e down --volumes
 #
 # Use its own project name (-p): the tests create the first administrator of a fresh instance. Nothing here is
-# for production: the fake provider, the fake Google, Microsoft and identity provider, their allowlist entries, the
-# OAuth and OIDC clients of the fakes (test values, not real clients) and the test runner exist only in this file.
+# for production: the fake provider, the fake Google, Microsoft, identity provider and mail relay, their allowlist
+# entries, the OAuth and OIDC clients and the relay account of the fakes (test values, not real clients) and the
+# test runner exist only in this file.
 
 x-fake-oauth-clients: &fake-oauth-clients
   GOOGLE_OAUTH_CLIENT_ID: e2e-client.apps.googleusercontent.com
@@ -25,27 +27,43 @@ x-fake-oidc-client: &fake-oidc-client
   OIDC_DISPLAY_NAME: E2E SSO
   OIDC_PROVISIONING: link_only
 
+# Outgoing mail through the fake relay (ADR-027): STARTTLS with the CA the relay writes at start, AUTH PLAIN
+# with a test account. The worker sends the password reset messages; the API only needs to know mail is on.
+x-fake-smtp: &fake-smtp
+  SMTP_HOST: fake-smtp
+  SMTP_PORT: "2525"
+  SMTP_SECURITY: starttls
+  SMTP_USERNAME: e2e-relay
+  SMTP_PASSWORD: e2e-fake-smtp-relay-value
+  SMTP_FROM: PlummyKnowledge <kb@example.com>
+  SMTP_CA_FILE: /etc/plummy/mail-ca/ca.pem
+
 services:
   # API and worker reach the fake provider through the network allowlist (ADR-007), like a local LLM.
   # No published ports: the e2e stack can run next to the dev stack; the runner reaches it from inside.
   backend:
     ports: !reset []
     environment:
-      <<: [*fake-oauth-clients, *fake-oidc-client]
+      <<: [*fake-oauth-clients, *fake-oidc-client, *fake-smtp]
       CONFIG_FILE: /etc/plummy/plummy.toml
     volumes:
       - ./deploy/e2e/plummy.toml:/etc/plummy/plummy.toml:ro
+      - e2e-mail-ca:/etc/plummy/mail-ca:ro
     networks:
       llm: {}
 
   worker:
     environment:
-      <<: *fake-oauth-clients
+      <<: [*fake-oauth-clients, *fake-smtp]
       CONFIG_FILE: /etc/plummy/plummy.toml
     volumes:
       - ./deploy/e2e/plummy.toml:/etc/plummy/plummy.toml:ro
+      - e2e-mail-ca:/etc/plummy/mail-ca:ro
     networks:
       llm: {}
+    depends_on:
+      fake-smtp:
+        condition: service_healthy
 
   # The tests upload Markdown, parsed in-process by the plain-text parser: the slim image is enough (the Docling
   # image and its parser are covered by the CI ingestion job).
@@ -151,6 +169,39 @@ services:
       timeout: 3s
       retries: 20
 
+  # The organization's mail relay for password reset (ADR-027), reached by the worker through the allowlist
+  # (smtp://fake-smtp:2525, purpose mail). It needs `cryptography` for its throwaway CA, so it runs on the
+  # backend's dev image; as root only to write the CA into the shared volume. The runner reads the delivered
+  # messages from its HTTP control port.
+  fake-smtp:
+    profiles: [e2e]
+    build:
+      context: .
+      dockerfile: apps/backend/Dockerfile
+      target: dev
+    user: "0:0"
+    entrypoint: []
+    command: ["python", "/fake/fake_smtp.py"]
+    environment:
+      FAKE_SMTP_HOSTNAME: fake-smtp
+      FAKE_SMTP_USERNAME: e2e-relay
+      FAKE_SMTP_PASSWORD: e2e-fake-smtp-relay-value
+      FAKE_SMTP_CA_FILE: /certs/ca.pem
+    volumes:
+      - ./deploy/e2e/fake_smtp.py:/fake/fake_smtp.py:ro
+      - e2e-mail-ca:/certs
+    networks:
+      llm: {}
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import os, urllib.request; assert os.path.exists('/certs/ca.pem'); urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=3)"
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
   # Playwright with its browsers. It runs in the frontend's network namespace: the browser opens
   # http://localhost:5173, the origin the backend trusts (PUBLIC_URL), exactly as on a developer machine.
   # The bootstrap volume is mounted read-only so that the global setup can create the first administrator.
@@ -166,6 +217,7 @@ services:
       E2E_FAKE_GOOGLE_URL: http://fake-google:8080
       E2E_FAKE_MICROSOFT_URL: http://fake-microsoft:8080
       E2E_FAKE_OIDC_URL: http://fake-oidc:8080
+      E2E_FAKE_SMTP_URL: http://fake-smtp:8080
       E2E_SETUP_TOKEN_FILE: /bootstrap/setup-token
     volumes:
       - ./apps/e2e:/e2e
@@ -185,6 +237,8 @@ services:
         condition: service_healthy
       fake-oidc:
         condition: service_healthy
+      fake-smtp:
+        condition: service_healthy
 
 networks:
   # The fake provider's network: internal (no internet), with a fixed subnet for the allowlist entry.
@@ -196,3 +250,4 @@ networks:
 
 volumes:
   e2e-node-modules:
+  e2e-mail-ca:

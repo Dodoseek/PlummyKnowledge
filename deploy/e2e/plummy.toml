@@ -1,5 +1,5 @@
 # Instance configuration of the end-to-end stack (compose.e2e.yaml): the fake OpenAI-compatible provider and the
-# fake Google, Microsoft and identity provider are the only internal addresses the backend may reach (ADR-007). Test infrastructure only.
+# fake Google, Microsoft, identity provider and mail relay are the only internal addresses the backend may reach (ADR-007). Test infrastructure only.
 
 [[network.allowlist]]
 name           = "e2e-fake-llm"
@@ -45,4 +45,12 @@ name           = "e2e-fake-oidc"
 url            = "http://fake-oidc:8080"
 purposes       = ["identity"]
 provider_types = ["oidc"]
+allowed_cidrs  = ["10.213.17.0/24"]
+
+# The fake mail relay of password reset (deploy/e2e/fake_smtp.py, ADR-027): an internal relay is reached only
+# through an smtp:// or smtps:// entry with purpose "mail"; TLS is still mandatory.
+[[network.allowlist]]
+name           = "e2e-fake-smtp"
+url            = "smtp://fake-smtp:2525"
+purposes       = ["mail"]
 allowed_cidrs  = ["10.213.17.0/24"]
