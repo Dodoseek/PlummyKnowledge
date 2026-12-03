@@ -367,6 +367,28 @@ RP-initiated logout — вне фазы.
   по Entra ID).
 - **Выход:** вход через корпоративный IdP с E2E в CI; **релиз 1.1.0** — выпущен 2026-12-03 (тег `v1.1.0`).
 
+### Фаза 15 — Сброс пароля по электронной почте (§5)
+
+Пользователь восстанавливает доступ сам, без администратора и CLI (PRODUCT_SPEC §9: «сброс пароля по email — при
+наличии почтовой инфраструктуры»). Решение — [ADR-027](adr/0027-password-reset-by-email.md): порт `MailSender` и
+адаптер SMTP на stdlib с обязательным TLS и сетевой политикой ADR-007 (назначение `mail`, DNS pinning), одноразовый
+токен на 30 минут (в БД — SHA-256), выпуск токена и отправка письма в Celery (очередь `mail`), одинаковый ответ для
+любого email, отзыв всех сессий после сброса. Отправка ссылок активации письмом — вне фазы.
+
+| Шаг | Содержание |
+|---|---|
+| 15.0 | ADR-027 и план фазы (этот раздел) — утверждены 2026-12-03 |
+| 15.1 | Почтовая инфраструктура: Instance Settings `SMTP_*`, `EgressPurpose.MAIL` и схемы `smtp`/`smtps` в allowlist, порт `MailSender`, адаптер SMTP (TLS, DNS pinning), CLI `mail check`; unit-тесты (нет `STARTTLS`, внутренний адрес без allowlist, metadata, сертификат, секрет не в логах) |
+| 15.2 | Миграция `0019` (`password_reset_tokens`, причина отзыва `password_reset`), use cases запроса, отправки и сброса, задача worker, очистка истёкших токенов; integration-тесты на PostgreSQL и Redis |
+| 15.3 | API `auth/password/reset-request` и `auth/password/reset`, `password_reset_enabled`, раздел `smtp` в `system/settings`, лимиты, audit; route inventory, snapshot OpenAPI, API_CONTRACTS |
+| 15.4 | Frontend: «Forgot password?» на `/login`, страницы `/forgot-password` и `/reset-password` |
+| 15.5 | Фейковый SMTP-сервер (`deploy/e2e/fake_smtp.py`) и E2E в CI |
+| 15.6 | Документация (SECURITY_MODEL, DEPLOYMENT, руководство по настройке), CHANGELOG; выпуск — по решению владельца |
+
+- **Security gate:** все проверки ADR-027 «Security considerations» автоматизированы; токен, ссылка, пароли и
+  SMTP-пароль не попадают в логи, audit, ответы API и сообщения брокера; ответ на запрос сброса не различает
+  существование учётной записи; контрольные сценарии SC-01…SC-09 проходят без изменений.
+
 ## 3. Релизы (§19)
 
 | Релиз | Содержание | Фазы |
