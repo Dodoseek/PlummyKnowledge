@@ -1,0 +1,101 @@
+import { createIcon } from '@chakra-ui/react';
+
+/*
+ * Inline SVG icons (no icon font or third-party request). Paths follow Material Icons (Apache License 2.0).
+ * Icons are decorative: the button or link that holds one has its own accessible name.
+ */
+
+export const AddIcon = createIcon({
+  displayName: 'AddIcon',
+  d: 'M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z',
+});
+
+export const MenuIcon = createIcon({
+  displayName: 'MenuIcon',
+  d: 'M3 18h18v-2H3v2zm0-5h18v-2H3v2zm0-7v2h18V6H3z',
+});
+
+export const MoreIcon = createIcon({
+  displayName: 'MoreIcon',
+  d: 'M6 10c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm12 0c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm-6 0c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z',
+});
+
+export const ArrowUpIcon = createIcon({
+  displayName: 'ArrowUpIcon',
+  d: 'M4 12l1.41 1.41L11 7.83V20h2V7.83l5.58 5.59L20 12l-8-8-8 8z',
+});
+
+export const ArrowBackIcon = createIcon({
+  displayName: 'ArrowBackIcon',
+  d: 'M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z',
+});
+
+export const StopIcon = createIcon({
+  displayName: 'StopIcon',
+  d: 'M7 7h10v10H7z',
+});
+
+export const CopyIcon = createIcon({
+  displayName: 'CopyIcon',
+  d: 'M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z',
+});
+
+export const CloseIcon = createIcon({
+  displayName: 'CloseIcon',
+  d: 'M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z',
+});
+
+export const DocumentIcon = createIcon({
+  displayName: 'DocumentIcon',
+  d: 'M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z',
+});
+
+export const PersonIcon = createIcon({
+  displayName: 'PersonIcon',
+  d: 'M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z',
+});
+
+export const FolderIcon = createIcon({
+  displayName: 'FolderIcon',
+  d: 'M20 6h-8l-2-2H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2zm0 12H4V8h16v10z',
+});
+
+export const ShieldIcon = createIcon({
+  displayName: 'ShieldIcon',
+  d: 'M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm0 10.99h7c-.53 4.12-3.28 7.79-7 8.94V12H5V6.3l7-3.11v8.8z',
+});
+
+export const LogoutIcon = createIcon({
+  displayName: 'LogoutIcon',
+  d: 'M17 7l-1.41 1.41L18.17 11H8v2h10.17l-2.58 2.58L17 17l5-5zM4 5h8V3H4c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h8v-2H4V5z',
+});
+
+export const EditIcon = createIcon({
+  displayName: 'EditIcon',
+  d: 'M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z',
+});
+
+export const RefreshIcon = createIcon({
+  displayName: 'RefreshIcon',
+  d: 'M17.65 6.35C16.2 4.9 14.21 4 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08c-.82 2.33-3.04 4-5.65 4-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z',
+});
+
+export const SparkleIcon = createIcon({
+  displayName: 'SparkleIcon',
+  d: 'M19 9l1.25-2.75L23 5l-2.75-1.25L19 1l-1.25 2.75L15 5l2.75 1.25L19 9zm-7.5.5L9 4 6.5 9.5 1 12l5.5 2.5L9 20l2.5-5.5L17 12l-5.5-2.5zM19 15l-1.25 2.75L15 19l2.75 1.25L19 23l1.25-2.75L23 19l-2.75-1.25L19 15z',
+});
+
+export const ChatBubbleIcon = createIcon({
+  displayName: 'ChatBubbleIcon',
+  d: 'M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm0 14H6l-2 2V4h16v12z',
+});
+
+export const SidebarIcon = createIcon({
+  displayName: 'SidebarIcon',
+  d: 'M20 3H4c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zM4 19V5h5v14H4zm16 0h-9V5h9v14z',
+});
+
+export const ExpandIcon = createIcon({
+  displayName: 'ExpandIcon',
+  d: 'M16.59 8.59L12 13.17 7.41 8.59 6 10l6 6 6-6z',
+});

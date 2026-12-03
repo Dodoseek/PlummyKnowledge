@@ -7,6 +7,7 @@ import { AppProviders } from '../../app/providers/AppProviders';
 import { routes } from '../../app/routes';
 import { makeStore } from '../../app/store/store';
 import {
+  accountMenuItem,
   ADMIN_SESSION,
   browserStorageDump,
   INITIALIZED,
@@ -92,7 +93,7 @@ describe('AI providers pages', () => {
   it('is hidden from users without providers.read and requests nothing', async () => {
     const { fetchMock } = renderAt('/admin/providers', MEMBER_SESSION);
     expect(await screen.findByText(/do not have permission to view this page/)).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'AI providers' })).not.toBeInTheDocument();
+    expect(accountMenuItem('Administration')).toBeNull();
     const paths = fetchMock.mock.calls.map((call) => new URL(requestOf(call).url).pathname);
     expect(paths.some((path) => path.includes('/providers'))).toBe(false);
   });
@@ -104,7 +105,7 @@ describe('AI providers pages', () => {
     expect(within(row as HTMLElement).getByText('••••1234')).toBeInTheDocument();
     expect(within(row as HTMLElement).getByText('not tested')).toBeInTheDocument();
     expect(screen.getByText('No key')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'AI providers' })).toBeInTheDocument();
+    expect(accountMenuItem('Administration')).toHaveAttribute('href', '/admin');
     expect(screen.queryByRole('button', { name: 'Add provider' })).not.toBeInTheDocument();
   });
 

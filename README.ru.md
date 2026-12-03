@@ -32,9 +32,10 @@ docker compose up --build
 docker compose run --rm migrate cat /var/lib/plummy/bootstrap/setup-token   # токен первоначальной настройки
 ```
 
-Откройте <http://localhost:5173>: мастер `/setup` создаст первого администратора. Дальше — **AI providers**
-(провайдер и модель), **Embedding profiles**, **Knowledge bases** (загрузка документов и доступ), **Manage
-assistants**, **Users** и **Chat**. Пошагово — в [README.md](README.md#first-steps).
+Откройте <http://localhost:5173>: мастер `/setup` создаст первого администратора, после входа открывается чат.
+Настройки — в меню аккаунта внизу боковой панели: **Administration → AI providers** (провайдер и модель),
+**Embedding profiles**, **Documents** (базы знаний, загрузка документов и доступ), **Administration → Assistants**,
+**Users**, затем **New chat**. Пошагово — в [README.md](README.md#first-steps).
 
 ## Production
 

@@ -4,7 +4,8 @@ import Markdown, { type Components } from 'react-markdown';
 import { Link as RouterLink } from 'react-router';
 import remarkGfm from 'remark-gfm';
 
-import { viewerPath, type Citation } from './chatApi';
+import { useOpenSourceClick } from '../viewer/sourcePanelContext';
+import { sourceAddress, viewerPath, type Citation } from './chatApi';
 
 /**
  * Renders an answer as Markdown (SECURITY_MODEL.md §10). The answer is model output built from untrusted
@@ -76,21 +77,33 @@ function webUrl(value: string | undefined): URL | null {
 
 function CitationMarker({ citation }: { citation: Citation }) {
   const path = viewerPath(citation);
+  const onClick = useOpenSourceClick(path === null ? null : sourceAddress(citation));
   const label = citation.citation_id.slice(1);
   if (path === null) return <sup>[{label}]</sup>;
   return (
     <Link
       as={RouterLink}
       to={path}
+      onClick={onClick}
       title={citation.filename}
       aria-label={`Source ${label}: ${citation.filename}`}
-      fontSize="xs"
-      fontWeight="semibold"
-      color="brand.500"
+      display="inline-flex"
+      alignItems="center"
+      justifyContent="center"
+      minW="18px"
+      h="18px"
+      px={1}
+      mx="2px"
+      borderRadius="full"
+      bg="bg.active"
+      color="fg.accent"
+      fontSize="11px"
+      fontWeight={700}
+      lineHeight={1}
       verticalAlign="super"
-      mx="1px"
+      _hover={{ textDecoration: 'none', bg: 'brand.200', color: 'brand.800' }}
     >
-      [{label}]
+      {label}
     </Link>
   );
 }
@@ -103,7 +116,7 @@ function ExternalLink({ href, children }: { href: string | undefined; children: 
       <Link href={url.href} target="_blank" rel="noopener noreferrer nofollow" color="brand.500">
         {children}
       </Link>{' '}
-      <Text as="span" fontSize="xs" color="gray.500">
+      <Text as="span" fontSize="xs" color="fg.subtle">
         ({url.hostname})
       </Text>
     </>
@@ -130,12 +143,12 @@ function components(byId: Map<string, Citation>): Components {
     },
     code: ({ children }) => <Code fontSize="sm">{children}</Code>,
     pre: ({ children }) => (
-      <Box as="pre" overflowX="auto" bg="gray.50" _dark={{ bg: 'gray.800' }} p={3} borderRadius="md" my={2}>
+      <Box as="pre" overflowX="auto" bg="bg.sidebar" p={3} borderRadius="lg" my={2}>
         {children}
       </Box>
     ),
     p: ({ children }) => (
-      <Text my={2} whiteSpace="pre-wrap" wordBreak="break-word">
+      <Text my={2} whiteSpace="pre-wrap" wordBreak="break-word" lineHeight="tall">
         {children}
       </Text>
     ),

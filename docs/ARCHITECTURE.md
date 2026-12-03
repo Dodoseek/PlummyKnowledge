@@ -242,10 +242,11 @@ apps/frontend/src/
 ├── main.tsx
 ├── app/                          # providers (Redux, Chakra), store, routes, theme
 ├── shared/                       # api (baseApi RTK Query, нормализация ошибок), config (env), components
-├── features/health/              # healthApi (readiness), SystemStatusCard
+├── features/health/              # healthApi (readiness), SystemStatusCard (на странице /admin)
+├── features/shell/               # ChatShell: боковая панель (новый чат, диалоги, меню аккаунта), SecondaryLayout
 ├── features/chat/                # /chat: SSE-клиент (sse.ts, chatStream.ts), useChatTurn, Markdown ответа
-├── features/viewer/              # /viewer: защищённый просмотр цитируемого фрагмента
-├── layouts/, pages/              # AppLayout; Home, NotFound, RouteError
+├── features/viewer/              # /viewer и боковая панель источника: защищённый просмотр цитируемого фрагмента
+├── layouts/, pages/              # AppLayout, AuthLayout; NotFound, RouteError
 └── test/                         # setup и утилиты Vitest
 ```
 
@@ -626,6 +627,12 @@ sequenceDiagram
 - React 18 + TypeScript (strict) + Vite; Chakra UI 2.8+; Redux Toolkit; RTK Query для REST; router (§21 п.3).
 - Разделы (§10): Login/Setup, Dashboard, Chat, Assistants, Knowledge Bases, Documents, Data Sources,
   Providers & Models, Users & Groups, Roles & Permissions, Jobs/Sync, Audit, System Settings.
+- Раскладка — рабочее окно чата: после входа `/` ведёт в `/chat` (без `chat.use` — в `/knowledge-bases`). Слева
+  сворачиваемая боковая панель (`features/shell`): «New chat», диалоги пользователя по дням (переименование и
+  удаление), меню аккаунта — My account, Documents (базы знаний) и Administration (`/admin`: разделы по правам и
+  статус системы). Остальные страницы вторичны и открываются из меню; на узком экране панель выдвижная. Источник
+  цитаты открывается боковой панелью рядом с чатом, `/viewer/...` остаётся прямой ссылкой. В `localStorage` —
+  только признак свёрнутой панели. Шрифты (Poppins, Lato) входят в сборку: CSP `font-src 'self'`.
 - Setup wizard работает только при `GET /setup/status = uninitialized`, но решение о допуске принимает backend
   (ADR-006). System Settings: настройки приложения (редактирование) и настройки инсталляции (только чтение для
   Administrator).

@@ -7,6 +7,7 @@ import { AppProviders } from '../../app/providers/AppProviders';
 import { routes } from '../../app/routes';
 import { makeStore } from '../../app/store/store';
 import {
+  accountMenuItem,
   ADMIN_SESSION,
   INITIALIZED,
   jsonResponse,
@@ -67,7 +68,7 @@ describe('audit log page', () => {
   it('is hidden from a member and requests no events', async () => {
     const fetchMock = renderAt('/admin/audit', MEMBER_SESSION);
     expect(await screen.findByText(/do not have permission to view this page/)).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'Audit log' })).not.toBeInTheDocument();
+    expect(accountMenuItem('Administration')).toBeNull();
     expect(auditUrls(fetchMock)).toHaveLength(0);
   });
 
@@ -82,7 +83,8 @@ describe('audit log page', () => {
         event('e2', 'user.created', 'success'),
       ]),
     });
-    expect(await screen.findByRole('link', { name: 'Audit log' })).toBeInTheDocument();
+    await screen.findByTestId('current-user');
+    expect(accountMenuItem('Administration')).toHaveAttribute('href', '/admin');
     const [failed, created] = (await screen.findAllByTestId('audit-row')) as [HTMLElement, HTMLElement];
     expect(within(failed).getByText('auth.login.failed')).toBeInTheDocument();
     expect(within(failed).getByText('denied')).toBeInTheDocument();

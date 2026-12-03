@@ -10,6 +10,19 @@ separately.
 
 ## [Unreleased]
 
+### Changed
+
+- The web interface is a chat workspace: after signing in, users land in the chat. A collapsible sidebar holds
+  "New chat", the user's chats grouped by day (rename and delete from a menu on each row) and the account menu
+  with My account, Documents (knowledge bases) and, with an admin permission, Administration — a page with the
+  administration sections the user may open and the system status (previously on the start page). The message
+  box sits at the bottom center; a new chat greets the user with the assistant picker and the assistant's
+  description; answers have a Copy action, failed answers a Retry button, and the send button turns into Stop
+  while an answer is written. A cited source opens in a side panel next to the chat (full screen on a phone);
+  `/viewer/...` still opens it as a page. On a narrow screen the sidebar slides in. Fonts (Poppins, Lato) are
+  bundled with the app; the only value kept in browser storage is whether the sidebar is collapsed. Routes are
+  unchanged, `/` now redirects to `/chat` (or to `/knowledge-bases` without `chat.use`), `/admin` is new.
+
 ## [1.1.0] - 2026-12-03
 
 ### Added

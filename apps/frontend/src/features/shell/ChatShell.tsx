@@ -1,0 +1,94 @@
+import {
+  Box,
+  Drawer,
+  DrawerContent,
+  DrawerOverlay,
+  Flex,
+  IconButton,
+  useBreakpointValue,
+  useDisclosure,
+} from '@chakra-ui/react';
+import { useState } from 'react';
+import { Link as RouterLink, Outlet } from 'react-router';
+
+import { EditIcon, MenuIcon } from '../../shared/components/icons';
+import { Logo } from '../../shared/components/Logo';
+import { PERMISSIONS, useHasPermission } from '../auth/permissions';
+import { readSidebarCollapsed, writeSidebarCollapsed } from './sidebarPreference';
+import { Sidebar } from './Sidebar';
+
+/**
+ * The signed-in application: a sidebar with the chats and the account menu, and the page on the right. On a
+ * narrow screen the sidebar slides in over the page.
+ */
+export function ChatShell() {
+  const narrow = useBreakpointValue({ base: true, md: false }, { fallback: 'md' }) ?? false;
+  const [collapsed, setCollapsed] = useState(readSidebarCollapsed);
+  const drawer = useDisclosure();
+  const canChat = useHasPermission(PERMISSIONS.chatUse);
+
+  const toggle = () => {
+    setCollapsed((current) => {
+      writeSidebarCollapsed(!current);
+      return !current;
+    });
+  };
+
+  return (
+    <Flex h="100dvh" overflow="hidden">
+      {!narrow && (
+        <Box
+          as="aside"
+          aria-label="Sidebar"
+          w={collapsed ? '64px' : '260px'}
+          flexShrink={0}
+          bg="bg.sidebar"
+          borderRightWidth="1px"
+          borderColor="border.subtle"
+          transition="width 240ms cubic-bezier(0.2, 0, 0, 1)"
+        >
+          <Sidebar collapsed={collapsed} onToggle={toggle} onNavigate={() => undefined} />
+        </Box>
+      )}
+      {narrow && (
+        <Drawer isOpen={drawer.isOpen} onClose={drawer.onClose} placement="left">
+          <DrawerOverlay />
+          <DrawerContent maxW="300px" bg="bg.sidebar" aria-label="Sidebar">
+            <Sidebar collapsed={false} drawer onToggle={drawer.onClose} onNavigate={drawer.onClose} />
+          </DrawerContent>
+        </Drawer>
+      )}
+      <Flex direction="column" flex="1" minW={0} h="full">
+        {narrow && (
+          <Flex
+            as="header"
+            align="center"
+            justify="space-between"
+            px={2}
+            py={2}
+            borderBottomWidth="1px"
+            borderColor="border.subtle"
+            flexShrink={0}
+          >
+            <IconButton aria-label="Open menu" icon={<MenuIcon />} variant="ghost" onClick={drawer.onOpen} />
+            <Logo />
+            {canChat ? (
+              <IconButton
+                as={RouterLink}
+                to="/chat"
+                aria-label="New chat"
+                icon={<EditIcon />}
+                variant="ghost"
+              />
+            ) : (
+              <Box w="40px" />
+            )}
+          </Flex>
+        )}
+        <Box as="main" flex="1" minH={0} display="flex" flexDirection="column">
+          <Outlet />
+        </Box>
+      </Flex>
+    </Flex>
+  );
+}

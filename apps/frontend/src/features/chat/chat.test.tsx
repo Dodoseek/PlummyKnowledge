@@ -16,6 +16,7 @@ import {
   requestOf,
   SESSION,
 } from '../../test/utils';
+import { PHONE_WIDTH, setViewportWidth } from '../../test/viewport';
 import { CITATION } from './fixtures';
 
 const ASSISTANT_ID = '0190a000-0000-7000-8000-000000000201';
@@ -190,9 +191,18 @@ describe('chat', () => {
     // Knowledge bases are never chosen by the client (ADR-005).
     expect(JSON.stringify(body)).not.toMatch(/knowledge/);
 
+    // The source opens in a panel next to the chat; the chat stays where it is.
     await user.click(screen.getByRole('link', { name: 'Source 1: handbook.pdf' }));
-    expect(await screen.findByTestId('cited-passage')).toHaveTextContent('Vacation requests are filed');
-    expect(screen.getByText('Leave policy.')).toBeInTheDocument();
+    const panel = await screen.findByTestId('source-panel');
+    expect(await within(panel).findByTestId('cited-passage')).toHaveTextContent(
+      'Vacation requests are filed',
+    );
+    expect(within(panel).getByText('Leave policy.')).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe(`/chat/${CONVERSATION_ID}`);
+    expect(within(panel).getByRole('link', { name: 'Open on a separate page' })).toHaveAttribute(
+      'href',
+      `/viewer/documents/${CITATION.document_id}/versions/${CITATION.document_version_id}?chunk=${CITATION.chunk_id}`,
+    );
     // Neither the session nor the conversation ends up in browser storage (only the color mode is there).
     const stored = browserStorageDump();
     for (const value of [SESSION.csrf_token, CONVERSATION_ID, 'vacation', 'two weeks']) {
@@ -210,8 +220,8 @@ describe('chat', () => {
     await waitFor(() => {
       expect(screen.getByTestId('answer')).toHaveTextContent('Partial');
     });
-    const sendButton = screen.getByRole('button', { name: 'Send' });
-    expect(sendButton).toBeDisabled();
+    // While the answer is written, the send button turns into Stop.
+    expect(screen.queryByRole('button', { name: 'Send' })).toBeNull();
 
     await user.click(screen.getByRole('button', { name: 'Stop' }));
     await waitFor(() => {
@@ -251,6 +261,90 @@ describe('chat', () => {
     expect(screen.getByTestId('answer')).toHaveTextContent('Half an answer');
     // The composer is usable again.
     expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
+  });
+
+  it('sends the same question again with Retry', async () => {
+    let attempts = 0;
+    const { fetchMock } = renderAt(`/chat/${CONVERSATION_ID}`, {
+      'POST /chat/stream': () => {
+        attempts += 1;
+        return attempts === 1 ? problem(503, 'provider_unavailable') : ANSWER;
+      },
+    });
+    const user = await ask('Will it work?');
+    const error = await screen.findByTestId('turn-error');
+    await user.click(within(error).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => {
+      expect(screen.getByTestId('answer')).toHaveTextContent('two weeks ahead');
+    });
+    expect(screen.queryByTestId('turn-error')).toBeNull();
+    const sent = requests(fetchMock, 'POST', '/chat/stream');
+    expect(sent).toHaveLength(2);
+    const bodies = (await Promise.all(sent.map((request) => request.json()))) as Record<string, unknown>[];
+    expect(bodies.map((body) => body.content)).toEqual(['Will it work?', 'Will it work?']);
+    // A new attempt is a new message for the backend.
+    expect(bodies[0]?.client_message_id).not.toBe(bodies[1]?.client_message_id);
+  });
+
+  it('copies a finished answer without the citation markers', async () => {
+    // user-event provides the clipboard (jsdom has none, and then the button is not offered).
+    const user = userEvent.setup();
+    renderAt(`/chat/${CONVERSATION_ID}`, {
+      [`GET /conversations/${CONVERSATION_ID}/messages`]: page([
+        message('m2', 'assistant', 'File it two weeks ahead [c1].', { citations: [CITATION] }),
+        message('m1', 'user', 'When?'),
+      ]),
+    });
+    await user.click(await screen.findByRole('button', { name: 'Copy' }));
+    expect(await navigator.clipboard.readText()).toBe('File it two weeks ahead.');
+    expect(await screen.findByText('Copied')).toBeInTheDocument();
+  });
+
+  it('offers no copy while the answer is written', async () => {
+    const stream = sse(frame('message_start', START), frame('token', { delta: 'Partial' }));
+    renderAt(`/chat/${CONVERSATION_ID}`, { 'POST /chat/stream': () => stream.response });
+    await ask('Question');
+    await waitFor(() => {
+      expect(screen.getByTestId('answer')).toHaveTextContent('Partial');
+    });
+    expect(screen.queryByRole('button', { name: 'Copy' })).toBeNull();
+    stream.close();
+  });
+
+  it('greets in a new chat with the assistant and its description', async () => {
+    renderAt('/chat', {
+      'GET /assistants': page([
+        { ...ASSISTANT, description: 'Vacations, policies, benefits' },
+        { ...ASSISTANT, id: 'other', name: 'IT help', description: null },
+      ]),
+    });
+    expect(await screen.findByRole('heading', { name: 'How can I help you today?' })).toBeInTheDocument();
+    expect(screen.getByTestId('assistant-description')).toHaveTextContent('Vacations, policies, benefits');
+    const user = userEvent.setup();
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Assistant' }), 'other');
+    expect(screen.queryByTestId('assistant-description')).toBeNull();
+    expect(screen.getByRole('textbox', { name: 'Message' })).toBeEnabled();
+  });
+
+  it('opens a cited source in a full-screen panel on a phone', async () => {
+    setViewportWidth(PHONE_WIDTH);
+    renderAt(`/chat/${CONVERSATION_ID}`, {
+      [`GET /conversations/${CONVERSATION_ID}/messages`]: page([
+        message('m2', 'assistant', 'Two weeks [c1].', { citations: [CITATION] }),
+        message('m1', 'user', 'When?'),
+      ]),
+      [`GET /documents/${CITATION.document_id}/versions/${CITATION.document_version_id}/chunks/${CITATION.chunk_id}/view`]:
+        problem(404, 'not_found'),
+    });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('link', { name: 'handbook.pdf' }));
+    const panel = await screen.findByTestId('source-panel');
+    // Access was revoked since the answer: the panel says so instead of showing the text.
+    expect(await within(panel).findByTestId('source-unavailable')).toBeInTheDocument();
+    await user.click(within(panel).getByRole('button', { name: 'Close source' }));
+    await waitFor(() => {
+      expect(screen.queryByTestId('source-panel')).toBeNull();
+    });
   });
 
   it('treats a stream that ends without completion as a lost connection', async () => {
@@ -348,8 +442,10 @@ describe('chat', () => {
         { ...ASSISTANT, availability: { available: false, reason: 'missing_kb_access' } },
       ]),
     });
-    expect(await screen.findByTestId('no-assistants')).toBeInTheDocument();
-    expect(screen.getByRole('textbox', { name: 'Message' })).toBeDisabled();
+    expect(await screen.findByTestId('no-assistants')).toHaveTextContent(
+      'Please contact your administrator.',
+    );
+    expect(screen.queryByRole('textbox', { name: 'Message' })).toBeNull();
   });
 
   it('aborts the request when the user leaves the conversation', async () => {
@@ -386,10 +482,12 @@ describe('chat', () => {
     expect(body.content).toBe('line one\nline two');
   });
 
-  it('links the chat from the menu only with chat.use', async () => {
-    renderAt('/assistants', {}, { ...MEMBER_SESSION, permissions: [] });
+  it('offers a new chat and the chat list only with chat.use', async () => {
+    const { fetchMock } = renderAt('/assistants', {}, { ...MEMBER_SESSION, permissions: [] });
     await screen.findByTestId('current-user');
-    expect(screen.queryByRole('link', { name: 'Chat' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'New chat' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Back to chat' })).toBeNull();
+    expect(requests(fetchMock, 'GET', '/conversations')).toHaveLength(0);
   });
 
   it('starts a chat with the assistant chosen on the assistants page', async () => {
@@ -399,6 +497,6 @@ describe('chat', () => {
     expect(router.state.location.pathname).toBe('/chat');
     expect(router.state.location.search).toBe(`?assistant=${ASSISTANT_ID}`);
     expect(await screen.findByRole('combobox')).toHaveValue(ASSISTANT_ID);
-    expect(screen.getByRole('link', { name: 'Chat' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'New chat' })).toHaveAttribute('href', '/chat');
   });
 });

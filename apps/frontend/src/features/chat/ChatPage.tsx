@@ -7,38 +7,42 @@ import {
   Button,
   Code,
   Flex,
-  FormControl,
-  FormLabel,
   Heading,
   HStack,
-  Link,
+  IconButton,
   Select,
+  Spinner,
   Stack,
   Text,
   Textarea,
+  useToast,
 } from '@chakra-ui/react';
+import { keyframes } from '@emotion/react';
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { Link as RouterLink, useNavigate, useParams, useSearchParams } from 'react-router';
+import { useNavigate, useParams, useSearchParams } from 'react-router';
 
 import { toApiError } from '../../shared/api/errors';
 import { ApiErrorAlert } from '../../shared/components/ApiErrorAlert';
-import { PageSpinner } from '../../shared/components/PageSpinner';
-import { ConfirmButton } from '../admin/components';
-import { useListAssistantsQuery } from '../assistants/assistantsApi';
+import { ArrowUpIcon, ChatBubbleIcon, CopyIcon, RefreshIcon, StopIcon } from '../../shared/components/icons';
+import { useListAssistantsQuery, type Assistant } from '../assistants/assistantsApi';
+import { SourcePanel } from '../viewer/SourcePanel';
+import { SourcePanelContext } from '../viewer/sourcePanelContext';
 import { AnswerMarkdown } from './AnswerMarkdown';
 import {
-  useDeleteConversationMutation,
   useGetConversationQuery,
-  useListConversationsQuery,
   useListMessagesQuery,
   type ChatMessage,
   type Citation,
+  type SourceAddress,
 } from './chatApi';
 import { CitationCards } from './CitationCards';
 import { useChatTurn, type Turn } from './useChatTurn';
 
 /** The backend limit for a message (API_CONTRACTS.md §3.1). */
 const MAX_LENGTH = 8000;
+/** The reading column of the chat. */
+const COLUMN = '760px';
+const MARKER = /\s?\[c\d{1,4}\]/g;
 
 const STATUS_NOTES: Partial<Record<ChatMessage['status'], { label: string; color: string }>> = {
   stopped: { label: 'Stopped', color: 'yellow' },
@@ -46,22 +50,53 @@ const STATUS_NOTES: Partial<Record<ChatMessage['status'], { label: string; color
   streaming: { label: 'Being written', color: 'blue' },
 };
 
+const blink = keyframes`
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0; }
+`;
+
+function Disclaimer() {
+  return (
+    <Text fontSize="xs" color="fg.subtle" textAlign="center" mt={2}>
+      Answers are based on your company&apos;s documents. Check the sources.
+    </Text>
+  );
+}
+
 function UserBubble({ text }: { text: string }) {
   return (
     <Box
       alignSelf="flex-end"
-      maxW="80%"
-      bg="brand.50"
-      _dark={{ bg: 'gray.700' }}
+      maxW="85%"
+      bg="bg.userBubble"
       px={4}
-      py={2}
-      borderRadius="lg"
+      py={2.5}
+      borderRadius="2xl"
+      borderTopRightRadius="md"
       data-testid="question"
     >
-      <Text whiteSpace="pre-wrap" wordBreak="break-word">
+      <Text whiteSpace="pre-wrap" wordBreak="break-word" lineHeight="tall">
         {text}
       </Text>
     </Box>
+  );
+}
+
+function CopyButton({ text }: { text: string }) {
+  const toast = useToast();
+  // The clipboard API exists only on secure origins (HTTPS or localhost).
+  const clipboard = (navigator as Partial<Navigator>).clipboard;
+  if (clipboard === undefined) return null;
+  const copy = () => {
+    clipboard
+      .writeText(text.replace(MARKER, ''))
+      .then(() => toast({ title: 'Copied', status: 'success', duration: 1500, position: 'bottom' }))
+      .catch(() => toast({ title: 'Cannot copy the answer', status: 'error', duration: 3000 }));
+  };
+  return (
+    <Button size="xs" variant="ghost" color="fg.subtle" leftIcon={<CopyIcon boxSize={3.5} />} onClick={copy}>
+      Copy
+    </Button>
   );
 }
 
@@ -69,64 +104,88 @@ function AnswerBlock({
   text,
   citations,
   note,
+  streaming = false,
+  done = true,
   children,
 }: {
   text: string;
   citations: Citation[];
   note?: { label: string; color: string } | undefined;
+  streaming?: boolean;
+  done?: boolean;
   children?: ReactNode;
 }) {
   return (
-    <Box alignSelf="stretch" data-testid="assistant-message">
+    <Box
+      alignSelf="stretch"
+      data-testid="assistant-message"
+      sx={
+        streaming
+          ? {
+              '.answer-markdown > :last-child::after': {
+                content: '"▍"',
+                ml: '1px',
+                color: 'fg.accent',
+                animation: `${blink} 1s step-end infinite`,
+              },
+            }
+          : {}
+      }
+    >
       {text !== '' && <AnswerMarkdown text={text} citations={citations} />}
       {note !== undefined && (
-        <Badge colorScheme={note.color} mt={1}>
+        <Badge colorScheme={note.color} mt={1} borderRadius="full" px={2}>
           {note.label}
         </Badge>
       )}
       {children}
       <CitationCards citations={citations} />
+      {done && text !== '' && (
+        <HStack mt={2} spacing={1}>
+          <CopyButton text={text} />
+        </HStack>
+      )}
     </Box>
   );
 }
 
-function PendingTurn({ turn, onStop }: { turn: Turn; onStop: () => void }) {
+function PendingTurn({ turn, onRetry }: { turn: Turn; onRetry: () => void }) {
   const running = turn.status === 'sending' || turn.status === 'streaming';
   const note =
     turn.status === 'stopped'
       ? STATUS_NOTES.stopped
-      : turn.status === 'streaming' && turn.answer === ''
-        ? { label: 'Searching the knowledge bases…', color: 'gray' }
+      : running && turn.answer === ''
+        ? { label: 'Looking through your documents…', color: 'purple' }
         : undefined;
   return (
     <>
       <UserBubble text={turn.question} />
-      <AnswerBlock text={turn.answer} citations={turn.citations} note={note}>
+      <AnswerBlock
+        text={turn.answer}
+        citations={turn.citations}
+        note={note}
+        streaming={turn.status === 'streaming' && turn.answer !== ''}
+        done={!running}
+      >
         {turn.error !== null && (
-          <Alert status="error" borderRadius="md" mt={2} data-testid="turn-error">
+          <Alert status="error" borderRadius="xl" mt={2} alignItems="flex-start" data-testid="turn-error">
             <AlertIcon />
-            <AlertDescription>
-              <Text>{turn.error.message}</Text>
-              {turn.error.correlationId !== undefined && (
-                <Text fontSize="sm">
-                  Request ID: <Code>{turn.error.correlationId}</Code>
-                </Text>
-              )}
-            </AlertDescription>
+            <Stack spacing={2} flex="1">
+              <AlertDescription>
+                <Text>{turn.error.message}</Text>
+                {turn.error.correlationId !== undefined && (
+                  <Text fontSize="sm">
+                    Request ID: <Code>{turn.error.correlationId}</Code>
+                  </Text>
+                )}
+              </AlertDescription>
+              <Box>
+                <Button size="sm" variant="outline" leftIcon={<RefreshIcon boxSize={4} />} onClick={onRetry}>
+                  Retry
+                </Button>
+              </Box>
+            </Stack>
           </Alert>
-        )}
-        {running && (
-          <Button
-            size="sm"
-            variant="outline"
-            mt={2}
-            onClick={onStop}
-            isDisabled={turn.start === null || turn.stopping}
-            isLoading={turn.stopping}
-            loadingText="Stopping"
-          >
-            Stop
-          </Button>
         )}
       </AnswerBlock>
     </>
@@ -135,7 +194,13 @@ function PendingTurn({ turn, onStop }: { turn: Turn; onStop: () => void }) {
 
 function History({ conversationId, turn }: { conversationId: string; turn: Turn | null }) {
   const messages = useListMessagesQuery(conversationId);
-  if (messages.isLoading) return <PageSpinner />;
+  if (messages.isLoading) {
+    return (
+      <Flex justify="center" py={8}>
+        <Spinner color="fg.subtle" />
+      </Flex>
+    );
+  }
   if (messages.isError || messages.data === undefined) {
     return <ApiErrorAlert error={toApiError(messages.error)} title="Cannot load messages" />;
   }
@@ -149,7 +214,7 @@ function History({ conversationId, turn }: { conversationId: string; turn: Turn 
   return (
     <>
       {messages.data.next_cursor !== null && (
-        <Text fontSize="sm" color="gray.500" textAlign="center">
+        <Text fontSize="sm" color="fg.subtle" textAlign="center">
           Only the latest messages are shown.
         </Text>
       )}
@@ -162,6 +227,7 @@ function History({ conversationId, turn }: { conversationId: string; turn: Turn 
             text={message.content}
             citations={message.citations}
             note={STATUS_NOTES[message.status]}
+            done={message.status !== 'streaming'}
           />
         ),
       )}
@@ -172,15 +238,34 @@ function History({ conversationId, turn }: { conversationId: string; turn: Turn 
 function Composer({
   disabled,
   busy,
+  canStop,
+  stopping,
   onSend,
+  onStop,
+  autoFocus = false,
 }: {
   disabled: boolean;
   busy: boolean;
+  canStop: boolean;
+  stopping: boolean;
   onSend: (text: string) => void;
+  onStop: () => void;
+  autoFocus?: boolean;
 }) {
   const [text, setText] = useState('');
+  const box = useRef<HTMLTextAreaElement>(null);
   const trimmed = text.trim();
-  const canSend = !disabled && !busy && trimmed !== '' && text.length <= MAX_LENGTH;
+  const tooLong = text.length > MAX_LENGTH;
+  const canSend = !disabled && !busy && trimmed !== '' && !tooLong;
+
+  // Grows with the text up to a limit, then scrolls.
+  useEffect(() => {
+    const element = box.current;
+    if (element === null) return;
+    element.style.height = 'auto';
+    element.style.height = `${Math.min(element.scrollHeight, 220)}px`;
+  }, [text]);
+
   const submit = () => {
     if (!canSend) return;
     onSend(trimmed);
@@ -194,132 +279,142 @@ function Composer({
     }
   };
   return (
-    <Stack spacing={2}>
-      <Textarea
-        aria-label="Message"
-        placeholder="Ask a question about your documents"
-        value={text}
-        onChange={(event) => {
-          setText(event.target.value);
-        }}
-        onKeyDown={onKeyDown}
-        isDisabled={disabled}
-        rows={3}
-        resize="vertical"
-      />
-      <HStack justify="space-between">
-        <Text fontSize="xs" color={text.length > MAX_LENGTH ? 'red.500' : 'gray.500'}>
-          {text.length > MAX_LENGTH
-            ? `The message is too long (${text.length} of ${MAX_LENGTH} characters).`
-            : 'Enter to send, Shift+Enter for a new line.'}
-        </Text>
-        <Button colorScheme="brand" onClick={submit} isDisabled={!canSend}>
-          Send
-        </Button>
-      </HStack>
-    </Stack>
-  );
-}
-
-function ConversationList({ activeId }: { activeId: string | undefined }) {
-  const navigate = useNavigate();
-  const list = useListConversationsQuery({});
-  const [remove, removal] = useDeleteConversationMutation();
-  const active = list.data?.items.find((conversation) => conversation.id === activeId);
-
-  return (
-    <Stack spacing={3} as="aside" aria-label="Conversations" minW={0}>
-      <Button as={RouterLink} to="/chat" size="sm" variant="outline">
-        New chat
-      </Button>
-      {list.isLoading && <PageSpinner />}
-      {list.isError && <ApiErrorAlert error={toApiError(list.error)} title="Cannot load conversations" />}
-      {list.data?.items.length === 0 && (
-        <Text fontSize="sm" color="gray.500">
-          No conversations yet.
-        </Text>
-      )}
-      <Stack spacing={1}>
-        {list.data?.items.map((conversation) => (
-          <Link
-            key={conversation.id}
-            as={RouterLink}
-            to={`/chat/${conversation.id}`}
-            px={2}
-            py={1}
-            borderRadius="md"
-            fontSize="sm"
-            noOfLines={1}
-            {...(conversation.id === activeId && { bg: 'gray.100', _dark: { bg: 'gray.700' } })}
-            aria-current={conversation.id === activeId ? 'page' : undefined}
-            data-testid="conversation-link"
-          >
-            {conversation.title}
-          </Link>
-        ))}
-      </Stack>
-      {active !== undefined && (
-        <ConfirmButton
-          label="Delete conversation"
-          confirmLabel="Delete for good"
-          isLoading={removal.isLoading}
-          onConfirm={() => {
-            void remove(active.id)
-              .unwrap()
-              .then(() => navigate('/chat', { replace: true }));
+    <Box>
+      <Flex
+        align="flex-end"
+        gap={2}
+        borderWidth="1px"
+        borderColor="border.strong"
+        borderRadius="3xl"
+        bg="bg.surface"
+        pl={5}
+        pr={2}
+        py={2}
+        boxShadow="sm"
+        transition="border-color 120ms ease-out"
+        _focusWithin={{ borderColor: 'brand.400' }}
+        opacity={disabled ? 0.6 : 1}
+      >
+        <Textarea
+          ref={box}
+          aria-label="Message"
+          placeholder="Ask anything about your company's documents…"
+          value={text}
+          onChange={(event) => {
+            setText(event.target.value);
           }}
+          onKeyDown={onKeyDown}
+          isDisabled={disabled}
+          autoFocus={autoFocus}
+          rows={1}
+          resize="none"
+          variant="unstyled"
+          fontSize="md"
+          py={2}
+          minH="40px"
+          lineHeight="tall"
         />
+        {busy ? (
+          <IconButton
+            aria-label="Stop"
+            icon={<StopIcon boxSize={5} />}
+            borderRadius="full"
+            variant="primary"
+            onClick={onStop}
+            isDisabled={!canStop || stopping}
+            isLoading={stopping}
+          />
+        ) : (
+          <IconButton
+            aria-label="Send"
+            icon={<ArrowUpIcon boxSize={5} />}
+            borderRadius="full"
+            variant="primary"
+            onClick={submit}
+            isDisabled={!canSend}
+          />
+        )}
+      </Flex>
+      {tooLong && (
+        <Text fontSize="xs" color="red.500" mt={1} px={4}>
+          The message is too long ({text.length} of {MAX_LENGTH} characters).
+        </Text>
       )}
-      {removal.isError && <ApiErrorAlert error={toApiError(removal.error)} title="Cannot delete" />}
-    </Stack>
+    </Box>
   );
 }
 
-function NewChatHeader({
-  assistantId,
+function AssistantPicker({
+  assistants,
+  value,
   onChange,
 }: {
-  assistantId: string | null;
+  assistants: Assistant[];
+  value: string;
   onChange: (id: string) => void;
 }) {
-  const list = useListAssistantsQuery({});
-  if (list.isLoading) return <PageSpinner />;
-  if (list.isError || list.data === undefined) {
-    return <ApiErrorAlert error={toApiError(list.error)} title="Cannot load assistants" />;
-  }
-  const available = list.data.items.filter((assistant) => assistant.availability.available);
-  if (available.length === 0) {
-    return (
-      <Text color="gray.500" data-testid="no-assistants">
-        No assistant is available to you. An assistant appears once you have access to all of its knowledge
-        bases.
-      </Text>
-    );
-  }
   return (
-    <FormControl maxW="sm">
-      <FormLabel fontSize="sm">Assistant</FormLabel>
-      <Select
-        size="sm"
-        value={assistantId ?? ''}
-        onChange={(event) => {
-          onChange(event.target.value);
-        }}
-      >
-        {assistantId === null && <option value="">Choose an assistant</option>}
-        {available.map((assistant) => (
-          <option key={assistant.id} value={assistant.id}>
-            {assistant.name}
-          </option>
-        ))}
-      </Select>
-    </FormControl>
+    <Select
+      aria-label="Assistant"
+      size="sm"
+      variant="filled"
+      borderRadius="full"
+      w="auto"
+      maxW="full"
+      fontWeight={700}
+      bg="bg.active"
+      color="fg.accent"
+      _hover={{ bg: 'bg.hover' }}
+      value={value}
+      onChange={(event) => {
+        onChange(event.target.value);
+      }}
+      sx={{ borderRadius: '9999px', paddingInlineStart: 4 }}
+    >
+      {assistants.map((assistant) => (
+        <option key={assistant.id} value={assistant.id}>
+          {assistant.name}
+        </option>
+      ))}
+    </Select>
+  );
+}
+
+function NoAssistants() {
+  return (
+    <Flex flex="1" align="center" justify="center" px={4}>
+      <Stack spacing={3} align="center" textAlign="center" maxW="sm" data-testid="no-assistants">
+        <Flex
+          boxSize={14}
+          borderRadius="full"
+          bg="bg.active"
+          color="fg.accent"
+          align="center"
+          justify="center"
+        >
+          <ChatBubbleIcon boxSize={6} />
+        </Flex>
+        <Heading size="md">No assistant is available to you yet.</Heading>
+        <Text color="fg.muted">Please contact your administrator.</Text>
+      </Stack>
+    </Flex>
+  );
+}
+
+function Centered({ children }: { children: ReactNode }) {
+  return (
+    <Flex flex="1" align="center" justify="center" px={4}>
+      <Box w="full" maxW={COLUMN}>
+        {children}
+      </Box>
+    </Flex>
   );
 }
 
 /**
- * The chat (API_CONTRACTS.md §3). Every message is authorized by the backend again (ADR-005); the page only
- * hides what cannot work. The answer streams over `fetch`; leaving the page or the conversation aborts it.
+ * The chat (API_CONTRACTS.md §3), the main window of the app. Every message is authorized by the backend
+ * again (ADR-005); the page only hides what cannot work. The answer streams over `fetch`; leaving the page or
+ * the conversation aborts it.
  */
 export function ChatPage() {
   const { conversationId } = useParams();
@@ -329,11 +424,20 @@ export function ChatPage() {
   const assistants = useListAssistantsQuery({}, { skip: conversationId !== undefined });
   const conversation = useGetConversationQuery(conversationId ?? '', { skip: conversationId === undefined });
   const [chosen, setChosen] = useState<string | null>(searchParams.get('assistant'));
+  const [source, setSource] = useState<SourceAddress | null>(null);
+  // The open source belongs to its conversation: another one starts without it. A new chat that just got its
+  // address (while the answer streams) is the same conversation.
+  const [sourceFor, setSourceFor] = useState(conversationId);
+  if (sourceFor !== conversationId) {
+    setSourceFor(conversationId);
+    if (!(sourceFor === undefined && turn?.start?.conversation_id === conversationId)) setSource(null);
+  }
   const bottom = useRef<HTMLDivElement>(null);
 
   // A new chat defaults to the requested or the first available assistant.
   const available = assistants.data?.items.filter((assistant) => assistant.availability.available) ?? [];
-  const assistantId = available.find((assistant) => assistant.id === chosen)?.id ?? available[0]?.id ?? null;
+  const selected = available.find((assistant) => assistant.id === chosen) ?? available[0];
+  const assistantId = selected?.id ?? null;
 
   // Another conversation (or a new chat) was opened: the turn of the previous one is no longer shown.
   const turnConversation = turn === null ? undefined : (turn.start?.conversation_id ?? null);
@@ -348,7 +452,7 @@ export function ChatPage() {
 
   useEffect(() => {
     bottom.current?.scrollIntoView({ block: 'end' });
-  }, [turn?.answer, turn?.status]);
+  }, [turn?.answer, turn?.status, conversationId]);
 
   const onSend = (question: string) => {
     void send({
@@ -363,73 +467,160 @@ export function ChatPage() {
     });
   };
 
-  let header;
-  let unavailable = false;
-  if (conversationId === undefined) {
-    header = <NewChatHeader assistantId={assistantId} onChange={setChosen} />;
-    unavailable = assistantId === null;
-  } else if (conversation.isError) {
-    return (
-      <Flex gap={6} direction={{ base: 'column', md: 'row' }}>
-        <Box w={{ base: 'full', md: '240px' }} flexShrink={0}>
-          <ConversationList activeId={undefined} />
-        </Box>
-        <Box flex={1}>
-          <ApiErrorAlert error={toApiError(conversation.error)} title="Cannot open the conversation" />
-        </Box>
-      </Flex>
-    );
-  } else if (conversation.data !== undefined) {
-    const { assistant } = conversation.data;
-    unavailable = !assistant.available;
-    header = (
-      <Stack spacing={1}>
-        <Heading size="md" wordBreak="break-word">
-          {conversation.data.title}
-        </Heading>
-        <Text fontSize="sm" color="gray.500">
-          {assistant.name ?? 'Deleted assistant'}
-        </Text>
-      </Stack>
-    );
-  }
-
   const showTurn =
     turn !== null &&
     (conversationId === undefined || turn.start === null || turn.start.conversation_id === conversationId);
 
-  return (
-    <Flex gap={6} direction={{ base: 'column', md: 'row' }} align="stretch">
-      <Box w={{ base: 'full', md: '240px' }} flexShrink={0}>
-        <ConversationList activeId={conversationId} />
-      </Box>
-      <Stack spacing={4} flex={1} minW={0}>
-        {header}
-        <Stack spacing={4} data-testid="transcript">
-          {conversationId !== undefined && (
-            <History conversationId={conversationId} turn={showTurn ? turn : null} />
-          )}
-          {showTurn && (
-            <PendingTurn
-              turn={turn}
+  let content: ReactNode;
+  if (conversationId === undefined && !showTurn) {
+    // A new chat: greeting, assistant and the message box in the middle of the screen.
+    if (assistants.isLoading) {
+      content = (
+        <Flex flex="1" align="center" justify="center">
+          <Spinner color="fg.subtle" />
+        </Flex>
+      );
+    } else if (assistants.isError || assistants.data === undefined) {
+      content = (
+        <Centered>
+          <ApiErrorAlert error={toApiError(assistants.error)} title="Cannot load assistants" />
+        </Centered>
+      );
+    } else if (selected === undefined) {
+      content = <NoAssistants />;
+    } else {
+      content = (
+        <Flex flex="1" overflowY="auto" direction="column" px={4}>
+          <Stack spacing={6} w="full" maxW={COLUMN} mx="auto" my="auto" py={8} align="center">
+            <Heading
+              as="h1"
+              textAlign="center"
+              fontSize={{ base: '28px', md: '36px' }}
+              lineHeight={{ base: '36px', md: '44px' }}
+            >
+              How can I help you today?
+            </Heading>
+            <Stack spacing={2} align="center" maxW="full">
+              <AssistantPicker
+                assistants={available}
+                value={selected.id}
+                onChange={(id) => {
+                  setChosen(id);
+                }}
+              />
+              {selected.description !== null && selected.description !== '' && (
+                <Text fontSize="sm" color="fg.muted" textAlign="center" data-testid="assistant-description">
+                  {selected.description}
+                </Text>
+              )}
+            </Stack>
+            <Box w="full">
+              <Composer
+                disabled={false}
+                busy={busy}
+                canStop={false}
+                stopping={false}
+                onSend={onSend}
+                onStop={() => undefined}
+                autoFocus
+              />
+              <Disclaimer />
+            </Box>
+          </Stack>
+        </Flex>
+      );
+    }
+  } else if (conversation.isError) {
+    content = (
+      <Centered>
+        <ApiErrorAlert error={toApiError(conversation.error)} title="Cannot open the conversation" />
+      </Centered>
+    );
+  } else {
+    const unavailable = conversationId !== undefined && conversation.data?.assistant.available === false;
+    const blocked = conversationId === undefined ? assistantId === null : conversation.data === undefined;
+    content = (
+      <>
+        {conversation.data !== undefined && (
+          <Flex
+            px={{ base: 4, md: 6 }}
+            py={3}
+            borderBottomWidth="1px"
+            borderColor="border.subtle"
+            align="baseline"
+            gap={2}
+            minW={0}
+            flexShrink={0}
+          >
+            <Heading as="h1" size="sm" noOfLines={1} wordBreak="break-word">
+              {conversation.data.title}
+            </Heading>
+            <Text fontSize="sm" color="fg.subtle" noOfLines={1} flexShrink={0}>
+              · {conversation.data.assistant.name ?? 'Deleted assistant'}
+            </Text>
+          </Flex>
+        )}
+        <Box flex="1" overflowY="auto" minH={0}>
+          <Stack spacing={6} maxW={COLUMN} mx="auto" px={4} py={6} data-testid="transcript">
+            {conversationId !== undefined && (
+              <History conversationId={conversationId} turn={showTurn ? turn : null} />
+            )}
+            {showTurn && (
+              <PendingTurn
+                turn={turn}
+                onRetry={() => {
+                  onSend(turn.question);
+                }}
+              />
+            )}
+            <div ref={bottom} />
+          </Stack>
+        </Box>
+        <Box px={4} pb={3} pt={2} flexShrink={0}>
+          <Box maxW={COLUMN} mx="auto">
+            {unavailable && (
+              <Alert
+                status="warning"
+                variant="subtle"
+                borderRadius="xl"
+                mb={3}
+                bg="bg.highlight"
+                data-testid="assistant-unavailable"
+              >
+                <AlertIcon />
+                <AlertDescription fontSize="sm">
+                  This assistant is no longer available to you. You can read this chat but not continue it.
+                </AlertDescription>
+              </Alert>
+            )}
+            <Composer
+              disabled={unavailable || blocked}
+              busy={busy}
+              canStop={turn?.start !== null && turn?.start !== undefined}
+              stopping={turn?.stopping ?? false}
+              onSend={onSend}
               onStop={() => {
                 void stop();
               }}
             />
-          )}
-          <div ref={bottom} />
-        </Stack>
-        {conversationId !== undefined && unavailable && (
-          <Alert status="warning" borderRadius="md" data-testid="assistant-unavailable">
-            <AlertIcon />
-            <AlertDescription>
-              The assistant is not available to you any more (it was disabled or you lost access to one of its
-              knowledge bases). The history stays readable; new messages cannot be sent.
-            </AlertDescription>
-          </Alert>
-        )}
-        <Composer disabled={unavailable} busy={busy} onSend={onSend} />
-      </Stack>
-    </Flex>
+            <Disclaimer />
+          </Box>
+        </Box>
+      </>
+    );
+  }
+
+  return (
+    <SourcePanelContext.Provider value={setSource}>
+      <Flex direction="column" flex="1" minH={0}>
+        {content}
+      </Flex>
+      <SourcePanel
+        address={source}
+        onClose={() => {
+          setSource(null);
+        }}
+      />
+    </SourcePanelContext.Provider>
   );
 }

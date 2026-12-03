@@ -1,4 +1,4 @@
-import { render, type RenderResult } from '@testing-library/react';
+import { render, screen, type RenderResult } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { vi } from 'vitest';
 
@@ -33,13 +33,30 @@ export function requestUrl(call: unknown[]): string {
   return String(input);
 }
 
+const EMPTY_PAGE = new Response(JSON.stringify({ items: [], next_cursor: null, has_more: false }), {
+  headers: { 'Content-Type': 'application/json' },
+});
+
+/**
+ * An item of the account menu at the bottom of the sidebar, or null. The closed menu stays in the DOM but is
+ * hidden, so its items have no accessible name: they are matched by text.
+ */
+export function accountMenuItem(name: string): HTMLElement | null {
+  return (
+    screen.queryAllByRole('menuitem', { hidden: true }).find((item) => item.textContent.trim() === name) ??
+    null
+  );
+}
+
 type Handler = Response | Error | ((init: RequestInit | undefined, request: Request) => Response | Error);
 
 /**
  * Routes fetch calls by "METHOD /path" (path relative to the API base, e.g. "GET /auth/me").
  * Unmatched requests fail the test loudly. Returns the mock to inspect calls.
  */
-export function mockApi(handlers: Record<string, Handler>) {
+export function mockApi(routes: Record<string, Handler>) {
+  // Every signed-in page shows the sidebar with the user's chats.
+  const handlers: Record<string, Handler> = { 'GET /conversations': EMPTY_PAGE, ...routes };
   const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
     const request = input instanceof Request ? input : new Request(String(input), init);
     const path = new URL(request.url).pathname.replace(/^\/api\/v1/, '');

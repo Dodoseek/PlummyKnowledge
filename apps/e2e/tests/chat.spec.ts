@@ -17,7 +17,9 @@ test.beforeAll(() => {
 test.describe('signed out', () => {
   test('signs in, gets an answer with a verified citation and opens the cited source', async ({ page }) => {
     await signIn(page, state.member.email, state.member.password);
-    await page.getByRole('link', { name: 'Chat', exact: true }).click();
+    // The chat is the start page: no navigation after signing in.
+    await expect(page).toHaveURL(/\/chat$/);
+    await expect(page.getByRole('heading', { name: 'How can I help you today?' })).toBeVisible();
     await expect(page.getByRole('combobox', { name: 'Assistant' })).toHaveValue(state.hrAssistant.id);
     await ask(page, 'How early must vacation requests be filed?');
 
@@ -35,10 +37,15 @@ test.describe('signed out', () => {
     await expect(page.getByTestId('question')).toContainText('How early must vacation requests be filed?');
     await expect(page.getByTestId('answer')).toContainText('two weeks ahead');
 
+    // The cited passage opens in a panel next to the chat, then on its own page.
     await page
       .getByTestId('answer')
       .getByRole('link', { name: /^Source 1: handbook\.md$/ })
       .click();
+    const panel = page.getByTestId('source-panel');
+    await expect(panel.getByTestId('cited-passage')).toContainText('Vacation requests are filed two weeks ahead');
+    await expect(page).toHaveURL(/\/chat\/[0-9a-f-]{36}$/);
+    await panel.getByRole('link', { name: 'Open on a separate page' }).click();
     await expect(page).toHaveURL(/\/viewer\/documents\/.+\/versions\/.+\?chunk=/);
     await expect(page.getByTestId('cited-passage')).toContainText(
       'Vacation requests are filed two weeks ahead',

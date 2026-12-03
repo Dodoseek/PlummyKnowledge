@@ -47,7 +47,7 @@ describe('ActivatePage', () => {
       },
       'GET /setup/status': jsonResponse(INITIALIZED),
       'GET /auth/me': () => (active ? jsonResponse(SESSION) : problem(401, 'unauthenticated')),
-      'GET /health/ready': jsonResponse({ status: 'ready' }),
+      'GET /assistants': jsonResponse({ items: [], next_cursor: null, has_more: false }),
     });
     const { router, store } = renderAt(`/activate#token=${TOKEN}`);
 
@@ -57,7 +57,8 @@ describe('ActivatePage', () => {
     await submit(PASSWORD);
 
     await waitFor(() => {
-      expect(router.state.location.pathname).toBe('/');
+      // The app opens on the chat.
+      expect(router.state.location.pathname).toBe('/chat');
     });
     const request = fetchMock.mock.calls.map(requestOf).find((item) => item.method === 'POST');
     expect(await request!.json()).toEqual({ token: TOKEN, password: PASSWORD });

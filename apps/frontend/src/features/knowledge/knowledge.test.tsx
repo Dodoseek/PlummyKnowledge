@@ -7,6 +7,7 @@ import { AppProviders } from '../../app/providers/AppProviders';
 import { routes } from '../../app/routes';
 import { makeStore } from '../../app/store/store';
 import {
+  accountMenuItem,
   ADMIN_SESSION,
   INITIALIZED,
   jsonResponse,
@@ -120,7 +121,7 @@ describe('knowledge bases list', () => {
     expect(within(row).getByText('1 failed')).toBeInTheDocument();
     expect(within(row).getByText('read')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Create knowledge base' })).not.toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Knowledge bases' })).toBeInTheDocument();
+    expect(accountMenuItem('Documents')).toHaveAttribute('href', '/knowledge-bases');
   });
 
   it('explains an empty list for a user without access', async () => {

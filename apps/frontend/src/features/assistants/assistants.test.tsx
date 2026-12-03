@@ -7,6 +7,7 @@ import { AppProviders } from '../../app/providers/AppProviders';
 import { routes } from '../../app/routes';
 import { makeStore } from '../../app/store/store';
 import {
+  accountMenuItem,
   ADMIN_SESSION,
   INITIALIZED,
   jsonResponse,
@@ -157,8 +158,8 @@ describe('assistants for a member', () => {
     expect(cards).toHaveLength(1);
     expect(within(cards[0]!).getByText('HR helper')).toBeInTheDocument();
     expect(screen.queryByText('Hidden')).not.toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Assistants' })).toHaveAttribute('href', '/assistants');
-    expect(screen.queryByRole('link', { name: 'Manage assistants' })).not.toBeInTheDocument();
+    expect(accountMenuItem('Documents')).toHaveAttribute('href', '/knowledge-bases');
+    expect(accountMenuItem('Administration')).toBeNull();
   });
 
   it('explains an empty list', async () => {

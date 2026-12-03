@@ -15,7 +15,7 @@ import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { toApiError } from '../../shared/api/errors';
 import { ApiErrorAlert } from '../../shared/components/ApiErrorAlert';
 import { PageSpinner } from '../../shared/components/PageSpinner';
-import { useViewSourceQuery, type SourceView } from '../chat/chatApi';
+import { useViewSourceQuery, type SourceAddress, type SourceView } from '../chat/chatApi';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -54,7 +54,7 @@ function Passage({ text, cited = false }: { text: string; cited?: boolean }) {
       borderRadius="md"
       borderLeftWidth={cited ? '4px' : '0'}
       borderColor="brand.500"
-      {...(cited ? { bg: 'yellow.50', _dark: { bg: 'gray.700' } } : { color: 'gray.500' })}
+      {...(cited ? { bg: 'bg.highlight' } : { color: 'fg.subtle' })}
       data-testid={cited ? 'cited-passage' : 'context-passage'}
     >
       {text}
@@ -64,13 +64,10 @@ function Passage({ text, cited = false }: { text: string; cited?: boolean }) {
 
 /**
  * The cited passage with two neighbours on each side (API_CONTRACTS.md §2.11). The backend checks access to
- * the document on every request, so a citation seen earlier opens only while access lasts.
+ * the document on every request, so a citation seen earlier opens only while access lasts. Used by the viewer
+ * page and by the source panel of the chat.
  */
-export function SourceViewerPage() {
-  const navigate = useNavigate();
-  const { documentId = '', versionId = '' } = useParams();
-  const [searchParams] = useSearchParams();
-  const chunkId = searchParams.get('chunk') ?? '';
+export function SourceContent({ documentId, versionId, chunkId }: SourceAddress) {
   const valid = [documentId, versionId, chunkId].every((id) => UUID.test(id));
   const view = useViewSourceQuery({ documentId, versionId, chunkId }, { skip: !valid });
 
@@ -135,6 +132,15 @@ export function SourceViewerPage() {
     );
   }
 
+  return body;
+}
+
+/** The viewer page: a direct link to a cited passage (it also opens from the chat's source panel). */
+export function SourceViewerPage() {
+  const navigate = useNavigate();
+  const { documentId = '', versionId = '' } = useParams();
+  const [searchParams] = useSearchParams();
+  const chunkId = searchParams.get('chunk') ?? '';
   return (
     <Stack spacing={4}>
       <Box>
@@ -148,7 +154,7 @@ export function SourceViewerPage() {
           ← Back
         </Button>
       </Box>
-      {body}
+      <SourceContent documentId={documentId} versionId={versionId} chunkId={chunkId} />
     </Stack>
   );
 }

@@ -141,6 +141,15 @@ export function viewerPath(citation: Pick<Citation, 'document_id' | 'document_ve
   return `/viewer/documents/${ids[0]}/versions/${ids[1]}?chunk=${ids[2]}`;
 }
 
+/** The viewer address of a citation (its IDs only). */
+export function sourceAddress(citation: Pick<Citation, 'document_id' | 'document_version_id' | 'chunk_id'>) {
+  return {
+    documentId: citation.document_id,
+    versionId: citation.document_version_id,
+    chunkId: citation.chunk_id,
+  };
+}
+
 /** Where a citation points inside its document, for display. */
 export function citationPlace(citation: Citation): string | null {
   const parts = [

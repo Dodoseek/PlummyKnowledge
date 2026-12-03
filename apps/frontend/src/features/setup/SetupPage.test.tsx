@@ -50,13 +50,14 @@ describe('SetupPage', () => {
         return jsonResponse(SESSION, 201);
       },
       'GET /auth/me': jsonResponse(SESSION),
-      'GET /health/ready': jsonResponse({ status: 'ready' }),
+      'GET /assistants': jsonResponse({ items: [], next_cursor: null, has_more: false }),
     });
     const { router, store } = renderSetup();
     await fill();
 
     await waitFor(() => {
-      expect(router.state.location.pathname).toBe('/');
+      // The app opens on the chat.
+      expect(router.state.location.pathname).toBe('/chat');
     });
     const request = fetchMock.mock.calls.map(requestOf).find((r) => r.method === 'POST');
     expect(await request!.json()).toEqual({

@@ -30,17 +30,45 @@ function renderAt(path: string) {
 }
 
 describe('routes', () => {
-  it('renders the home page with system status for a signed-in user', async () => {
+  it('opens the chat right after sign-in', async () => {
     mockApi({
       'GET /setup/status': jsonResponse(INITIALIZED),
       'GET /auth/me': jsonResponse(SESSION),
+      'GET /assistants': jsonResponse({ items: [], next_cursor: null, has_more: false }),
+    });
+    const router = renderAt('/');
+    expect(await screen.findByTestId('no-assistants')).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/chat');
+    expect(screen.getByTestId('current-user')).toHaveTextContent('First Admin');
+    expect(screen.getByTestId('app-version').textContent).toMatch(/^v\d+\.\d+\.\d+/);
+  });
+
+  it('opens the documents for a user who cannot chat', async () => {
+    mockApi({
+      'GET /setup/status': jsonResponse(INITIALIZED),
+      'GET /auth/me': jsonResponse({ ...SESSION, permissions: [] }),
+      'GET /knowledge-bases': jsonResponse({ items: [], next_cursor: null, has_more: false }),
+    });
+    const router = renderAt('/');
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/knowledge-bases');
+    });
+    expect(screen.queryByRole('link', { name: 'Back to chat' })).toBeNull();
+  });
+
+  it('shows the system status on the administration page', async () => {
+    mockApi({
+      'GET /setup/status': jsonResponse(INITIALIZED),
+      'GET /auth/me': jsonResponse({ ...SESSION, permissions: ['chat.use', 'jobs.read'] }),
       'GET /health/ready': jsonResponse({ status: 'ready' }),
     });
-    renderAt('/');
+    renderAt('/admin');
     expect(await screen.findByRole('heading', { name: 'System status' })).toBeInTheDocument();
-    expect(screen.getByTestId('app-version').textContent).toMatch(/^v\d+\.\d+\.\d+/);
     expect(await screen.findByTestId('readiness-status')).toHaveTextContent('Ready');
-    expect(screen.getByTestId('current-user')).toHaveTextContent('First Admin');
+    // Only the sections the session may open are linked.
+    expect(screen.getByRole('link', { name: 'Jobs' })).toHaveAttribute('href', '/admin/jobs');
+    expect(screen.queryByRole('link', { name: 'Users' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'Back to chat' })).toHaveAttribute('href', '/chat');
   });
 
   it('sends an anonymous user to the login page and keeps the target', async () => {
@@ -88,14 +116,15 @@ describe('routes', () => {
     const fetchMock = mockApi({
       'GET /setup/status': jsonResponse(INITIALIZED),
       'GET /auth/me': () => (signedIn ? jsonResponse(SESSION) : problem(401, 'unauthenticated')),
-      'GET /health/ready': jsonResponse({ status: 'ready' }),
+      'GET /assistants': jsonResponse({ items: [], next_cursor: null, has_more: false }),
       'POST /auth/logout': () => {
         signedIn = false;
         return new Response(null, { status: 204 });
       },
     });
-    const router = renderAt('/');
-    await userEvent.click(await screen.findByRole('button', { name: 'Sign out' }));
+    const router = renderAt('/chat');
+    await userEvent.click(await screen.findByTestId('current-user'));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Sign out' }));
 
     await waitFor(() => {
       expect(router.state.location.pathname).toBe('/login');

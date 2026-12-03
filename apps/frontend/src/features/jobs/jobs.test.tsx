@@ -7,6 +7,7 @@ import { AppProviders } from '../../app/providers/AppProviders';
 import { routes } from '../../app/routes';
 import { makeStore } from '../../app/store/store';
 import {
+  accountMenuItem,
   ADMIN_SESSION,
   INITIALIZED,
   jsonResponse,
@@ -86,7 +87,7 @@ describe('jobs page', () => {
   it('is hidden from a member and requests no jobs', async () => {
     const fetchMock = renderAt('/admin/jobs', MEMBER_SESSION);
     expect(await screen.findByText(/do not have permission to view this page/)).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'Jobs' })).not.toBeInTheDocument();
+    expect(accountMenuItem('Administration')).toBeNull();
     expect(urlsOf(fetchMock, 'GET', '/jobs')).toHaveLength(0);
   });
 
@@ -100,7 +101,8 @@ describe('jobs page', () => {
         ingestion('j-done', 'succeeded'),
       ]),
     });
-    expect(await screen.findByRole('link', { name: 'Jobs' })).toBeInTheDocument();
+    await screen.findByTestId('current-user');
+    expect(accountMenuItem('Administration')).toHaveAttribute('href', '/admin');
     const rows = await screen.findAllByTestId('job-row');
     expect(rows).toHaveLength(5);
     const [failed, queued, cancelled, deleted, done] = rows as [

@@ -156,16 +156,19 @@ with `docker compose down`; remove its data with `docker compose down -v`.
    docker compose run --rm migrate cat /var/lib/plummy/bootstrap/setup-token
    ```
 
-2. **AI providers**: add a provider, test the connection and add a chat model. A local model such as Ollama must
-   first be allowed in the configuration file ([DEPLOYMENT.md §7.3](docs/DEPLOYMENT.md)).
-3. **AI providers → Embedding profiles**: create a profile on an embedding model.
-4. **Knowledge bases**: create a knowledge base, upload documents and wait for `indexed`; grant access to users or
+   The app opens on the chat. Settings are in the account menu at the bottom of the sidebar: **Documents** and
+   **Administration**.
+2. **Administration → AI providers**: add a provider, test the connection and add a chat model. A local model such
+   as Ollama must first be allowed in the configuration file ([DEPLOYMENT.md §7.3](docs/DEPLOYMENT.md)).
+3. **Administration → Embedding profiles**: create a profile on an embedding model.
+4. **Documents**: create a knowledge base, upload documents and wait for `indexed`; grant access to users or
    groups.
-5. **Manage assistants**: create an assistant with a model, an embedding profile and knowledge bases. A user sees
-   an assistant only with access to **all** of its knowledge bases
+5. **Administration → Assistants**: create an assistant with a model, an embedding profile and knowledge bases. A
+   user sees an assistant only with access to **all** of its knowledge bases
    ([ADR-005](docs/adr/0005-assistant-access-model.md)).
-6. **Users**: invite people; an activation link is shown once ([ADR-015](docs/adr/0015-user-activation-links.md)).
-7. **Chat**: ask a question. Numbers in square brackets open the cited passage.
+6. **Administration → Users**: invite people; an activation link is shown once
+   ([ADR-015](docs/adr/0015-user-activation-links.md)).
+7. **New chat**: ask a question. Numbers next to the answer open the cited passage.
 
 ## Production
 
