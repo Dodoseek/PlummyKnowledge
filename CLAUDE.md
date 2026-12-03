@@ -346,7 +346,7 @@ E2E (Playwright, `apps/e2e`): отдельный Compose-проект без о�
 
 ```bash
 export COMPOSE_PROJECT_NAME=plummy-e2e COMPOSE_FILE=compose.yaml:compose.e2e.yaml COMPOSE_PROFILES=e2e
-docker compose up --build --detach --wait backend worker worker-ingestion scheduler frontend fake-llm fake-google fake-microsoft
+docker compose up --build --detach --wait backend worker worker-ingestion scheduler frontend fake-llm fake-google fake-microsoft fake-oidc
 docker compose run --rm -T e2e                                  # tsc + playwright test (Chromium)
 docker compose down --volumes
 ```

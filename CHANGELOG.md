@@ -27,6 +27,9 @@ separately.
 - The login page offers "Sign in with …" when the identity provider is configured, explains refused sign-ins and
   hides the password form when password sign-in is off. The user page shows the password state and the linked
   identities with an Unlink action; `/account` shows how each session was opened.
+- Guide [docs/guides/sso.md](docs/guides/sso.md): registering the client in Keycloak, Google Workspace and
+  Microsoft Entra ID, configuration, rollout and troubleshooting. Known limitation: Entra ID does not issue the
+  `email_verified` claim, so a first sign-in through Entra ID is refused.
 
 ### Changed
 

@@ -8,6 +8,7 @@ export const BASE_URL = process.env.E2E_BASE_URL ?? 'http://localhost:5173';
 export const FAKE_LLM_URL = process.env.E2E_FAKE_LLM_URL ?? 'http://fake-llm:8080';
 export const FAKE_GOOGLE_URL = process.env.E2E_FAKE_GOOGLE_URL ?? 'http://fake-google:8080';
 export const FAKE_MICROSOFT_URL = process.env.E2E_FAKE_MICROSOFT_URL ?? 'http://fake-microsoft:8080';
+export const FAKE_OIDC_URL = process.env.E2E_FAKE_OIDC_URL ?? 'http://fake-oidc:8080';
 
 /**
  * Test accounts of the e2e instance only. The administrator is created by the first run on a fresh stack
@@ -72,6 +73,16 @@ export class Api {
     await expectOk(session);
     const body = (await session.json()) as { csrf_token: string };
     return new Api(context, body.csrf_token);
+  }
+
+  /** An API client on a session saved by the global setup (no new sign-in, so no login rate limit). */
+  static async fromSessionFile(file: string): Promise<Api> {
+    const context = await request.newContext({
+      baseURL: BASE_URL,
+      extraHTTPHeaders: { Origin: BASE_URL },
+      storageState: file,
+    });
+    return Api.from(context, await context.get('/api/v1/auth/me'));
   }
 
   static async login(email: string, password: string): Promise<Api> {

@@ -359,7 +359,10 @@ RP-initiated logout — вне фазы.
   раздел `auth` в `system/settings`, CLI `oidc check`, переменные в `compose.prod.yaml`; `test_oidc_api.py`), 14.5
   (`GET`/`DELETE /users/{id}/identities` с отзывом OIDC-сессий, `User.has_password`; кнопка входа через IdP и
   сообщения `/login?error=` на `/login`, скрытие формы пароля, раздел Sign-in в карточке пользователя, способ входа
-  сессий и отключённый пароль на `/account`).
+  сессий и отключённый пароль на `/account`), 14.6 (`deploy/e2e/fake_oidc.py` — discovery, JWKS, ID token `RS256`,
+  PKCE; `apps/e2e/tests/sso.spec.ts` в CI — вход приглашённого, отвязка завершает OIDC-сессию, отказ, незнакомый и
+  неподтверждённый email, коды и токены IdP не попадают в браузер; руководство `docs/guides/sso.md`; выявлено:
+  Entra ID не выдаёт `email_verified`, первый вход через него отклоняется).
 - **Выход:** вход через корпоративный IdP с E2E в CI; **релиз 1.1.0**.
 
 ## 3. Релизы (§19)

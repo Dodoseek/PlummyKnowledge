@@ -131,12 +131,15 @@ redirect URI и PKCE и Drive v3 с фиксированным деревом; b
 `[connectors.google_drive]` тестового `CONFIG_FILE`, браузер открывает страницу согласия фейка по имени сервиса. С
 Фазы 10 рядом работает `fake-microsoft` (`deploy/e2e/fake_microsoft.py`, только stdlib): Entra ID одного tenant
 (PKCE, client secret, ротация refresh token) и Microsoft Graph с сайтом, библиотекой и delta; backend и worker
-получают `MICROSOFT_OAUTH_*` фейка и адреса из секции `[connectors.microsoft_365]`. Всё это — тестовая
-инфраструктура, в production не используется.
+получают `MICROSOFT_OAUTH_*` фейка и адреса из секции `[connectors.microsoft_365]`. С Фазы 14 там же работает
+`fake-oidc` (`deploy/e2e/fake_oidc.py`, только stdlib): OpenID Connect provider входа с discovery, JWKS и ID token
+`RS256` (ключ генерируется при старте), PKCE и client secret; backend получает `OIDC_*` фейка (`link_only`), запись
+allowlist с назначением `identity`, а тест выбирает на странице фейка email, его подтверждение или отказ. Всё это —
+тестовая инфраструктура, в production не используется.
 
 ```bash
 export COMPOSE_PROJECT_NAME=plummy-e2e COMPOSE_FILE=compose.yaml:compose.e2e.yaml COMPOSE_PROFILES=e2e
-docker compose up --build --detach --wait backend worker worker-ingestion scheduler frontend fake-llm fake-google fake-microsoft
+docker compose up --build --detach --wait backend worker worker-ingestion scheduler frontend fake-llm fake-google fake-microsoft fake-oidc
 docker compose run --rm -T e2e
 docker compose down --volumes
 ```
@@ -473,6 +476,9 @@ Client secret Entra имеет срок действия: продлите ег�
    IdP. Если IdP недоступен: вернуть `PASSWORD_LOGIN_ENABLED=true`, перезапустить `backend`, при необходимости
    `plummy.cli admin reset-password`.
 6. Пользователя, заблокированного в IdP, отключите и в Users: блокировка в IdP не завершает уже выданные сессии.
+
+Пошаговая настройка Keycloak, Google Workspace и Entra ID — [docs/guides/sso.md](guides/sso.md). Ограничение:
+Entra ID не выдаёт claim `email_verified`, поэтому первый вход через Entra ID отклоняется (`oidc_email_unverified`).
 
 ## 8. TLS и Nginx (реализовано, шаг 11.2)
 

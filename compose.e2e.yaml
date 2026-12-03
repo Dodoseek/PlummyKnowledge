@@ -1,13 +1,13 @@
 # PlummyKnowledge — end-to-end tests (Playwright) against the dev stack and a fake OpenAI-compatible provider.
 #
 #   docker compose -p plummy-e2e -f compose.yaml -f compose.e2e.yaml --profile e2e up --build --detach --wait \
-#     backend worker worker-ingestion scheduler frontend fake-llm fake-google fake-microsoft
+#     backend worker worker-ingestion scheduler frontend fake-llm fake-google fake-microsoft fake-oidc
 #   docker compose -p plummy-e2e -f compose.yaml -f compose.e2e.yaml --profile e2e run --rm e2e
 #   docker compose -p plummy-e2e -f compose.yaml -f compose.e2e.yaml --profile e2e down --volumes
 #
 # Use its own project name (-p): the tests create the first administrator of a fresh instance. Nothing here is
-# for production: the fake provider, the fake Google and Microsoft, their allowlist entries, the OAuth clients of
-# the fakes (test values, not real Google or Entra clients) and the test runner exist only in this file.
+# for production: the fake provider, the fake Google, Microsoft and identity provider, their allowlist entries, the
+# OAuth and OIDC clients of the fakes (test values, not real clients) and the test runner exist only in this file.
 
 x-fake-oauth-clients: &fake-oauth-clients
   GOOGLE_OAUTH_CLIENT_ID: e2e-client.apps.googleusercontent.com
@@ -16,13 +16,22 @@ x-fake-oauth-clients: &fake-oauth-clients
   MICROSOFT_OAUTH_CLIENT_ID: 00000000-0000-4000-8000-0000000e2e01
   MICROSOFT_OAUTH_CLIENT_SECRET: e2e-fake-microsoft-client-value
 
+# Sign-in through the fake identity provider (ADR-026): link_only, so only invited users get in. Password
+# sign-in stays on for the other tests.
+x-fake-oidc-client: &fake-oidc-client
+  OIDC_ISSUER: http://fake-oidc:8080
+  OIDC_CLIENT_ID: plummy-e2e
+  OIDC_CLIENT_SECRET: e2e-fake-oidc-client-value
+  OIDC_DISPLAY_NAME: E2E SSO
+  OIDC_PROVISIONING: link_only
+
 services:
   # API and worker reach the fake provider through the network allowlist (ADR-007), like a local LLM.
   # No published ports: the e2e stack can run next to the dev stack; the runner reaches it from inside.
   backend:
     ports: !reset []
     environment:
-      <<: *fake-oauth-clients
+      <<: [*fake-oauth-clients, *fake-oidc-client]
       CONFIG_FILE: /etc/plummy/plummy.toml
     volumes:
       - ./deploy/e2e/plummy.toml:/etc/plummy/plummy.toml:ro
@@ -117,6 +126,31 @@ services:
       timeout: 3s
       retries: 10
 
+  # The organization's identity provider for the sign-in (ADR-026), reached like fake-google: the browser opens
+  # its sign-in page, the backend reads discovery and keys and exchanges the code through the allowlist.
+  fake-oidc:
+    profiles: [e2e]
+    image: python:3.13-slim
+    command: ["python", "/fake/fake_oidc.py"]
+    environment:
+      FAKE_OIDC_ISSUER: http://fake-oidc:8080
+      FAKE_OIDC_CLIENT_ID: plummy-e2e
+      FAKE_OIDC_CLIENT_SECRET: e2e-fake-oidc-client-value
+      FAKE_OIDC_REDIRECT_URI: http://localhost:5173/api/v1/auth/oidc/callback
+    volumes:
+      - ./deploy/e2e/fake_oidc.py:/fake/fake_oidc.py:ro
+    networks:
+      llm: {}
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=3)"
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
   # Playwright with its browsers. It runs in the frontend's network namespace: the browser opens
   # http://localhost:5173, the origin the backend trusts (PUBLIC_URL), exactly as on a developer machine.
   # The bootstrap volume is mounted read-only so that the global setup can create the first administrator.
@@ -131,6 +165,7 @@ services:
       E2E_FAKE_LLM_URL: http://fake-llm:8080
       E2E_FAKE_GOOGLE_URL: http://fake-google:8080
       E2E_FAKE_MICROSOFT_URL: http://fake-microsoft:8080
+      E2E_FAKE_OIDC_URL: http://fake-oidc:8080
       E2E_SETUP_TOKEN_FILE: /bootstrap/setup-token
     volumes:
       - ./apps/e2e:/e2e
@@ -147,6 +182,8 @@ services:
       fake-google:
         condition: service_healthy
       fake-microsoft:
+        condition: service_healthy
+      fake-oidc:
         condition: service_healthy
 
 networks:
