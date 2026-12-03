@@ -154,7 +154,10 @@ services:
     restart: unless-stopped
 
   redis:
-    image: redis:8.6-alpine
+    # redis:8.6-alpine with the Alpine security updates published after it was built.
+    build:
+      context: deploy/redis
+    image: ${PLUMMY_IMAGE_PREFIX:-plummy}/redis:${PLUMMY_IMAGE_TAG:-local}
     # requirepass, appendonly and save come from the secret file (deploy/prod/init-secrets.sh).
     command: ["redis-server", "/run/secrets/redis_conf"]
     secrets: [redis_conf]
@@ -179,7 +182,10 @@ services:
   # admin API listens on the loopback only; s3-init shares this container's network namespace to reach it.
   s3:
     profiles: [s3]
-    image: versity/versitygw:v1.11.0
+    # versity/versitygw:v1.11.0 with the Alpine security updates published after it was built.
+    build:
+      context: deploy/versitygw
+    image: ${PLUMMY_IMAGE_PREFIX:-plummy}/versitygw:${PLUMMY_IMAGE_TAG:-local}
     entrypoint:
       - sh
       - -c
@@ -211,7 +217,9 @@ services:
   # One-shot: the application's S3 account (role "user": only its own bucket) and the bucket. Idempotent.
   s3-init:
     profiles: [s3]
-    image: versity/versitygw:v1.11.0
+    build:
+      context: deploy/versitygw
+    image: ${PLUMMY_IMAGE_PREFIX:-plummy}/versitygw:${PLUMMY_IMAGE_TAG:-local}
     entrypoint: ["sh", "/plummy/s3-init.sh"]
     environment:
       S3_BUCKET: ${S3_BUCKET:-plummy-documents}

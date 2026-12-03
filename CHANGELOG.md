@@ -37,6 +37,14 @@ separately.
   `oidc`), and sessions record their sign-in method. Migration `0018` adds the `user_identities` table and
   `sessions.auth_method`; existing sessions are password sign-ins.
 
+### Security
+
+- The Redis and bundled S3 server images of `compose.prod.yaml` are now built from `deploy/redis/Dockerfile` and
+  `deploy/versitygw/Dockerfile`: `redis:8.6-alpine` and `versity/versitygw:v1.11.0` with the Alpine security
+  updates published after them, which fixes BusyBox CVE-2026-140044 and the OpenSSL findings CVE-2026-107494 and
+  CVE-2026-124709. Redis and versitygw stay at the same versions; `docker compose ... up -d --build` builds them.
+- The frontend's build tooling uses `cross-spawn` 7.1.2 (GHSA-ghv9-86vm-4v8m); it is not part of the served bundle.
+
 ## [1.0.1] - 2026-11-30
 
 ### Security

@@ -753,7 +753,9 @@ Backend-тесты всех сценариев запускаются одной
   Собственные образы (`backend`, `worker-ingestion`, `web`) исключений не имеют: при сборке они ставят обновления
   безопасности базового образа, pip из них удалён. `postgres` собирается из `pgvector/pgvector` с обновлениями пакетов
   Debian (`deploy/postgres/Dockerfile`, пакеты PostgreSQL зафиксированы на версии базового образа); исключения у него —
-  только для бинарников базового образа (gosu). Исключения для сторонних образов — `deploy/trivy/<образ>.trivyignore`,
+  только для бинарников базового образа (gosu). Так же `redis` и `versitygw` собираются из `redis:8.6-alpine` и
+  `versity/versitygw:v1.11.0` с обновлениями пакетов Alpine (`deploy/redis/Dockerfile`, `deploy/versitygw/Dockerfile`):
+  сам Redis и versitygw остаются версиями тега. Исключения для сторонних образов — `deploy/trivy/<образ>.trivyignore`,
   каждое с обоснованием в комментарии и сроком `exp:` не дальше года (`scripts/tests/test_image_scan.py`); по
   истечении срока находка снова останавливает CI. Скрипт можно запустить на сервере инсталляции.
 - **Security reporting:** `SECURITY.md` с процессом ответственного раскрытия (§4, §13 Фаза 13).

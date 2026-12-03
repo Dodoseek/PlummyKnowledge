@@ -2,10 +2,11 @@
 # Scan the images of the production stack with Trivy (SECURITY_MODEL §19, Phase 12.6).
 #
 #   sh deploy/scripts/scan-images.sh                 # every image of compose.prod.yaml (profile s3)
-#   sh deploy/scripts/scan-images.sh plummy/web:local redis:8.6-alpine
+#   sh deploy/scripts/scan-images.sh plummy/web:local plummy/redis:local
 #
 # Fails on a CRITICAL or HIGH vulnerability that has a fixed version: rebuild the image (our Dockerfiles take
-# the security updates of their base images, deploy/postgres/Dockerfile those of pgvector/pgvector) or move the
+# the security updates of their base images; deploy/postgres, deploy/redis and deploy/versitygw those of their
+# third-party base) or move the
 # tag of a third-party image. A finding that does not
 # apply goes into deploy/trivy/<image name>.trivyignore with the reason and an expiry date (`exp:`), after
 # which Trivy reports it again and the exception is reviewed. Without arguments the images come from
