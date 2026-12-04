@@ -13,6 +13,8 @@ import {
   Input,
   NumberInput,
   NumberInputField,
+  Radio,
+  RadioGroup,
   Select,
   SimpleGrid,
   Stack,
@@ -37,6 +39,7 @@ import { Pager } from '../admin/components';
 import { useCursorPager } from '../admin/useCursorPager';
 import { PERMISSIONS, useHasPermission } from '../auth/permissions';
 import { RequirePermission } from '../auth/RequirePermission';
+import { PRESET_TIERS, presetsFor, type PresetTier } from './embeddingPresets';
 import { TestOutcome } from './components';
 import {
   EMBEDDING_PROVIDER_TYPES,
@@ -67,6 +70,8 @@ function CreateProfileForm({ providers }: { providers: Provider[] }) {
   );
   const [name, setName] = useState('');
   const [providerId, setProviderId] = useState('');
+  // A tier fills the model fields from a preset; editing any of them switches to custom settings.
+  const [choice, setChoice] = useState<PresetTier | 'custom'>('balanced');
   const [modelId, setModelId] = useState('');
   const [dimensions, setDimensions] = useState('');
   const [metric, setMetric] = useState<DistanceMetric>('cosine');
@@ -74,21 +79,42 @@ function CreateProfileForm({ providers }: { providers: Provider[] }) {
   const apiError = error === undefined ? undefined : toApiError(error);
   const fields = fieldErrorsByName(apiError, lookup);
   const selectedProvider = providerId !== '' ? providerId : (candidates[0]?.id ?? '');
+  const provider = candidates.find((candidate) => candidate.id === selectedProvider);
+  const presets = presetsFor(provider?.provider_type);
+  const preset = presets !== undefined && choice !== 'custom' ? presets[choice] : undefined;
+  const effective = {
+    modelId: preset?.modelId ?? modelId.trim(),
+    dimensions: preset?.dimensions ?? Number(dimensions),
+    metric: preset?.metric ?? metric,
+    normalize: preset?.normalize ?? normalize,
+  };
+  const suggestedName =
+    provider !== undefined && effective.modelId !== '' ? `${provider.name} · ${effective.modelId}` : '';
+  const toCustom = () => {
+    if (preset !== undefined) {
+      setModelId(preset.modelId);
+      setDimensions(String(preset.dimensions));
+      setMetric(preset.metric);
+      setNormalize(preset.normalize);
+    }
+    setChoice('custom');
+  };
 
   const onSubmit = async (event: FormEvent) => {
     event.preventDefault();
     try {
       await createProfile({
-        name: name.trim(),
+        name: name.trim() !== '' ? name.trim() : suggestedName,
         provider_id: selectedProvider,
-        model_id: modelId.trim(),
-        dimensions: Number(dimensions),
-        distance_metric: metric,
-        normalize,
+        model_id: effective.modelId,
+        dimensions: effective.dimensions,
+        distance_metric: effective.metric,
+        normalize: effective.normalize,
       }).unwrap();
       setName('');
       setModelId('');
       setDimensions('');
+      setChoice('balanced');
     } catch {
       // Shown below.
     }
@@ -106,10 +132,11 @@ function CreateProfileForm({ providers }: { providers: Provider[] }) {
           <form onSubmit={(event) => void onSubmit(event)} noValidate>
             <Stack spacing={4}>
               <SimpleGrid columns={{ base: 1, md: 2 }} spacing={4}>
-                <FormControl isRequired isInvalid={fields.name !== undefined}>
+                <FormControl isRequired={suggestedName === ''} isInvalid={fields.name !== undefined}>
                   <FormLabel>{t('common.name')}</FormLabel>
                   <Input
                     value={name}
+                    placeholder={suggestedName}
                     onChange={(event) => {
                       setName(event.target.value);
                     }}
@@ -132,57 +159,109 @@ function CreateProfileForm({ providers }: { providers: Provider[] }) {
                   </Select>
                   <FormErrorMessage>{fields.provider_id}</FormErrorMessage>
                 </FormControl>
-                <FormControl isRequired isInvalid={fields.model_id !== undefined}>
-                  <FormLabel>{t('provider.modelId')}</FormLabel>
-                  <Input
-                    value={modelId}
-                    placeholder="text-embedding-3-small"
-                    onChange={(event) => {
-                      setModelId(event.target.value);
-                    }}
-                  />
-                  <FormErrorMessage>{fields.model_id}</FormErrorMessage>
-                </FormControl>
-                <FormControl isRequired isInvalid={fields.dimensions !== undefined}>
-                  <FormLabel>{t('profiles.dimensions')}</FormLabel>
-                  <NumberInput
-                    min={1}
-                    max={4000}
-                    value={dimensions}
-                    onChange={(value) => {
-                      setDimensions(value);
-                    }}
-                  >
-                    <NumberInputField />
-                  </NumberInput>
-                  <FormErrorMessage>{fields.dimensions}</FormErrorMessage>
-                  <FormHelperText>{t('profiles.dimensionsHint')}</FormHelperText>
-                </FormControl>
-                <FormControl>
-                  <FormLabel>{t('profiles.metric')}</FormLabel>
-                  <Select
-                    value={metric}
-                    onChange={(event) => {
-                      setMetric(event.target.value as DistanceMetric);
-                    }}
-                  >
-                    {METRICS.map((item) => (
-                      <option key={item.value} value={item.value}>
-                        {t(item.label)}
-                      </option>
-                    ))}
-                  </Select>
-                </FormControl>
-                <Checkbox
-                  alignSelf="flex-end"
-                  isChecked={normalize}
-                  onChange={(event) => {
-                    setNormalize(event.target.checked);
-                  }}
-                >
-                  {t('profiles.normalize')}
-                </Checkbox>
               </SimpleGrid>
+              {presets === undefined ? (
+                <Text fontSize="sm" color="gray.500">
+                  {t('profiles.noPresets')}
+                </Text>
+              ) : (
+                <FormControl as="fieldset">
+                  <FormLabel as="legend">{t('profiles.choice')}</FormLabel>
+                  <RadioGroup
+                    value={choice}
+                    onChange={(value) => {
+                      if (value === 'custom') toCustom();
+                      else setChoice(value as PresetTier);
+                    }}
+                  >
+                    <HStack spacing={6} flexWrap="wrap">
+                      {PRESET_TIERS.map((tier) => (
+                        <Radio key={tier} value={tier}>
+                          {t(`presetTier.${tier}`)}
+                        </Radio>
+                      ))}
+                      <Radio value="custom">{t('profiles.custom')}</Radio>
+                    </HStack>
+                  </RadioGroup>
+                  {preset !== undefined && (
+                    <Stack spacing={1} mt={2} data-testid="preset-summary">
+                      <Text fontSize="sm">
+                        {t('profiles.presetSummary', {
+                          model: preset.modelId,
+                          dimensions: preset.dimensions,
+                        })}
+                      </Text>
+                      <Text fontSize="sm" color="gray.500">
+                        {t(preset.note)}
+                      </Text>
+                      {provider?.provider_type === 'ollama' && (
+                        <Text fontSize="sm" color="gray.500">
+                          {t('profiles.pullFirst', { command: `ollama pull ${preset.modelId}` })}
+                        </Text>
+                      )}
+                    </Stack>
+                  )}
+                  {preset === undefined && (
+                    <Text fontSize="sm" color="gray.500" mt={2}>
+                      {t('profiles.customHint')}
+                    </Text>
+                  )}
+                </FormControl>
+              )}
+              {preset === undefined && (
+                <SimpleGrid columns={{ base: 1, md: 2 }} spacing={4}>
+                  <FormControl isRequired isInvalid={fields.model_id !== undefined}>
+                    <FormLabel>{t('provider.modelId')}</FormLabel>
+                    <Input
+                      value={modelId}
+                      placeholder="text-embedding-3-small"
+                      onChange={(event) => {
+                        setModelId(event.target.value);
+                      }}
+                    />
+                    <FormErrorMessage>{fields.model_id}</FormErrorMessage>
+                  </FormControl>
+                  <FormControl isRequired isInvalid={fields.dimensions !== undefined}>
+                    <FormLabel>{t('profiles.dimensions')}</FormLabel>
+                    <NumberInput
+                      min={1}
+                      max={4000}
+                      value={dimensions}
+                      onChange={(value) => {
+                        setDimensions(value);
+                      }}
+                    >
+                      <NumberInputField />
+                    </NumberInput>
+                    <FormErrorMessage>{fields.dimensions}</FormErrorMessage>
+                    <FormHelperText>{t('profiles.dimensionsHint')}</FormHelperText>
+                  </FormControl>
+                  <FormControl>
+                    <FormLabel>{t('profiles.metric')}</FormLabel>
+                    <Select
+                      value={metric}
+                      onChange={(event) => {
+                        setMetric(event.target.value as DistanceMetric);
+                      }}
+                    >
+                      {METRICS.map((item) => (
+                        <option key={item.value} value={item.value}>
+                          {t(item.label)}
+                        </option>
+                      ))}
+                    </Select>
+                  </FormControl>
+                  <Checkbox
+                    alignSelf="flex-end"
+                    isChecked={normalize}
+                    onChange={(event) => {
+                      setNormalize(event.target.checked);
+                    }}
+                  >
+                    {t('profiles.normalize')}
+                  </Checkbox>
+                </SimpleGrid>
+              )}
               <Text fontSize="sm" color="gray.500">
                 {t('profiles.immutableHint')}
               </Text>

@@ -80,6 +80,10 @@ separately.
   object types, and one-click filters for a person or an object. `GET /api/v1/audit/events` returns `actor` and
   `target_label` and takes the `actor` filter; documents, sources, conversations and jobs are never named.
 
+- The embedding profile form offers presets for OpenAI and Ollama: "Cheapest", "Best value" (chosen from the
+  start) and "Best quality" fill the model, its vector size and the metric, with a note on price, quality and
+  languages; "Custom settings" keeps the manual fields. The name defaults to the provider and the model.
+
 ### Changed
 
 - The link at the top of the account, documents and administration pages leads one level up instead of always

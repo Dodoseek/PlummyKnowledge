@@ -246,6 +246,53 @@ describe('AI providers pages', () => {
 });
 
 describe('embedding profiles page', () => {
+  it.each([
+    ['openai', 'Cheapest', 'text-embedding-3-small', 1536],
+    ['openai', 'Best value', 'text-embedding-3-small', 1536],
+    ['openai', 'Best quality', 'text-embedding-3-large', 3072],
+    ['ollama', 'Cheapest', 'nomic-embed-text', 768],
+    ['ollama', 'Best value', 'bge-m3', 1024],
+    ['ollama', 'Best quality', 'qwen3-embedding:4b', 2560],
+  ])(
+    'creates a %s profile from the "%s" preset without typing anything',
+    async (type, tier, model, dimensions) => {
+      const user = userEvent.setup();
+      const provider = type === 'ollama' ? OLLAMA : PROVIDER;
+      const { fetchMock } = renderAt('/admin/embedding-profiles', PROVIDER_ADMIN, {
+        'GET /embedding-profiles': page([]),
+        'GET /providers': page([provider]),
+        'POST /embedding-profiles': jsonResponse(PROFILE, 201),
+      });
+      // "Best value" is chosen from the start.
+      expect(await screen.findByRole('radio', { name: 'Best value' })).toBeChecked();
+      await user.click(screen.getByRole('radio', { name: tier }));
+      expect(screen.getByTestId('preset-summary')).toHaveTextContent(model);
+      expect(screen.queryByRole('spinbutton', { name: /^Dimensions/ })).not.toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'Add profile' }));
+      await waitFor(async () => {
+        const [body] = await Promise.all(bodiesOf(fetchMock, 'POST', '/embedding-profiles'));
+        expect(body).toEqual({
+          name: `${provider.name} · ${model}`,
+          provider_id: provider.id,
+          model_id: model,
+          dimensions,
+          distance_metric: 'cosine',
+          normalize: true,
+        });
+      });
+    },
+  );
+
+  it('offers no presets for an OpenAI-compatible server', async () => {
+    renderAt('/admin/embedding-profiles', PROVIDER_ADMIN, {
+      'GET /embedding-profiles': page([]),
+      'GET /providers': page([{ ...PROVIDER, provider_type: 'openai_compatible', name: 'vLLM' }]),
+    });
+    expect(await screen.findByText(/can run any model: enter it yourself/)).toBeInTheDocument();
+    expect(screen.queryByRole('radio')).not.toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: /^Model ID/ })).toBeInTheDocument();
+  });
+
   it('creates a profile on an embedding-capable provider and tests its dimension', async () => {
     const user = userEvent.setup();
     const { fetchMock } = renderAt('/admin/embedding-profiles', PROVIDER_ADMIN, {
@@ -265,8 +312,14 @@ describe('embedding profiles page', () => {
     // Anthropic has no embeddings API: not offered
     expect(within(providerSelect).queryByRole('option', { name: 'Claude' })).not.toBeInTheDocument();
     await user.type(screen.getByRole('textbox', { name: /^Name/ }), 'Local 768');
+    // Custom settings: the preset's values stay in the fields to edit.
+    await user.click(screen.getByRole('radio', { name: 'Custom settings' }));
+    expect(screen.getByRole('textbox', { name: /^Model ID/ })).toHaveValue('bge-m3');
+    await user.clear(screen.getByRole('textbox', { name: /^Model ID/ }));
     await user.type(screen.getByRole('textbox', { name: /^Model ID/ }), 'nomic-embed-text');
+    await user.clear(screen.getByRole('spinbutton', { name: /^Dimensions/ }));
     await user.type(screen.getByRole('spinbutton', { name: /^Dimensions/ }), '768');
+    await user.click(screen.getByRole('checkbox', { name: 'Normalize vectors' }));
     await user.click(screen.getByRole('button', { name: 'Add profile' }));
     await waitFor(async () => {
       const [body] = await Promise.all(bodiesOf(fetchMock, 'POST', '/embedding-profiles'));
