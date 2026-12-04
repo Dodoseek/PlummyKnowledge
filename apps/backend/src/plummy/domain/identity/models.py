@@ -135,15 +135,48 @@ class UserIdentity:
     last_login_at: datetime | None = None
 
 
+# The email code of the setup wizard (ADR-028 §3).
+SETUP_CODE_TTL = timedelta(minutes=15)
+SETUP_CODE_MAX_ATTEMPTS = 5
+SETUP_CODE_RESEND_COOLDOWN = timedelta(seconds=60)
+
+
+class SetupCodeDelivery(StrEnum):
+    PENDING = "pending"  # queued: the worker issues and sends the code
+    SENT = "sent"
+    FAILED = "failed"  # the relay refused it for good: ask for a new code after fixing the mail settings
+
+
+class SetupCodeCheck(StrEnum):
+    ACCEPTED = "accepted"
+    NO_CODE = "no_code"  # none issued, used up or replaced
+    EXPIRED = "expired"
+    MISMATCH = "mismatch"
+
+
 @dataclass(slots=True)
 class InstanceState:
-    """The singleton row with the instance's setup state (ADR-006, DATABASE_SCHEMA.md §3.0)."""
+    """The singleton row with the instance's setup state (ADR-006, DATABASE_SCHEMA.md §3.0).
+
+    The ``setup_*`` fields are the progress of the setup wizard (ADR-028 §3): the administrator waiting for
+    the email code (the password only as its hash) and the code itself (only as its hash). They are cleared
+    when the instance is initialized.
+    """
 
     initialized_at: datetime | None
     initialized_by_user_id: UUID | None
     bootstrap_token_hash: bytes | None
     bootstrap_token_expires_at: datetime | None
     bootstrap_token_used_at: datetime | None
+    setup_admin_email: str | None = None
+    setup_admin_display_name: str | None = None
+    setup_admin_password_hash: str | None = None
+    setup_code_hash: bytes | None = None
+    setup_code_expires_at: datetime | None = None
+    setup_code_attempts: int = 0
+    setup_code_requested_at: datetime | None = None
+    setup_code_delivery: SetupCodeDelivery | None = None
+    setup_mail_verified_at: datetime | None = None  # a test message went out with the current settings
 
     @property
     def is_initialized(self) -> bool:
@@ -181,3 +214,79 @@ class InstanceState:
             self.bootstrap_token_used_at = now
         self.bootstrap_token_hash = None
         self.bootstrap_token_expires_at = None
+        self.setup_admin_email = None
+        self.setup_admin_display_name = None
+        self.setup_admin_password_hash = None
+        self._forget_code()
+        self.setup_code_requested_at = None
+        self.setup_code_delivery = None
+        self.setup_mail_verified_at = None
+
+    # --- the setup wizard (ADR-028 §3) ---
+
+    def set_pending_administrator(
+        self, *, email: str, display_name: str, password_hash: str, now: datetime
+    ) -> None:
+        """Every change asks for a new code: a code sent to another address must never confirm this one."""
+        if self.is_initialized:
+            raise ValueError("instance is already initialized")
+        self.setup_admin_email = email
+        self.setup_admin_display_name = display_name
+        self.setup_admin_password_hash = password_hash
+        self.request_code(now=now)
+
+    def code_cooldown_left(self, *, now: datetime) -> timedelta:
+        if self.setup_code_requested_at is None:
+            return timedelta(0)
+        return max(timedelta(0), self.setup_code_requested_at + SETUP_CODE_RESEND_COOLDOWN - now)
+
+    def request_code(self, *, now: datetime) -> None:
+        self._forget_code()
+        self.setup_code_requested_at = now
+        self.setup_code_delivery = SetupCodeDelivery.PENDING
+
+    def issue_code(self, code_hash: bytes, *, now: datetime) -> None:
+        self.setup_code_hash = code_hash
+        self.setup_code_expires_at = now + SETUP_CODE_TTL
+        self.setup_code_attempts = 0
+
+    def code_sent(self) -> None:
+        self.setup_code_delivery = SetupCodeDelivery.SENT
+
+    def code_failed(self) -> None:
+        self._forget_code()
+        self.setup_code_delivery = SetupCodeDelivery.FAILED
+
+    def check_code(self, code_hash: bytes, *, now: datetime) -> SetupCodeCheck:
+        """Constant-time comparison; the fifth wrong code (or an expired one) is forgotten for good."""
+        if self.setup_code_hash is None or self.setup_code_expires_at is None:
+            return SetupCodeCheck.NO_CODE
+        if now >= self.setup_code_expires_at:
+            self._forget_code()
+            return SetupCodeCheck.EXPIRED
+        if hmac.compare_digest(self.setup_code_hash, code_hash):
+            return SetupCodeCheck.ACCEPTED
+        return self._wrong_code()
+
+    def reject_malformed_code(self) -> SetupCodeCheck:
+        """Something that is not a code at all costs an attempt like a wrong code."""
+        if self.setup_code_hash is None:
+            return SetupCodeCheck.NO_CODE
+        return self._wrong_code()
+
+    def _wrong_code(self) -> SetupCodeCheck:
+        self.setup_code_attempts += 1
+        if self.setup_code_attempts >= SETUP_CODE_MAX_ATTEMPTS:
+            self._forget_code()
+        return SetupCodeCheck.MISMATCH
+
+    @property
+    def code_attempts_left(self) -> int:
+        if self.setup_code_hash is None:
+            return 0
+        return max(0, SETUP_CODE_MAX_ATTEMPTS - self.setup_code_attempts)
+
+    def _forget_code(self) -> None:
+        self.setup_code_hash = None
+        self.setup_code_expires_at = None
+        self.setup_code_attempts = 0

@@ -77,6 +77,14 @@ class InstanceStateModel(Base):
             "bootstrap_token_hash IS NULL OR octet_length(bootstrap_token_hash) = 32",
             name="bootstrap_token_hash_length",
         ),
+        CheckConstraint(
+            "setup_code_hash IS NULL OR octet_length(setup_code_hash) = 32", name="setup_code_hash_length"
+        ),
+        CheckConstraint(
+            "setup_code_delivery IS NULL OR setup_code_delivery IN ('pending', 'sent', 'failed')",
+            name="setup_code_delivery",
+        ),
+        CheckConstraint("setup_code_attempts >= 0", name="setup_code_attempts"),
     )
 
     id: Mapped[int] = mapped_column(SmallInteger(), primary_key=True, autoincrement=False)
@@ -87,7 +95,60 @@ class InstanceStateModel(Base):
     bootstrap_token_hash: Mapped[bytes | None] = mapped_column(LargeBinary(), nullable=True)
     bootstrap_token_expires_at: Mapped[datetime | None] = _ts()
     bootstrap_token_used_at: Mapped[datetime | None] = _ts()
+    # The setup wizard (ADR-028 §3): the administrator waiting for the email code and the code (hashes only).
+    setup_admin_email: Mapped[str | None] = mapped_column(CITEXT(), nullable=True)
+    setup_admin_display_name: Mapped[str | None] = mapped_column(Text(), nullable=True)
+    setup_admin_password_hash: Mapped[str | None] = mapped_column(Text(), nullable=True)
+    setup_code_hash: Mapped[bytes | None] = mapped_column(LargeBinary(), nullable=True)
+    setup_code_expires_at: Mapped[datetime | None] = _ts()
+    setup_code_attempts: Mapped[int] = mapped_column(SmallInteger(), nullable=False, server_default=text("0"))
+    setup_code_requested_at: Mapped[datetime | None] = _ts()
+    setup_code_delivery: Mapped[str | None] = mapped_column(Text(), nullable=True)
+    setup_mail_verified_at: Mapped[datetime | None] = _ts()
     updated_at: Mapped[datetime] = _ts(nullable=False, default_now=True)
+
+
+class MailSettingsModel(Base):
+    """The relay of outgoing mail typed in the wizard or the administration page (ADR-028 §1)."""
+
+    __tablename__ = "mail_settings"
+    __table_args__ = (
+        CheckConstraint("id = 1", name="singleton"),
+        CheckConstraint("port BETWEEN 1 AND 65535", name="port"),
+        CheckConstraint("security IN ('starttls', 'tls')", name="security"),
+        CheckConstraint("(username IS NULL) = (password_secret_id IS NULL)", name="credentials"),
+    )
+
+    id: Mapped[int] = mapped_column(SmallInteger(), primary_key=True, autoincrement=False)
+    host: Mapped[str] = mapped_column(Text(), nullable=False)
+    port: Mapped[int] = mapped_column(Integer(), nullable=False)
+    security: Mapped[str] = mapped_column(Text(), nullable=False)
+    sender: Mapped[str] = mapped_column(Text(), nullable=False)
+    username: Mapped[str | None] = mapped_column(Text(), nullable=True)
+    password_secret_id: Mapped[UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("secret_references.id", ondelete="RESTRICT"), nullable=True
+    )
+    provider: Mapped[str | None] = mapped_column(Text(), nullable=True)
+    verified_at: Mapped[datetime | None] = _ts()
+    updated_at: Mapped[datetime] = _ts(nullable=False, default_now=True)
+    updated_by: Mapped[UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+
+
+class ApplicationSettingsModel(Base):
+    """Application Settings (ADR-006 §2): one typed, versioned ``jsonb`` document."""
+
+    __tablename__ = "application_settings"
+    __table_args__ = (CheckConstraint("id = 1", name="singleton"),)
+
+    id: Mapped[int] = mapped_column(SmallInteger(), primary_key=True, autoincrement=False)
+    settings_version: Mapped[int] = mapped_column(Integer(), nullable=False, server_default=text("1"))
+    data: Mapped[dict[str, Any]] = mapped_column(JSONB(), nullable=False, server_default=text("'{}'::jsonb"))
+    updated_at: Mapped[datetime] = _ts(nullable=False, default_now=True)
+    updated_by: Mapped[UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
 
 
 class PermissionModel(Base):
@@ -305,7 +366,10 @@ class SecretReferenceModel(Base):
 
     __tablename__ = "secret_references"
     __table_args__ = (
-        CheckConstraint("kind IN ('ai_api_key', 'oauth_refresh_token', 'oauth_client_secret')", name="kind"),
+        CheckConstraint(
+            "kind IN ('ai_api_key', 'oauth_refresh_token', 'oauth_client_secret', 'smtp_password')",
+            name="kind",
+        ),
         CheckConstraint("backend = 'db_encrypted'", name="backend"),
         CheckConstraint("algorithm = 'AES-256-GCM'", name="algorithm"),
         CheckConstraint("octet_length(nonce) = 12", name="nonce_length"),

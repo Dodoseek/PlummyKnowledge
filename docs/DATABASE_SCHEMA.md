@@ -87,7 +87,7 @@ erDiagram
 | Knowledge | `knowledge_bases`, `knowledge_base_access`, `assistants`, `assistant_knowledge_bases`, `data_sources`, `data_source_credentials`, `knowledge_base_sources`, `documents`, `document_versions`, `document_chunks`, `embeddings` |
 | Chat | `conversations`, `messages`, `message_citations`, `generation_runs` |
 | Jobs / audit | `ingestion_jobs`, `sync_jobs`, `audit_logs`; позднее `usage_events` |
-| Система ([ADR-006](adr/0006-initial-setup-and-system-configuration.md)) | `instance_state`; позднее строка Application Settings (§3.1) |
+| Система ([ADR-006](adr/0006-initial-setup-and-system-configuration.md), [ADR-028](adr/0028-setup-wizard-and-mail-settings.md)) | `instance_state`, `application_settings` (§3.1), `mail_settings` (§3.7) |
 | Служебные **[Proposed]** | `idempotency_keys` (§10) |
 
 **Термины.** *Document Source* ([ADR-008](adr/0008-unified-document-ingestion.md)) — это сущность `DataSource`
@@ -100,7 +100,8 @@ erDiagram
 
 ## 3. Система, Identity и настройки
 
-Таблицы §3.0, §3.2–§3.6 реализованы миграциями `0002`–`0006` (Фазы 2–3); Application Settings (§3.1) — позже.
+Таблицы §3.0, §3.2–§3.6 реализованы миграциями `0002`–`0006` (Фазы 2–3); `application_settings` (§3.1) и
+`mail_settings` (§3.7) — миграцией `0021` ([ADR-028](adr/0028-setup-wizard-and-mail-settings.md)).
 
 ### 3.0 `instance_state` ([ADR-006](adr/0006-initial-setup-and-system-configuration.md)) — реализовано, `0002`
 
@@ -115,14 +116,29 @@ erDiagram
 | `bootstrap_token_hash` | `bytea` | SHA-256 одноразового bootstrap token; открытое значение не хранится. Обнуляется при инициализации |
 | `bootstrap_token_expires_at` | `timestamptz` | |
 | `bootstrap_token_used_at` | `timestamptz` | Токен погашен |
+| `setup_admin_email` | `citext` | Мастер установки (`0021`, ADR-028 §3): адрес будущего администратора, ждущий кода |
+| `setup_admin_display_name` | `text` | Его имя |
+| `setup_admin_password_hash` | `text` | Argon2id-хеш его пароля; открытый пароль не хранится нигде |
+| `setup_code_hash` | `bytea` | SHA-256 кода подтверждения, привязанного к адресу (`CHECK` 32 байта); код в открытом виде не хранится |
+| `setup_code_expires_at` | `timestamptz` | Выдача + 15 минут |
+| `setup_code_attempts` | `smallint` | Неверные попытки (`CHECK >= 0`); на пятой код стирается |
+| `setup_code_requested_at` | `timestamptz` | Последний запрос кода: повтор — не раньше чем через 60 секунд; nonce задачи worker |
+| `setup_code_delivery` | `text` | `pending` \| `sent` \| `failed` (CHECK) |
+| `setup_mail_verified_at` | `timestamptz` | Тестовое письмо мастера ушло с текущими настройками почты |
 | `updated_at` | `timestamptz` | |
 
 `CHECK (initialized_at IS NULL OR initialized_by_user_id IS NOT NULL)`. Строка создаётся миграцией.
 `POST /setup/initialize` блокирует её (`SELECT … FOR UPDATE`) и выполняет всю инициализацию в одной транзакции —
 второй параллельный запрос ждёт блокировку и видит `initialized_at IS NOT NULL`. Признак «настроено» **не**
-выводится из количества пользователей.
+выводится из количества пользователей. Шаги мастера (`/setup/*`, ADR-028) блокируют ту же строку; инициализация
+стирает все колонки `setup_*`.
 
-### 3.1 Application Settings ([ADR-006](adr/0006-initial-setup-and-system-configuration.md), [ADR-012](adr/0012-single-organization-deployment.md)) — не реализовано
+### 3.1 Application Settings ([ADR-006](adr/0006-initial-setup-and-system-configuration.md), [ADR-012](adr/0012-single-organization-deployment.md)) — таблица `application_settings`, `0021`
+
+Строка-синглтон (`id smallint`, `CHECK (id = 1)`, создаётся миграцией) с колонками `settings_version integer`
+(сейчас `1`), `data jsonb` (по умолчанию `{}`), `updated_at`, `updated_by` (FK `users`, `SET NULL`). Пока в `data`
+только `organization_name` — название организации из мастера установки (ADR-028 §3); остальной состав ниже ещё не
+реализован.
 
 Таблицы `organizations` нет: инсталляция принадлежит одной организации, сведения о ней в БД не хранятся (ADR-012).
 Настройки, которые Administrator меняет через API (бывшие Organization Settings), будут храниться в строке-синглтоне
@@ -252,6 +268,28 @@ Permission на изменение Instance Settings не существует: 
 
 См. §7.3.
 
+### 3.7 `mail_settings` ([ADR-028](adr/0028-setup-wizard-and-mail-settings.md)) — реализовано, `0021`
+
+Строка-синглтон с SMTP relay, введённым в мастере установки или на странице `/admin/mail`. Действует, только если
+в конфигурации сервера нет `SMTP_HOST` (тогда настройки сервера главнее, а API их только показывает).
+
+| Колонка | Тип | Описание |
+|---|---|---|
+| `id` | `smallint` | PK, `CHECK (id = 1)` |
+| `host` | `text` | Имя хоста или IPv4, по тем же правилам, что `SMTP_HOST` |
+| `port` | `integer` | `CHECK (port BETWEEN 1 AND 65535)` |
+| `security` | `text` | `starttls` \| `tls` (CHECK); соединения без шифрования нет |
+| `sender` | `text` | Адрес отправителя по правилам `SMTP_FROM` |
+| `username` | `text` | Учётная запись relay; NULL — без аутентификации |
+| `password_secret_id` | `uuid` | FK `secret_references` (`RESTRICT`), вид `smtp_password`; `CHECK ((username IS NULL) = (password_secret_id IS NULL))` |
+| `provider` | `text` | Выбранный пресет (`gmail`, `yandex`, `custom`…): подсказка интерфейсу |
+| `verified_at` | `timestamptz` | Последнее успешное тестовое письмо; любое изменение обнуляет |
+| `updated_at` | `timestamptz` | |
+| `updated_by` | `uuid` | FK `users`, `SET NULL`; NULL — мастер установки |
+
+Пароль в API не возвращается. Смена host, port, security или username требует ввести пароль заново, иначе сессия
+администратора могла бы направить сохранённый пароль на другой сервер.
+
 ---
 
 ## 4. AI
@@ -260,7 +298,7 @@ Permission на изменение Instance Settings не существует: 
 
 | Колонка | Тип | Описание |
 |---|---|---|
-| `kind` | `text` | `ai_api_key` \| `oauth_refresh_token` \| `oauth_client_secret` (CHECK) |
+| `kind` | `text` | `ai_api_key` \| `oauth_refresh_token` \| `oauth_client_secret` \| `smtp_password` (`0021`, ADR-028) (CHECK) |
 | `backend` | `text` | `db_encrypted` (CHECK); поле оставляет место для внешнего vault позднее |
 | `ciphertext` | `bytea` | Шифртекст с тегом GCM (> 16 байт) |
 | `nonce` | `bytea` | 12 байт, новый на каждое шифрование |
@@ -768,7 +806,9 @@ Blueprint требует **определить** lifecycle и сроки; ко�
   `0016` (уникальность `external_id` только среди живых документов), `0017` (функции владельца `SECURITY DEFINER`
   `plummy_ensure_vector_index`/`plummy_drop_vector_index` для HNSW-индексов, ADR-024 §2.1), `0018`
   (`user_identities`, `sessions.auth_method`, причина отзыва `identity_unlinked`, ADR-026), `0019`
-  (`password_reset_tokens`, причина отзыва `password_reset`, ADR-027), `0020` (`users.locale`, ADR-029).
+  (`password_reset_tokens`, причина отзыва `password_reset`, ADR-027), `0020` (`users.locale`, ADR-029), `0021`
+  (`mail_settings`, `application_settings`, колонки мастера в `instance_state`, вид секрета `smtp_password`, право
+  `system.mail.manage` администратору, ADR-028).
 
 ## 10. Открытые вопросы
 

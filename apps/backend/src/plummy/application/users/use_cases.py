@@ -12,6 +12,7 @@ from __future__ import annotations
 import hashlib
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from typing import Protocol
 from uuid import UUID
 
 from plummy.application.audit import by_user, joined
@@ -20,6 +21,7 @@ from plummy.application.errors import (
     InvalidInputError,
     InvalidUserStateError,
     LastAdministratorError,
+    MailNotConfiguredError,
     NotFoundError,
     PasswordLoginDisabledError,
     SelfModificationError,
@@ -81,7 +83,19 @@ class ActivationLink:
 @dataclass(frozen=True, slots=True)
 class CreatedUser:
     details: UserDetails
-    activation: ActivationLink | None  # None: password sign-in is off, the user signs in through the IdP
+    # None: password sign-in is off (the user signs in through the IdP), or the link goes out by email.
+    activation: ActivationLink | None
+    invitation_queued: bool = False
+
+
+class AccountMailer(Protocol):
+    """Messages about accounts through ``worker-mail`` (ADR-028 §5); identifiers only, never a token."""
+
+    async def require_configured(self) -> None: ...
+
+    async def invite(self, user_id: UUID, *, by: UUID) -> None: ...
+
+    async def email_changed(self, user_id: UUID, *, old_email: str) -> None: ...
 
 
 class ActivationLinks:
@@ -168,13 +182,21 @@ class CreateUserCommand:
     email: str
     display_name: str
     roles: frozenset[str] = frozenset()
+    send_invitation: bool = False  # the activation link goes out by email instead of in the response
 
 
 class CreateUser:
-    """Creates an ``invited`` user without a password and returns a one-time activation link (ADR-015)."""
+    """Creates an ``invited`` user without a password and returns a one-time activation link (ADR-015), or
+    queues an invitation with the link (ADR-028 §5)."""
 
-    def __init__(self, uow: UnitOfWorkFactory, clock: Clock, links: ActivationLinks) -> None:
-        self._uow, self._clock, self._links = uow, clock, links
+    def __init__(
+        self,
+        uow: UnitOfWorkFactory,
+        clock: Clock,
+        links: ActivationLinks,
+        mailer: AccountMailer | None = None,
+    ) -> None:
+        self._uow, self._clock, self._links, self._mailer = uow, clock, links, mailer
 
     async def execute(
         self, context: SecurityContext, client: ClientInfo, command: CreateUserCommand
@@ -184,6 +206,13 @@ class CreateUser:
             context.require(Permission.ROLES_ASSIGN)
         email = validate_email(command.email, field="email")
         display_name = validate_display_name(command.display_name)
+        invite = command.send_invitation
+        if invite:
+            if not self._links.enabled:
+                raise PasswordLoginDisabledError()
+            if self._mailer is None:
+                raise MailNotConfiguredError()
+            await self._mailer.require_configured()
         now = self._clock.now()
         async with self._uow() as uow:
             await validate_role_keys(uow, command.roles)
@@ -204,7 +233,7 @@ class CreateUser:
             await uow.roles.set_user_roles(user.id, command.roles, granted_by=context.user_id)
             link = (
                 await self._links.issue(uow, user.id, now=now, by=context.user_id)
-                if self._links.enabled
+                if self._links.enabled and not invite
                 else None
             )
             await uow.audit.record(
@@ -218,7 +247,11 @@ class CreateUser:
                 )
             )
             await uow.commit()
-        return CreatedUser(details=UserDetails(user=user, roles=command.roles), activation=link)
+        if invite and self._mailer is not None:
+            await self._mailer.invite(user.id, by=context.user_id)
+        return CreatedUser(
+            details=UserDetails(user=user, roles=command.roles), activation=link, invitation_queued=invite
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -236,8 +269,8 @@ class UpdateUser:
     sessions and identities linked through the identity provider (matched by issuer and subject, ADR-026).
     """
 
-    def __init__(self, uow: UnitOfWorkFactory, clock: Clock) -> None:
-        self._uow, self._clock = uow, clock
+    def __init__(self, uow: UnitOfWorkFactory, clock: Clock, mailer: AccountMailer | None = None) -> None:
+        self._uow, self._clock, self._mailer = uow, clock, mailer
 
     async def execute(
         self, context: SecurityContext, client: ClientInfo, user_id: UUID, command: UpdateUserCommand
@@ -260,10 +293,11 @@ class UpdateUser:
             if display_name is not None and display_name != user.display_name:
                 user.display_name = display_name
                 changed.append("display_name")
+            old_email: str | None = None
             if email is not None and email != user.email:
                 if await uow.users.get_by_email(email) is not None:
                     raise EmailTakenError("A user with this email already exists.")
-                user.email = email
+                old_email, user.email = user.email, email
                 changed.append("email")
             status_action: AuditAction | None = None
             if command.status is UserStatus.DISABLED and user.status is not UserStatus.DISABLED:
@@ -314,6 +348,9 @@ class UpdateUser:
                 )
             result = await _details(uow, user)
             await uow.commit()
+        if old_email is not None and self._mailer is not None:
+            # The address that no longer signs in learns about it (ADR-028 §5).
+            await self._mailer.email_changed(user.id, old_email=old_email)
         return result
 
 
@@ -458,6 +495,38 @@ class ReissueActivation:
             )
             await uow.commit()
         return link
+
+
+class SendInvitation:
+    """``POST /users/{id}/invitation``: mail a new activation link to an ``invited`` user (ADR-028 §5). The
+    worker issues the link; the previous one stops working."""
+
+    def __init__(self, uow: UnitOfWorkFactory, links: ActivationLinks, mailer: AccountMailer | None) -> None:
+        self._uow, self._links, self._mailer = uow, links, mailer
+
+    async def execute(self, context: SecurityContext, client: ClientInfo, user_id: UUID) -> None:
+        context.require(Permission.USERS_MANAGE)
+        if not self._links.enabled:
+            raise PasswordLoginDisabledError()
+        if self._mailer is None:
+            raise MailNotConfiguredError()
+        await self._mailer.require_configured()
+        async with self._uow() as uow:
+            user = await _load_user(uow, user_id)
+            if user.status is not UserStatus.INVITED:
+                raise InvalidUserStateError("Only invited users have an activation link.")
+            await uow.audit.record(
+                by_user(
+                    context,
+                    client,
+                    AuditAction.USER_ACTIVATION_REISSUED,
+                    target_type="user",
+                    target_id=user.id,
+                    details={"by_email": True},
+                )
+            )
+            await uow.commit()
+        await self._mailer.invite(user.id, by=context.user_id)
 
 
 IDENTITY_NOT_FOUND = "Identity not found."

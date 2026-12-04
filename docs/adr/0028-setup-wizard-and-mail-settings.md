@@ -119,7 +119,7 @@ embeddings и синхронизацией источников: долгая с
 
 ## Consequences
 
-- Миграция `0020`: `mail_settings`, `application_settings` (только `organization_name`), колонки мастера в
+- Миграция `0021`: `mail_settings`, `application_settings` (только `organization_name`), колонки мастера в
   `instance_state`, вид секрета `smtp_password`, право `system.mail.manage`.
 - В Compose-файлах новый сервис `worker-mail`; собственные Compose-файлы операторов должны его добавить (CHANGELOG).
 - API: новые маршруты (minor 1.x), `POST /setup/initialize` — deprecated.

@@ -93,6 +93,65 @@ class SetupTokenInvalidError(ApplicationError):
     code = "setup_token_invalid"
 
 
+class SetupStepError(ConflictError):
+    """A wizard step needs an earlier one first (ADR-028 §3)."""
+
+    code = "setup_step_unavailable"
+
+
+class SetupMailNotVerifiedError(SetupStepError):
+    """Send a test message with the mail settings before this step."""
+
+    code = "setup_mail_not_verified"
+
+
+class SetupAdministratorMissingError(SetupStepError):
+    """Enter the administrator account before this step."""
+
+    code = "setup_administrator_missing"
+
+
+class SetupCodeInvalidError(ApplicationError):
+    """The email code is wrong, expired or used up; ``attempts_left`` 0 means: ask for a new code."""
+
+    code = "setup_code_invalid"
+
+    def __init__(self, attempts_left: int) -> None:
+        super().__init__("The code is invalid or has expired.")
+        self.attempts_left = attempts_left
+
+    def extensions(self) -> dict[str, str]:
+        return {"attempts_left": str(self.attempts_left)}
+
+
+class MailNotConfiguredError(ConflictError):
+    """Outgoing mail is not configured."""
+
+    code = "mail_not_configured"
+
+
+class MailManagedByServerError(ConflictError):
+    """The mail settings come from the server configuration (SMTP_*) and cannot be changed here."""
+
+    code = "mail_managed_by_server"
+
+
+class MailTestFailedError(ApplicationError):
+    """The test message was not delivered. ``reason`` is a fixed code, never the relay's answer."""
+
+    code = "mail_test_failed"
+
+    def __init__(self, reason: str, smtp_code: int | None = None) -> None:
+        super().__init__("The test message was not delivered.")
+        self.reason, self.smtp_code = reason, smtp_code
+
+    def extensions(self) -> dict[str, str]:
+        extra = {"reason": self.reason}
+        if self.smtp_code is not None:
+            extra["smtp_code"] = str(self.smtp_code)
+        return extra
+
+
 class WebSetupDisabledError(NotFoundError):
     """Web setup is disabled (SETUP_MODE=cli_only)."""
 

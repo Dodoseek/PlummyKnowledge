@@ -176,4 +176,5 @@ ROUTES: dict[tuple[str, str], Rule] = {
 # Permissions no route requires yet, with the reason; anything else unused is a mistake in the catalog.
 RESERVED: dict[Permission, str] = {
     P.SETTINGS_MANAGE: "Application Settings are not implemented yet",
+    P.SYSTEM_MAIL_MANAGE: "the /mail routes of ADR-028 come with the setup API",
 }

@@ -18,6 +18,7 @@ from plummy.application.pagination import Page, PageRequest, escape_like
 from plummy.application.ports import (
     ActivationRecord,
     ActivationTokenRepository,
+    ApplicationSettingsRepository,
     AssistantRepository,
     AuditLog,
     AuditQuery,
@@ -39,6 +40,7 @@ from plummy.application.ports import (
     InstanceStateRepository,
     JobQuery,
     KnowledgeBaseRepository,
+    MailSettingsRepository,
     MessageRepository,
     ModelConfigRepository,
     NewEmbedding,
@@ -90,6 +92,7 @@ from plummy.domain.identity import (
     Group,
     InstanceState,
     SessionRevokeReason,
+    SetupCodeDelivery,
     SystemRole,
     User,
     UserIdentity,
@@ -106,6 +109,7 @@ from plummy.domain.knowledge import (
     PrincipalType,
     SyncOutcome,
 )
+from plummy.domain.mail import MailSecurity, MailSettings
 from plummy.domain.secrets import SecretKind
 from plummy.infrastructure.db.chat import (
     SqlConversationRepository,
@@ -115,6 +119,7 @@ from plummy.infrastructure.db.chat import (
 from plummy.infrastructure.db.models import (
     ActivationTokenModel,
     AIProviderModel,
+    ApplicationSettingsModel,
     AssistantKnowledgeBaseModel,
     AssistantModel,
     AuditLogModel,
@@ -131,6 +136,7 @@ from plummy.infrastructure.db.models import (
     KnowledgeBaseAccessModel,
     KnowledgeBaseModel,
     KnowledgeBaseSourceModel,
+    MailSettingsModel,
     ModelConfigModel,
     PasswordResetTokenModel,
     PermissionModel,
@@ -840,6 +846,15 @@ class SqlInstanceStateRepository:
                 bootstrap_token_hash=state.bootstrap_token_hash,
                 bootstrap_token_expires_at=state.bootstrap_token_expires_at,
                 bootstrap_token_used_at=state.bootstrap_token_used_at,
+                setup_admin_email=state.setup_admin_email,
+                setup_admin_display_name=state.setup_admin_display_name,
+                setup_admin_password_hash=state.setup_admin_password_hash,
+                setup_code_hash=state.setup_code_hash,
+                setup_code_expires_at=state.setup_code_expires_at,
+                setup_code_attempts=state.setup_code_attempts,
+                setup_code_requested_at=state.setup_code_requested_at,
+                setup_code_delivery=state.setup_code_delivery.value if state.setup_code_delivery else None,
+                setup_mail_verified_at=state.setup_mail_verified_at,
                 updated_at=func.now(),
             )
         )
@@ -852,6 +867,16 @@ class SqlInstanceStateRepository:
             bootstrap_token_hash=row.bootstrap_token_hash,
             bootstrap_token_expires_at=row.bootstrap_token_expires_at,
             bootstrap_token_used_at=row.bootstrap_token_used_at,
+            setup_admin_email=row.setup_admin_email,
+            setup_admin_display_name=row.setup_admin_display_name,
+            setup_admin_password_hash=row.setup_admin_password_hash,
+            setup_code_hash=row.setup_code_hash,
+            setup_code_expires_at=row.setup_code_expires_at,
+            setup_code_attempts=row.setup_code_attempts,
+            setup_code_requested_at=row.setup_code_requested_at,
+            setup_code_delivery=SetupCodeDelivery(row.setup_code_delivery)
+            if row.setup_code_delivery
+            else None,
         )
 
 
@@ -870,6 +895,88 @@ def _audit_event(row: AuditLogModel) -> AuditEvent:
         user_agent=row.user_agent,
         details=dict(row.details),
     )
+
+
+MAIL_SETTINGS_ID = 1
+APPLICATION_SETTINGS_ID = 1
+
+
+class SqlMailSettingsRepository:
+    def __init__(self, session: AsyncSession) -> None:
+        self._db = session
+
+    async def _load(self, *, for_update: bool) -> MailSettings | None:
+        statement = select(MailSettingsModel).where(MailSettingsModel.id == MAIL_SETTINGS_ID)
+        if for_update:
+            statement = statement.with_for_update()
+        row = await self._db.scalar(statement.execution_options(populate_existing=True))
+        if row is None:
+            return None
+        return MailSettings(
+            host=row.host,
+            port=row.port,
+            security=MailSecurity(row.security),
+            sender=row.sender,
+            username=row.username,
+            password_secret_id=row.password_secret_id,
+            provider=row.provider,
+            verified_at=row.verified_at,
+            updated_at=row.updated_at,
+            updated_by=row.updated_by,
+        )
+
+    async def get(self) -> MailSettings | None:
+        return await self._load(for_update=False)
+
+    async def get_for_update(self) -> MailSettings | None:
+        return await self._load(for_update=True)
+
+    async def save(self, settings: MailSettings) -> None:
+        values = {
+            "host": settings.host,
+            "port": settings.port,
+            "security": settings.security.value,
+            "sender": settings.sender,
+            "username": settings.username,
+            "password_secret_id": settings.password_secret_id,
+            "provider": settings.provider,
+            "verified_at": settings.verified_at,
+            "updated_at": settings.updated_at,
+            "updated_by": settings.updated_by,
+        }
+        statement = pg_insert(MailSettingsModel).values(id=MAIL_SETTINGS_ID, **values)
+        await self._db.execute(statement.on_conflict_do_update(index_elements=["id"], set_=values))
+
+    async def mark_verified(self, *, at: datetime, updated_at: datetime) -> bool:
+        result = await self._db.execute(
+            update(MailSettingsModel)
+            .where(MailSettingsModel.id == MAIL_SETTINGS_ID, MailSettingsModel.updated_at == updated_at)
+            .values(verified_at=at)
+        )
+        return bool(getattr(result, "rowcount", 0))
+
+
+class SqlApplicationSettingsRepository:
+    def __init__(self, session: AsyncSession) -> None:
+        self._db = session
+
+    async def organization_name(self) -> str | None:
+        data = await self._db.scalar(
+            select(ApplicationSettingsModel.data).where(
+                ApplicationSettingsModel.id == APPLICATION_SETTINGS_ID
+            )
+        )
+        name = (data or {}).get("organization_name")
+        return name if isinstance(name, str) else None
+
+    async def set_organization_name(self, name: str, *, at: datetime, by: UUID | None) -> None:
+        # ``jsonb || jsonb`` keeps the other keys of the document.
+        patch = func.jsonb_build_object("organization_name", name)
+        await self._db.execute(
+            update(ApplicationSettingsModel)
+            .where(ApplicationSettingsModel.id == APPLICATION_SETTINGS_ID)
+            .values(data=ApplicationSettingsModel.data.op("||")(patch), updated_at=at, updated_by=by)
+        )
 
 
 class SqlAuditLog:
@@ -2733,6 +2840,8 @@ class SqlAlchemyUnitOfWork:
     sessions: SessionRepository
     identities: IdentityRepository
     instance: InstanceStateRepository
+    mail_settings: MailSettingsRepository
+    application_settings: ApplicationSettingsRepository
     secrets: SecretRepository
     providers: ProviderRepository
     models: ModelConfigRepository
@@ -2767,6 +2876,8 @@ class SqlAlchemyUnitOfWork:
         self.sessions = SqlSessionRepository(session)
         self.identities = SqlIdentityRepository(session)
         self.instance = SqlInstanceStateRepository(session)
+        self.mail_settings = SqlMailSettingsRepository(session)
+        self.application_settings = SqlApplicationSettingsRepository(session)
         self.secrets = SqlSecretRepository(session)
         self.providers = SqlProviderRepository(session)
         self.models = SqlModelConfigRepository(session)

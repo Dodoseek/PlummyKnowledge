@@ -13,6 +13,8 @@ from typing import Final
 from plummy.domain.mail import MailTemplate
 
 INVALID: Final = "invalid"
+# Every message gets three attempts in all; the use cases mark the last one as final (ADR-027 §4).
+MAIL_MAX_ATTEMPTS: Final = 3
 
 MailHandler = Callable[[Mapping[str, str], int], Awaitable[str]]
 

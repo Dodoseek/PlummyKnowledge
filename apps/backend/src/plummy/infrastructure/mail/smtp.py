@@ -26,7 +26,7 @@ from email.utils import formatdate, make_msgid, parseaddr
 from pathlib import Path
 from typing import Final
 
-from plummy.application.ports import MailDeliveryError, OutgoingMail
+from plummy.application.ports import MailDeliveryError, OutgoingMail, RelayConfig
 from plummy.core.config import SmtpSecurity
 from plummy.core.network.addresses import IPAddress
 from plummy.core.network.errors import EgressDeniedError
@@ -243,3 +243,37 @@ class SmtpMailSender:
             client.login(self._username, self._password.reveal())
         if message is not None:
             client.send_message(message)
+
+
+class SmtpMailSenderFactory:
+    """``MailSenderFactory``: the adapter for whatever relay applies now (ADR-028 §1). The network policy,
+    the extra CAs (``SMTP_CA_FILE``) and the denial hook are the instance's, whatever the source."""
+
+    def __init__(
+        self,
+        policy: EgressPolicy,
+        *,
+        local_hostname: str,
+        ca_file: Path | None = None,
+        resolver: Resolver | None = None,
+        on_denied: DenialHook | None = None,
+        timeout: float = DEFAULT_TIMEOUT_SECONDS,
+    ) -> None:
+        self._policy, self._local_hostname, self._ca_file = policy, local_hostname, ca_file
+        self._resolver, self._on_denied, self._timeout = resolver, on_denied, timeout
+
+    def create(self, config: RelayConfig) -> SmtpMailSender:
+        return SmtpMailSender(
+            self._policy,
+            host=config.host,
+            port=config.port,
+            security=SmtpSecurity(config.security.value),
+            sender=config.sender,
+            local_hostname=self._local_hostname,
+            username=config.username,
+            password=config.password,
+            ca_file=self._ca_file,
+            resolver=self._resolver,
+            on_denied=self._on_denied,
+            timeout=self._timeout,
+        )

@@ -35,7 +35,7 @@ from plummy.domain.identity import (
     UserStatus,
 )
 from plummy.domain.knowledge import DataSource, KbAccessLevel, KbGrant, KnowledgeBase
-from plummy.domain.mail import MailTemplate
+from plummy.domain.mail import MailSecurity, MailSettings, MailSettingsSource, MailTemplate
 from plummy.domain.secrets import SecretKind, SecretValue
 from plummy.domain.sources import SourceCredentials, SyncJob
 
@@ -429,6 +429,30 @@ class InstanceStateRepository(Protocol):
         ...
 
     async def save(self, state: InstanceState) -> None: ...
+
+
+class MailSettingsRepository(Protocol):
+    """The singleton row ``mail_settings`` (ADR-028 §1); absent until the relay is configured."""
+
+    async def get(self) -> MailSettings | None: ...
+
+    async def get_for_update(self) -> MailSettings | None: ...
+
+    async def save(self, settings: MailSettings) -> None:
+        """Insert or replace the row."""
+        ...
+
+    async def mark_verified(self, *, at: datetime, updated_at: datetime) -> bool:
+        """Record a successful test message, unless the settings changed since ``updated_at``."""
+        ...
+
+
+class ApplicationSettingsRepository(Protocol):
+    """The singleton row ``application_settings`` (ADR-006 §2, ADR-028): the organization name only so far."""
+
+    async def organization_name(self) -> str | None: ...
+
+    async def set_organization_name(self, name: str, *, at: datetime, by: UUID | None) -> None: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -1217,6 +1241,31 @@ class MailSender(Protocol):
     async def send(self, mail: OutgoingMail) -> None: ...
 
 
+@dataclass(frozen=True, slots=True)
+class RelayConfig:
+    """Everything needed to reach the relay, wherever it was configured (ADR-028 §1)."""
+
+    source: MailSettingsSource
+    host: str
+    port: int
+    security: MailSecurity
+    sender: str
+    username: str | None = None
+    password: SecretValue | None = field(default=None, repr=False)
+
+
+class MailAvailability(Protocol):
+    """Whether mail can go out now (a relay and ``PUBLIC_URL``); the settings may change at runtime."""
+
+    async def configured(self) -> bool: ...
+
+
+class MailSenderFactory(Protocol):
+    """Builds the SMTP adapter for a relay; the connection follows the network policy (ADR-007)."""
+
+    def create(self, config: RelayConfig) -> MailSender: ...
+
+
 class JobQueueUnavailableError(Exception):
     """The broker is unreachable; the job stays ``queued`` in the database and is sent again later."""
 
@@ -1268,6 +1317,8 @@ class UnitOfWork(Protocol):
     sessions: SessionRepository
     identities: IdentityRepository
     instance: InstanceStateRepository
+    mail_settings: MailSettingsRepository
+    application_settings: ApplicationSettingsRepository
     secrets: SecretRepository
     providers: ProviderRepository
     models: ModelConfigRepository

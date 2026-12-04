@@ -14,6 +14,7 @@ from typing import Any, Final
 
 from celery import shared_task
 
+from plummy.application.mail.dispatch import MAIL_MAX_ATTEMPTS
 from plummy.application.ports import MailDeliveryError
 from plummy.composition import mail_dispatcher
 from plummy.core.config import get_settings
@@ -22,7 +23,7 @@ from plummy.workers.app import MAIL_TASK, PASSWORD_RESET_MAIL_TASK
 
 logger = logging.getLogger(__name__)
 
-MAX_RETRIES: Final = 2  # three attempts in all
+MAX_RETRIES: Final = MAIL_MAX_ATTEMPTS - 1
 RETRY_DELAYS_SECONDS: Final = (30, 120)
 
 

@@ -13,7 +13,6 @@ import os
 import re
 import secrets
 from datetime import timedelta
-from email.utils import getaddresses, parseaddr
 from enum import StrEnum
 from functools import lru_cache
 from pathlib import Path
@@ -28,6 +27,8 @@ from pydantic_settings import (
     PydanticBaseSettingsSource,
     SettingsConfigDict,
 )
+
+from plummy.core.mail import HOST_RULE, normalize_relay_host, normalize_sender
 
 MIN_SECRET_KEY_LENGTH = 32
 
@@ -55,10 +56,6 @@ _ROLE_NAME: Final = re.compile(r"[a-z_][a-z0-9_]{0,62}")
 MIN_AUDIT_RETENTION_DAYS: Final = 30
 # A scope token (RFC 6749 §3.3): printable ASCII except space, quote and backslash.
 _OIDC_SCOPE: Final = re.compile(r"[\x21\x23-\x5b\x5d-\x7e]{1,128}")
-# The address part of SMTP_FROM: one local part and a domain, nothing a header could be split on.
-_MAIL_ADDRESS: Final = re.compile(
-    r"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@(?:[A-Za-z0-9-]{1,63}\.)+[A-Za-z]{2,63}"
-)
 _TENANT_DOMAIN: Final = re.compile(r"(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}")
 
 FILE_SECRET_FIELDS: tuple[str, ...] = (
@@ -414,25 +411,15 @@ class Settings(BaseSettings):
     def _check_smtp_host(cls, value: str | None) -> str | None:
         if value is None:
             return None
-        value = value.strip().lower()
-        if not value or any(char in value for char in "/@:[]? \\") or not value.isascii():
-            raise ValueError("must be a host name or an IPv4 address, without scheme or port (SMTP_PORT)")
-        return value
+        try:
+            return normalize_relay_host(value)
+        except ValueError:
+            raise ValueError(f"{HOST_RULE} (SMTP_PORT)") from None
 
     @field_validator("smtp_from")
     @classmethod
     def _check_smtp_from(cls, value: str | None) -> str | None:
-        if value is None:
-            return None
-        value = value.strip()
-        _, address = parseaddr(value)
-        if (
-            any(char in value for char in "\r\n\0")
-            or not _MAIL_ADDRESS.fullmatch(address)
-            or getaddresses([value]) != [parseaddr(value)]
-        ):
-            raise ValueError("must be one address: kb@example.test or 'Name <kb@example.test>'")
-        return value
+        return None if value is None else normalize_sender(value)
 
     @field_validator("public_url")
     @classmethod

@@ -23,6 +23,7 @@ from plummy.application.errors import (
     ConflictError,
     InvalidCredentialsError,
     InvalidInputError,
+    MailTestFailedError,
     NotFoundError,
     PayloadTooLargeError,
     PermissionDeniedError,
@@ -152,6 +153,7 @@ _APPLICATION_STATUS: tuple[tuple[type[ApplicationError], int], ...] = (
     (ServiceUnavailableError, 503),
     (UpstreamTimeoutError, 504),
     (UpstreamProviderError, 502),
+    (MailTestFailedError, 502),
 )
 
 

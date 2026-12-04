@@ -105,11 +105,24 @@ from plummy.application.knowledge.use_cases import (
     UpdateKnowledgeBase,
 )
 from plummy.application.knowledge.vector_index import EnsureVectorIndex
-from plummy.application.mail.dispatch import DispatchMail, param
+from plummy.application.mail.dispatch import MAIL_MAX_ATTEMPTS, DispatchMail, param
+from plummy.application.mail.settings import (
+    CheckMailSettings,
+    GetMailSettings,
+    MailConfiguration,
+    UpdateMailSettings,
+)
 from plummy.application.maintenance.audit_retention import PruneAuditLog
 from plummy.application.maintenance.deletions import ExportDeletions, ReapplyDeletions
 from plummy.application.maintenance.objects import ExportObjects, ImportObjects
-from plummy.application.ports import Clock, OutgoingMail, PasswordHasher, SecretCipher, UnitOfWorkFactory
+from plummy.application.ports import (
+    Clock,
+    OutgoingMail,
+    PasswordHasher,
+    RelayConfig,
+    SecretCipher,
+    UnitOfWorkFactory,
+)
 from plummy.application.providers.embedding_profiles import (
     CreateEmbeddingProfile,
     GetEmbeddingProfile,
@@ -140,6 +153,7 @@ from plummy.application.setup.use_cases import (
     IssueBootstrapToken,
     ResetPassword,
 )
+from plummy.application.setup.wizard import SendSetupCode, SetupWizard
 from plummy.application.sources.ports import DataSourceConnector, OAuthClient
 from plummy.application.sources.sync import RunSyncJob, ScheduleSyncs
 from plummy.application.sources.use_cases import (
@@ -163,6 +177,7 @@ from plummy.application.system.use_cases import (
     SecretsSettingsView,
     SmtpSettingsView,
 )
+from plummy.application.users.mail import UserMailer, UserMailNotices
 from plummy.application.users.use_cases import (
     ActivationLinks,
     CreateUser,
@@ -172,6 +187,7 @@ from plummy.application.users.use_cases import (
     ListUsers,
     ReissueActivation,
     RevokeUserSessions,
+    SendInvitation,
     SetUserRoles,
     UnlinkUserIdentity,
     UpdateUser,
@@ -184,7 +200,7 @@ from plummy.core.network.policy import EgressPolicy, EgressPurpose
 from plummy.core.network.urls import parse_ip
 from plummy.domain.file_types import DocumentFormat
 from plummy.domain.knowledge import DataSourceType
-from plummy.domain.mail import MailTemplate
+from plummy.domain.mail import MailSecurity, MailSettingsSource, MailTemplate
 from plummy.domain.secrets import SecretValue
 from plummy.infrastructure.chunking.structured import StructuredChunker
 from plummy.infrastructure.clock import SystemClock
@@ -203,7 +219,7 @@ from plummy.infrastructure.integrations.sources.google_oauth import GoogleOAuthC
 from plummy.infrastructure.integrations.sources.microsoft_common import MicrosoftEndpoints
 from plummy.infrastructure.integrations.sources.microsoft_graph import MicrosoftGraphConnector
 from plummy.infrastructure.integrations.sources.microsoft_oauth import MicrosoftOAuthClient
-from plummy.infrastructure.mail.smtp import SmtpMailSender
+from plummy.infrastructure.mail.smtp import SmtpMailSenderFactory
 from plummy.infrastructure.parsing.isolated import IsolatedParser
 from plummy.infrastructure.parsing.text import PlainTextParser
 from plummy.infrastructure.queue.celery_queue import CeleryJobQueue
@@ -246,6 +262,7 @@ class AuthServices:
     password_reset: PasswordResetAvailability
     request_password_reset: RequestPasswordReset
     complete_password_reset: CompletePasswordReset
+    wizard: SetupWizard
 
 
 @dataclass(frozen=True, slots=True)
@@ -258,6 +275,7 @@ class UserServices:
     set_roles: SetUserRoles
     revoke_sessions: RevokeUserSessions
     reissue_activation: ReissueActivation
+    send_invitation: SendInvitation
     list_identities: ListUserIdentities
     unlink_identity: UnlinkUserIdentity
 
@@ -393,6 +411,13 @@ class JobServices:
 
 
 @dataclass(frozen=True, slots=True)
+class MailServices:
+    get: GetMailSettings
+    update: UpdateMailSettings
+    test: CheckMailSettings
+
+
+@dataclass(frozen=True, slots=True)
 class AdminServices:
     """Administration use cases; each one checks the caller's permissions itself."""
 
@@ -403,6 +428,7 @@ class AdminServices:
     roles: ListRoles
     permissions: ListPermissions
     instance_settings: GetInstanceSettings
+    mail: MailServices
 
 
 @dataclass(frozen=True, slots=True)
@@ -559,22 +585,42 @@ async def sync_runner(settings: Settings) -> AsyncIterator[RunSyncJob]:
 
 @asynccontextmanager
 async def mail_dispatcher(settings: Settings) -> AsyncIterator[DispatchMail]:
-    """One outgoing message (``worker-mail``, ADR-028 §4): the relay through the network policy."""
+    """One outgoing message (``worker-mail``, ADR-028 §4): the relay in force (``SMTP_*`` or the database,
+    the password from the vault), through the network policy."""
     engine = create_engine(settings, application_name="plummy-worker-mail")
     uow = SqlAlchemyUnitOfWorkFactory(create_session_factory(engine))
-    reset = SendPasswordResetMail(
-        uow,
-        SystemClock(),
-        mail_sender(settings, load_egress_policy(settings), uow),
-        public_url=settings.public_url,
-        password_login_enabled=settings.password_login_enabled,
-    )
-
-    async def password_reset(params: Mapping[str, str], attempt: int) -> str:
-        return (await reset.execute(param(params, "email"), attempt=attempt)).value
-
+    clock = SystemClock()
     try:
-        yield DispatchMail({MailTemplate.PASSWORD_RESET: password_reset})
+        vault = SecretVault(load_secret_cipher(settings), clock)
+        mail = mail_configuration(settings, uow, vault, load_egress_policy(settings))
+        sender = await mail.sender()
+        reset = SendPasswordResetMail(
+            uow,
+            clock,
+            sender,
+            public_url=settings.public_url,
+            password_login_enabled=settings.password_login_enabled,
+        )
+        setup_code = SendSetupCode(uow, clock, sender, max_attempts=MAIL_MAX_ATTEMPTS)
+        notices = UserMailNotices(
+            uow,
+            clock,
+            sender,
+            ActivationLinks(settings.public_url, enabled=settings.password_login_enabled),
+            public_url=settings.public_url,
+        )
+
+        async def password_reset(params: Mapping[str, str], attempt: int) -> str:
+            return (await reset.execute(param(params, "email"), attempt=attempt)).value
+
+        yield DispatchMail(
+            {
+                MailTemplate.PASSWORD_RESET: password_reset,
+                MailTemplate.SETUP_CODE: setup_code.execute,
+                MailTemplate.INVITATION: notices.invitation,
+                MailTemplate.EMAIL_CHANGED: notices.email_changed,
+            }
+        )
     finally:
         await engine.dispose()
 
@@ -767,44 +813,72 @@ async def check_identity_provider(settings: Settings) -> ProviderMetadata | None
         await http.aclose()
 
 
-def mail_sender(
-    settings: Settings, policy: EgressPolicy, uow: UnitOfWorkFactory | None = None
-) -> SmtpMailSender | None:
-    """The SMTP relay of outgoing mail (ADR-027 §1), or ``None`` when mail is not configured."""
-    if not settings.smtp_configured or settings.smtp_host is None or settings.smtp_from is None:
+def server_relay(settings: Settings) -> RelayConfig | None:
+    """``SMTP_*`` of the server configuration (ADR-027 §1); when set, it wins over the database (ADR-028)."""
+    if settings.smtp_host is None or settings.smtp_from is None:
         return None
     password = settings.smtp_password
-    return SmtpMailSender(
-        policy,
+    return RelayConfig(
+        source=MailSettingsSource.SERVER,
         host=settings.smtp_host,
         port=settings.smtp_effective_port,
-        security=settings.smtp_security,
+        security=MailSecurity(settings.smtp_security.value),
         sender=settings.smtp_from,
-        local_hostname=urlsplit(settings.public_url or "").hostname or "localhost",
         username=settings.smtp_username,
         password=SecretValue(password.get_secret_value()) if password is not None else None,
+    )
+
+
+def smtp_sender_factory(
+    settings: Settings, uow: UnitOfWorkFactory | None, policy: EgressPolicy
+) -> SmtpMailSenderFactory:
+    return SmtpMailSenderFactory(
+        policy,
+        local_hostname=urlsplit(settings.public_url or "").hostname or "localhost",
         ca_file=settings.smtp_ca_file,
         on_denied=EgressDenialAuditor(uow) if uow is not None else None,
     )
 
 
+def mail_configuration(
+    settings: Settings, uow: UnitOfWorkFactory, vault: SecretVault, policy: EgressPolicy
+) -> MailConfiguration:
+    """The relay of this instance, wherever it is configured; connections follow the network policy."""
+    return MailConfiguration(
+        uow,
+        vault,
+        smtp_sender_factory(settings, uow, policy),
+        server=server_relay(settings),
+        public_url=settings.public_url,
+    )
+
+
 async def check_mail(settings: Settings, send_to: str | None = None) -> bool:
-    """``plummy.cli mail check``: connect, TLS and authentication, optionally a test message. ``False`` when
-    mail is not configured; raises :class:`MailDeliveryError` with a fixed reason."""
-    sender = mail_sender(settings, load_egress_policy(settings))
-    if sender is None:
-        return False
-    if send_to is None:
-        await sender.check()
-    else:
-        await sender.send(
-            OutgoingMail(
-                to=send_to,
-                subject="PlummyKnowledge test message",
-                text="This test message was sent by `plummy.cli mail check`. Outgoing mail works.\n",
+    """``plummy.cli mail check``: connect, TLS and authentication with the settings in force (``SMTP_*`` or
+    the database), optionally a test message. ``False`` when mail is not configured; raises
+    :class:`MailDeliveryError` with a fixed reason."""
+    engine = create_engine(settings, application_name="plummy-cli")
+    uow = SqlAlchemyUnitOfWorkFactory(create_session_factory(engine))
+    try:
+        policy = load_egress_policy(settings)
+        vault = SecretVault(load_secret_cipher(settings), SystemClock())
+        relay = await mail_configuration(settings, uow, vault, policy).relay()
+        if relay is None:
+            return False
+        sender = smtp_sender_factory(settings, None, policy).create(relay)
+        if send_to is None:
+            await sender.check()
+        else:
+            await sender.send(
+                OutgoingMail(
+                    to=send_to,
+                    subject="PlummyKnowledge test message",
+                    text="This test message was sent by `plummy.cli mail check`. Outgoing mail works.\n",
+                )
             )
-        )
-    return True
+        return True
+    finally:
+        await engine.dispose()
 
 
 def oidc_policy(settings: Settings) -> OidcPolicy | None:
@@ -942,8 +1016,10 @@ def build_resources(
     identity = identity_provider(settings, http)
     sign_in_policy = oidc_policy(settings)
     sign_in_states = RedisSignInStateStore(redis)
+    mail = mail_configuration(settings, uow, vault, egress_policy)
+    mailer = UserMailer(mail, jobs)
     reset = PasswordResetAvailability(
-        mail_configured=settings.smtp_configured, password_login_enabled=settings.password_login_enabled
+        mail_configured=mail, password_login_enabled=settings.password_login_enabled
     )
     auth = AuthServices(
         authenticate=AuthenticateSession(uow, clock, policy),
@@ -968,18 +1044,30 @@ def build_resources(
         password_reset=reset,
         request_password_reset=RequestPasswordReset(reset, throttle, jobs),
         complete_password_reset=CompletePasswordReset(uow, clock, hasher, throttle, reset),
+        wizard=SetupWizard(
+            uow,
+            clock,
+            hasher,
+            throttle,
+            issuer,
+            vault,
+            mail,
+            jobs,
+            web_setup_enabled=web_setup_enabled,
+        ),
     )
     links = ActivationLinks(settings.public_url, enabled=settings.password_login_enabled)
     admin = AdminServices(
         users=UserServices(
             list=ListUsers(uow),
             get=GetUser(uow),
-            create=CreateUser(uow, clock, links),
-            update=UpdateUser(uow, clock),
+            create=CreateUser(uow, clock, links, mailer),
+            update=UpdateUser(uow, clock, mailer),
             delete=DeleteUser(uow, clock),
             set_roles=SetUserRoles(uow),
             revoke_sessions=RevokeUserSessions(uow, clock),
             reissue_activation=ReissueActivation(uow, clock, links),
+            send_invitation=SendInvitation(uow, links, mailer),
             list_identities=ListUserIdentities(uow),
             unlink_identity=UnlinkUserIdentity(uow, clock),
         ),
@@ -1014,6 +1102,11 @@ def build_resources(
         roles=ListRoles(uow),
         permissions=ListPermissions(uow),
         instance_settings=GetInstanceSettings(instance_settings_view(settings, cipher, egress_policy)),
+        mail=MailServices(
+            get=GetMailSettings(mail),
+            update=UpdateMailSettings(uow, clock, vault, hasher, throttle, mail),
+            test=CheckMailSettings(uow, clock, throttle, mail),
+        ),
     )
     return Resources(
         engine=engine,

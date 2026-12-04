@@ -1,5 +1,5 @@
-"""Attempt limits for login, setup, account activation, sign-in through the IdP and password reset
-(ADR-013 §4, ADR-015, ADR-026 §7, ADR-027 §5).
+"""Attempt limits for login, setup, account activation, sign-in through the IdP, password reset and test
+messages (ADR-013 §4, ADR-015, ADR-026 §7, ADR-027 §5, ADR-028 §3).
 
 Counters live in Redis; Redis down → fail closed.
 """
@@ -33,6 +33,12 @@ OIDC_START_IP_PER_MINUTE = Limit("oidc:start:ip:1m", 30, 60)
 OIDC_CALLBACK_IP_PER_MINUTE = Limit("oidc:callback:ip:1m", 30, 60)
 # Reset mail to one address: nobody can flood someone else's mailbox (ADR-027 §5).
 RESET_REQUESTS_PER_EMAIL = Limit("password_reset:email:1h", 3, 3600)
+# The setup wizard (ADR-028 §3): its page polls the state, so steps get room; a wrong bootstrap token or a
+# wrong email code counts as a failure, and failures lock the address out of every step for a while.
+SETUP_WIZARD_IP_PER_MINUTE = Limit("setup:wizard:ip:1m", 60, 60)
+SETUP_FAILURES_PER_IP = Limit("setup:failures:ip:15m", 10, 900)
+# Test messages (wizard and administration page): a relay must not become a way to send mail at will.
+MAIL_TESTS_PER_IP = Limit("mail:test:ip:1h", 20, 3600)
 
 UNKNOWN_IP = "unknown"
 
@@ -76,6 +82,24 @@ class AttemptThrottle:
 
     async def before_setup(self, *, ip_address: str | None) -> None:
         await self._enforce([(SETUP_IP_PER_MINUTE, ip_address or UNKNOWN_IP, True)])
+
+    async def before_setup_step(self, *, ip_address: str | None) -> None:
+        ip = ip_address or UNKNOWN_IP
+        await self._enforce([(SETUP_WIZARD_IP_PER_MINUTE, ip, True), (SETUP_FAILURES_PER_IP, ip, False)])
+
+    async def setup_failed(self, *, ip_address: str | None) -> None:
+        """A wrong bootstrap token or email code in the wizard."""
+        try:
+            await self._limiter.hit(
+                f"{SETUP_FAILURES_PER_IP.name}:{ip_address or UNKNOWN_IP}",
+                limit=SETUP_FAILURES_PER_IP.limit,
+                window_seconds=SETUP_FAILURES_PER_IP.window_seconds,
+            )
+        except RateLimiterUnavailableError:
+            raise ServiceUnavailableError() from None
+
+    async def before_mail_test(self, *, ip_address: str | None) -> None:
+        await self._enforce([(MAIL_TESTS_PER_IP, ip_address or UNKNOWN_IP, True)])
 
     async def before_activation(self, *, ip_address: str | None) -> None:
         await self._enforce([(ACTIVATION_IP_PER_MINUTE, ip_address or UNKNOWN_IP, True)])

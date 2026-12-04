@@ -16,6 +16,7 @@ class SecretKind(StrEnum):
     AI_API_KEY = "ai_api_key"
     OAUTH_REFRESH_TOKEN = "oauth_refresh_token"  # noqa: S105 - a kind name, not a secret
     OAUTH_CLIENT_SECRET = "oauth_client_secret"  # noqa: S105 - a kind name, not a secret
+    SMTP_PASSWORD = "smtp_password"  # noqa: S105 - a kind name, not a secret
 
 
 class SecretValue:

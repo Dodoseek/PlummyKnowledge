@@ -30,6 +30,7 @@ from plummy.application.errors import (
 from plummy.application.ports import (
     Clock,
     JobQueueUnavailableError,
+    MailAvailability,
     MailDeliveryError,
     MailQueue,
     MailSender,
@@ -55,17 +56,22 @@ RESET_PATH: Final = "/reset-password#token="
 
 @dataclass(frozen=True, slots=True)
 class PasswordResetAvailability:
-    """``mail_configured``: SMTP and PUBLIC_URL (ADR-027 §2). ``password_login_enabled``: ADR-026 §6."""
+    """``mail_configured``: a relay and PUBLIC_URL (ADR-027 §2); with settings in the database (ADR-028 §1) it
+    is checked on every request. ``password_login_enabled``: ADR-026 §6."""
 
-    mail_configured: bool
+    mail_configured: bool | MailAvailability
     password_login_enabled: bool
 
-    @property
-    def enabled(self) -> bool:
-        return self.mail_configured and self.password_login_enabled
+    async def _mail(self) -> bool:
+        if isinstance(self.mail_configured, bool):
+            return self.mail_configured
+        return await self.mail_configured.configured()
 
-    def require(self) -> None:
-        if not self.mail_configured:
+    async def enabled(self) -> bool:
+        return self.password_login_enabled and await self._mail()
+
+    async def require(self) -> None:
+        if not await self._mail():
             raise NotFoundError()
         if not self.password_login_enabled:
             # A password would be of no use: users sign in through the identity provider.
@@ -94,7 +100,7 @@ class RequestPasswordReset:
         self._availability, self._throttle, self._queue = availability, throttle, queue
 
     async def execute(self, *, email: str, client: ClientInfo) -> None:
-        self._availability.require()
+        await self._availability.require()
         canonical = validate_email(email, field="email")
         await self._throttle.before_password_reset_request(ip_address=client.ip_address, email=canonical)
         try:
@@ -264,7 +270,7 @@ class CompletePasswordReset:
 
     async def execute(self, command: CompletePasswordResetCommand) -> int:
         """Returns the number of revoked sessions."""
-        self._availability.require()
+        await self._availability.require()
         await self._throttle.before_password_reset(ip_address=command.client.ip_address)
         try:
             return await self._reset(command)

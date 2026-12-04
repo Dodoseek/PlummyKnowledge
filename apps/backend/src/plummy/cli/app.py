@@ -500,7 +500,7 @@ async def _mail_check(args: argparse.Namespace, settings: Settings, out: TextIO)
     except MailDeliveryError as exc:
         raise CliError(f"mail relay: {exc}") from None
     if not configured:
-        raise CliError("mail is not configured (SMTP_HOST, SMTP_FROM, PUBLIC_URL)")
+        raise CliError("mail is not configured (the mail settings, or SMTP_HOST and SMTP_FROM; PUBLIC_URL)")
     print(
         f"Relay: {settings.smtp_host}:{settings.smtp_effective_port} ({settings.smtp_security.value}), "
         f"authentication {'on' if settings.smtp_username else 'off'}",

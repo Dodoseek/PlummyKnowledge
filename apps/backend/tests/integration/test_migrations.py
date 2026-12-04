@@ -104,6 +104,7 @@ async def test_identity_tables_are_created(migrator: Migrator, database_url: str
     assert tables == [
         "ai_providers",
         "alembic_version",
+        "application_settings",
         "assistant_knowledge_bases",
         "assistants",
         "audit_logs",
@@ -123,6 +124,7 @@ async def test_identity_tables_are_created(migrator: Migrator, database_url: str
         "knowledge_base_access",
         "knowledge_base_sources",
         "knowledge_bases",
+        "mail_settings",
         "message_citations",
         "messages",
         "model_configs",

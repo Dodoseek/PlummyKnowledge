@@ -77,7 +77,8 @@ def test_check_respects_the_network_policy(tmp_path: Path, certs: RelayCertifica
     assert smtp.state.commands == []
 
 
-def test_check_without_configuration() -> None:
+def test_check_without_server_configuration_reads_the_database() -> None:
+    # Without SMTP_HOST the relay comes from the database (ADR-028 §1); here it is unreachable.
     code, _, err = _cli(make_settings(), "mail", "check")
     assert code == 1
-    assert "mail is not configured" in err
+    assert "database unavailable" in err

@@ -25,6 +25,19 @@ class AuditAction(StrEnum):
     SETUP_TOKEN_ISSUED = "setup.token_issued"  # noqa: S105 - an event name, not a secret
     SETUP_COMPLETED = "setup.completed"
     SETUP_INITIALIZE_REJECTED = "setup.initialize.rejected"
+    # The setup wizard (ADR-028 §6).
+    SETUP_STEP_REJECTED = "setup.step.rejected"
+    SETUP_ORGANIZATION_SET = "setup.organization_set"
+    SETUP_MAIL_SAVED = "setup.mail_saved"
+    SETUP_MAIL_TESTED = "setup.mail_tested"
+    SETUP_ADMINISTRATOR_SET = "setup.administrator_set"
+    SETUP_CODE_SENT = "setup.code_sent"
+    SETUP_CODE_REJECTED = "setup.code_rejected"
+    # Outgoing mail (ADR-028 §6): settings changed and tested on the administration page, messages sent.
+    MAIL_SETTINGS_UPDATED = "mail.settings_updated"
+    MAIL_TESTED = "mail.tested"
+    MAIL_SENT = "mail.sent"
+    MAIL_FAILED = "mail.failed"
     AUTH_LOGIN_SUCCEEDED = "auth.login.succeeded"
     AUTH_LOGIN_FAILED = "auth.login.failed"
     AUTH_LOGOUT = "auth.logout"

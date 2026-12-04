@@ -46,7 +46,7 @@ async def oidc_config(resources: ResourcesDep, settings: SettingsDep) -> OidcCon
         enabled=enabled,
         display_name=settings.oidc_display_name if enabled else None,
         password_login_enabled=settings.password_login_enabled,
-        password_reset_enabled=resources.auth.password_reset.enabled,
+        password_reset_enabled=await resources.auth.password_reset.enabled(),
     )
 
 
