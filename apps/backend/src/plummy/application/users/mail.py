@@ -14,7 +14,7 @@ from uuid import UUID
 
 from plummy.application.errors import MailNotConfiguredError, ServiceUnavailableError
 from plummy.application.mail.dispatch import InvalidMailParamsError, param
-from plummy.application.mail.templates import email_changed_message, invitation_message
+from plummy.application.mail.templates import email_changed_message, invitation_message, mail_locale
 from plummy.application.ports import (
     Clock,
     JobQueueUnavailableError,
@@ -95,6 +95,9 @@ class UserMailNotices:
                 return "skipped"  # activated, disabled or deleted since the request
             link = await self._links.issue(uow, user.id, now=now, by=by)
             organization = await uow.application_settings.organization_name()
+            # A new account has no language yet: the inviting administrator's one, else English.
+            inviter = await uow.users.get(by)
+            locale = mail_locale(user.locale, inviter.locale if inviter is not None else None)
             email = user.email
             await uow.commit()
         message = invitation_message(
@@ -103,6 +106,7 @@ class UserMailNotices:
             expires_at=link.expires_at,
             public_url=self._public_url,
             organization=organization,
+            locale=locale,
         )
         return await self._send(message, MailTemplate.INVITATION, user_id, attempt)
 
@@ -115,7 +119,9 @@ class UserMailNotices:
             organization = await uow.application_settings.organization_name()
         if user is None or user.deleted_at is not None:
             return "skipped"
-        message = email_changed_message(to=old_email, public_url=self._public_url, organization=organization)
+        message = email_changed_message(
+            to=old_email, public_url=self._public_url, organization=organization, locale=user.locale
+        )
         return await self._send(message, MailTemplate.EMAIL_CHANGED, user_id, attempt)
 
     async def _send(self, message: OutgoingMail, template: MailTemplate, user_id: UUID, attempt: int) -> str:

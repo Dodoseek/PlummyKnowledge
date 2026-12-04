@@ -162,6 +162,15 @@ async def test_a_failed_test_message_is_reported(env: Env) -> None:
     ]
 
 
+async def test_the_test_message_is_in_the_administrators_language(env: Env) -> None:
+    await env.configure()
+    assert (await env.admin.patch(f"{V1}/auth/me", json={"locale": "ru"})).status_code == 200
+    response = await env.admin.post(f"{V1}/mail/test", json={"send_to": "me@example.com"})
+    assert response.status_code == 200, response.text
+    (mail,) = env.relay.sent
+    assert mail.subject == "Тестовое письмо PlummyKnowledge"
+
+
 async def test_test_without_settings_is_a_conflict(env: Env) -> None:
     response = await env.admin.post(f"{V1}/mail/test", json={"send_to": "me@example.com"})
     assert (response.status_code, response.json()["code"]) == (409, "mail_not_configured")

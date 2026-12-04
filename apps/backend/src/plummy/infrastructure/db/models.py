@@ -85,6 +85,7 @@ class InstanceStateModel(Base):
             name="setup_code_delivery",
         ),
         CheckConstraint("setup_code_attempts >= 0", name="setup_code_attempts"),
+        CheckConstraint("setup_admin_locale ~ '^[a-z]{2,3}(-[A-Z]{2})?$'", name="setup_admin_locale"),
     )
 
     id: Mapped[int] = mapped_column(SmallInteger(), primary_key=True, autoincrement=False)
@@ -99,6 +100,7 @@ class InstanceStateModel(Base):
     setup_admin_email: Mapped[str | None] = mapped_column(CITEXT(), nullable=True)
     setup_admin_display_name: Mapped[str | None] = mapped_column(Text(), nullable=True)
     setup_admin_password_hash: Mapped[str | None] = mapped_column(Text(), nullable=True)
+    setup_admin_locale: Mapped[str | None] = mapped_column(Text(), nullable=True)
     setup_code_hash: Mapped[bytes | None] = mapped_column(LargeBinary(), nullable=True)
     setup_code_expires_at: Mapped[datetime | None] = _ts()
     setup_code_attempts: Mapped[int] = mapped_column(SmallInteger(), nullable=False, server_default=text("0"))

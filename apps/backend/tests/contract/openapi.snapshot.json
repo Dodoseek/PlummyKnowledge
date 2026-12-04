@@ -79,6 +79,19 @@
             "title": "Email",
             "type": "string"
           },
+          "locale": {
+            "anyOf": [
+              {
+                "maxLength": 35,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Interface and mail language of the administrator (ADR-029), e.g. `en` or `ru`.",
+            "title": "Locale"
+          },
           "password": {
             "format": "password",
             "maxLength": 4096,
@@ -3686,11 +3699,23 @@
           "email": {
             "title": "Email",
             "type": "string"
+          },
+          "locale": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Locale"
           }
         },
         "required": [
           "email",
-          "display_name"
+          "display_name",
+          "locale"
         ],
         "title": "PendingAdministrator",
         "type": "object"
@@ -6226,6 +6251,19 @@
             "title": "Email",
             "type": "string"
           },
+          "locale": {
+            "anyOf": [
+              {
+                "maxLength": 35,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Interface and mail language of the administrator (ADR-029), e.g. `en` or `ru`.",
+            "title": "Locale"
+          },
           "password": {
             "format": "password",
             "maxLength": 4096,
@@ -6346,6 +6384,19 @@
             "title": "Bootstrap Token",
             "type": "string",
             "writeOnly": true
+          },
+          "locale": {
+            "anyOf": [
+              {
+                "maxLength": 35,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Language of the test message (ADR-029); English when absent.",
+            "title": "Locale"
           },
           "send_to": {
             "maxLength": 320,

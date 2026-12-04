@@ -224,7 +224,7 @@
 ```json
 {
   "bootstrap_token": "…",
-  "admin": { "email": "admin@example.com", "display_name": "Admin", "password": "…" }
+  "admin": { "email": "admin@example.com", "display_name": "Admin", "password": "…", "locale": "ru" }
 }
 ```
 
@@ -255,7 +255,7 @@
   "secrets_configured": true,
   "mail": MailSettings,
   "mail_verified": true,
-  "administrator": { "email": "owner@example.com", "display_name": "Owner" } | null,
+  "administrator": { "email": "owner@example.com", "display_name": "Owner", "locale": "ru" | null } | null,
   "code": { "delivery": "pending" | "sent" | "failed" | null, "expires_at": "…" | null,
             "attempts_left": 5, "resend_available_at": "…" | null }
 }
@@ -266,9 +266,12 @@
 - `PUT /setup/organization` — `{ "name": "…" }` (1–200 печатных символов после схлопывания пробелов).
 - `PUT /setup/mail` — тело `MailSettingsInput` (§2.18) без `current_password`. При `SMTP_HOST` в конфигурации
   сервера → `409 mail_managed_by_server` (тестовое письмо при этом работает с настройками сервера).
-- `POST /setup/mail/test` — `{ "send_to": "…" }`; ошибка relay → `502 mail_test_failed` с `reason` (`connection_failed`,
+- `POST /setup/mail/test` — `{ "send_to": "…", "locale": "ru" }` (`locale` необязателен: язык письма, выбранный
+  на первом шаге мастера, [ADR-029](adr/0029-interface-localization.md) §6); ошибка relay → `502 mail_test_failed` с `reason` (`connection_failed`,
   `tls_failed`, `starttls_unavailable`, `auth_failed`, `rejected`, `egress_denied`) и `smtp_code`, если есть.
-- `PUT /setup/administrator` — `{ "email", "display_name", "password" }` (та же политика, что у `initialize`); без
+- `PUT /setup/administrator` — `{ "email", "display_name", "password", "locale" }` (та же политика, что у
+  `initialize`; `locale` необязателен — язык, выбранный в мастере: на нём уходит письмо с кодом, и он становится
+  `users.locale` администратора; формат — как у `PATCH /auth/me`, иначе `422 invalid_locale`); без
   проверенной почты → `409 setup_mail_not_verified`. Пользователь ещё не создаётся; код (6 цифр, 15 минут, 5 попыток)
   выпускает `worker-mail`, состояние доставки — в `code.delivery`. Новый email аннулирует выданный код.
 - `POST /setup/administrator/code` — `{}` + токен; раньше 60 с после прошлого запроса → `429` с `Retry-After`; без
@@ -1159,8 +1162,8 @@ false` и `null` в остальных полях (`configured` требует �
 
 - `PUT /mail/settings` дополнительно требует `"current_password"` (`422 invalid_current_password`, лимит `login` на
   email); администратор без пароля (только SSO) → `409 password_not_set` и меняет почту через `SMTP_*`.
-- `POST /mail/test` — `{ "send_to": "…" }`; ошибки как у `POST /setup/mail/test`, без настроек — `409
-  mail_not_configured`.
+- `POST /mail/test` — `{ "send_to": "…" }`; письмо на языке администратора (`users.locale`); ошибки как у
+  `POST /setup/mail/test`, без настроек — `409 mail_not_configured`.
 
 ---
 

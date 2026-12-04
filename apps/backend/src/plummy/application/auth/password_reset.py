@@ -27,6 +27,7 @@ from plummy.application.errors import (
     PasswordResetTokenInvalidError,
     ServiceUnavailableError,
 )
+from plummy.application.mail.templates import password_reset_message
 from plummy.application.ports import (
     Clock,
     JobQueueUnavailableError,
@@ -120,20 +121,11 @@ class ResetMailOutcome(StrEnum):
     DISABLED = "disabled"  # mail or password sign-in turned off since the request was queued
 
 
-def reset_message(*, to: str, public_url: str, token: str) -> OutgoingMail:
-    """Plain text, fixed wording: nothing in it comes from user input except the recipient address."""
+def reset_message(*, to: str, public_url: str, token: str, locale: str | None = None) -> OutgoingMail:
+    """Plain text, fixed wording in the user's language: nothing in it comes from user input except the
+    recipient address."""
     link = public_url.rstrip("/") + RESET_PATH + token
-    minutes = int(RESET_TOKEN_TTL.total_seconds() // 60)
-    text = (
-        f"Someone asked to reset the password of your PlummyKnowledge account at {public_url.rstrip('/')}.\n"
-        "\n"
-        f"Open this link to choose a new password. It works once and expires in {minutes} minutes:\n"
-        "\n"
-        f"{link}\n"
-        "\n"
-        "If you did not ask for this, ignore this message: your password stays the same.\n"
-    )
-    return OutgoingMail(to=to, subject="Reset your PlummyKnowledge password", text=text)
+    return password_reset_message(to=to, link=link, public_url=public_url, ttl=RESET_TOKEN_TTL, locale=locale)
 
 
 class SendPasswordResetMail:
@@ -181,7 +173,9 @@ class SendPasswordResetMail:
             )
             await uow.commit()
         try:
-            await self._sender.send(reset_message(to=user.email, public_url=self._public_url, token=token))
+            await self._sender.send(
+                reset_message(to=user.email, public_url=self._public_url, token=token, locale=user.locale)
+            )
         except MailDeliveryError as exc:
             async with self._uow() as uow:
                 if not exc.transient:

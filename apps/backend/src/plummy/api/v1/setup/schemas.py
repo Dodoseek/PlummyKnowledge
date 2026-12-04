@@ -7,7 +7,11 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
-from plummy.api.v1.auth.schemas import MAX_EMAIL_INPUT_LENGTH, MAX_PASSWORD_INPUT_LENGTH
+from plummy.api.v1.auth.schemas import (
+    MAX_EMAIL_INPUT_LENGTH,
+    MAX_LOCALE_INPUT_LENGTH,
+    MAX_PASSWORD_INPUT_LENGTH,
+)
 from plummy.api.v1.mail.schemas import MailSettingsRequest, MailSettingsResponse
 from plummy.application.setup.wizard import WizardState
 
@@ -23,6 +27,11 @@ class AdministratorRequest(BaseModel):
     email: str = Field(min_length=1, max_length=MAX_EMAIL_INPUT_LENGTH)
     display_name: str = Field(min_length=1, max_length=400)
     password: SecretStr = Field(min_length=1, max_length=MAX_PASSWORD_INPUT_LENGTH)
+    locale: str | None = Field(
+        default=None,
+        max_length=MAX_LOCALE_INPUT_LENGTH,
+        description="Interface and mail language of the administrator (ADR-029), e.g. `en` or `ru`.",
+    )
 
 
 class InitializeRequest(BaseModel):
@@ -51,6 +60,11 @@ class WizardMailRequest(WizardRequest, MailSettingsRequest):
 
 class WizardMailTestRequest(WizardRequest):
     send_to: str = Field(min_length=1, max_length=MAX_EMAIL_INPUT_LENGTH)
+    locale: str | None = Field(
+        default=None,
+        max_length=MAX_LOCALE_INPUT_LENGTH,
+        description="Language of the test message (ADR-029); English when absent.",
+    )
 
 
 class WizardAdministratorRequest(WizardRequest, AdministratorRequest):
@@ -64,6 +78,7 @@ class CompleteRequest(WizardRequest):
 class PendingAdministrator(BaseModel):
     email: str
     display_name: str | None
+    locale: str | None
 
 
 class CodeState(BaseModel):
@@ -98,7 +113,9 @@ class WizardStateResponse(BaseModel):
             mail_verified=state.mail_verified,
             administrator=(
                 PendingAdministrator(
-                    email=state.administrator_email, display_name=state.administrator_display_name
+                    email=state.administrator_email,
+                    display_name=state.administrator_display_name,
+                    locale=state.administrator_locale,
                 )
                 if state.administrator_email is not None
                 else None

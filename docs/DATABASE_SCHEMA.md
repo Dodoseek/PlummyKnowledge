@@ -119,6 +119,7 @@ erDiagram
 | `setup_admin_email` | `citext` | Мастер установки (`0021`, ADR-028 §3): адрес будущего администратора, ждущий кода |
 | `setup_admin_display_name` | `text` | Его имя |
 | `setup_admin_password_hash` | `text` | Argon2id-хеш его пароля; открытый пароль не хранится нигде |
+| `setup_admin_locale` | `text` | Язык, выбранный в мастере (`0022`, ADR-029 §6): письмо с кодом и `users.locale` администратора; CHECK как у `users.locale`, NULL — английский |
 | `setup_code_hash` | `bytea` | SHA-256 кода подтверждения, привязанного к адресу (`CHECK` 32 байта); код в открытом виде не хранится |
 | `setup_code_expires_at` | `timestamptz` | Выдача + 15 минут |
 | `setup_code_attempts` | `smallint` | Неверные попытки (`CHECK >= 0`); на пятой код стирается |
@@ -808,7 +809,7 @@ Blueprint требует **определить** lifecycle и сроки; ко�
   (`user_identities`, `sessions.auth_method`, причина отзыва `identity_unlinked`, ADR-026), `0019`
   (`password_reset_tokens`, причина отзыва `password_reset`, ADR-027), `0020` (`users.locale`, ADR-029), `0021`
   (`mail_settings`, `application_settings`, колонки мастера в `instance_state`, вид секрета `smtp_password`, право
-  `system.mail.manage` администратору, ADR-028).
+  `system.mail.manage` администратору, ADR-028), `0022` (`instance_state.setup_admin_locale`, ADR-029).
 
 ## 10. Открытые вопросы
 

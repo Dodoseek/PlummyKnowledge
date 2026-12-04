@@ -147,6 +147,16 @@ async def test_reset_sets_the_password_and_revokes_every_session(env: Env) -> No
     assert (outcome, details) == ("success", {"attempt": 1})
 
 
+async def test_the_message_is_in_the_users_language(env: Env) -> None:
+    user_id = await _user(env)
+    await env.harness.sql("UPDATE users SET locale = 'ru' WHERE id = CAST(:id AS uuid)", id=user_id)
+    assert await env.mailer.execute(EMAIL) is ResetMailOutcome.SENT
+    (mail,) = env.outbox.sent
+    assert mail.subject == "Сброс пароля PlummyKnowledge"  # noqa: RUF001 - Russian text
+    assert "действует 30 минут:" in mail.text
+    assert await env.reset(env.outbox.token()) == 0  # the link works; no session to revoke
+
+
 # --- negative: the link ---------------------------------------------------------------------------------
 
 

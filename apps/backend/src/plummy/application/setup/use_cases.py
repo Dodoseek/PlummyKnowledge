@@ -84,6 +84,7 @@ async def _create_administrator(
         status=UserStatus.ACTIVE,
         created_at=now,
         password_changed_at=now,
+        locale=admin.locale,
     )
     await uow.users.add(user)
     await uow.roles.assign(user.id, SystemRole.ADMIN.value, granted_by=None)

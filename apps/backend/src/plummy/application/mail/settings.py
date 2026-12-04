@@ -192,13 +192,15 @@ class MailConfiguration:
         relay = await self.relay()
         return self._factory.create(relay) if relay is not None else None
 
-    async def send_test(self, *, to: str, organization: str | None) -> None:
+    async def send_test(self, *, to: str, organization: str | None, locale: str | None = None) -> None:
         """Synchronous, like a provider connection test: the caller waits for the relay's verdict."""
         relay = await self.relay()
         if relay is None:
             raise MailNotConfiguredError()
         try:
-            await self._factory.create(relay).send(relay_check_message(to=to, organization=organization))
+            await self._factory.create(relay).send(
+                relay_check_message(to=to, organization=organization, locale=locale)
+            )
         except MailDeliveryError as exc:
             logger.warning(
                 "test message not delivered",
@@ -423,7 +425,7 @@ class CheckMailSettings:
         outcome = AuditOutcome.FAILURE
         details: dict[str, str | int | bool] = {"reason": "not_configured"}
         try:
-            await self._mail.send_test(to=to, organization=organization)
+            await self._mail.send_test(to=to, organization=organization, locale=context.locale)
             outcome, details = AuditOutcome.SUCCESS, {}
         except MailTestFailedError as exc:
             details = {"reason": exc.reason}

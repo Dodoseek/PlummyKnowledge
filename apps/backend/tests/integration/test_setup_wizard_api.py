@@ -176,7 +176,7 @@ async def test_the_whole_wizard_creates_a_confirmed_administrator(wizard: Wizard
 
     state = await wizard.ok("PUT", "administrator", **ADMIN)
     assert state["step"] == "verification"
-    assert state["administrator"] == {"email": "owner@example.com", "display_name": "Owner"}
+    assert state["administrator"] == {"email": "owner@example.com", "display_name": "Owner", "locale": None}
     assert state["code"]["delivery"] == "pending"
     assert ADMIN["password"] not in json.dumps(state)
     # Not an account yet: nobody can sign in before the code.
@@ -211,9 +211,9 @@ async def test_the_whole_wizard_creates_a_confirmed_administrator(wizard: Wizard
     assert status.json()["status"] == "initialized"
     [row] = await wizard.harness.sql(
         "SELECT bootstrap_token_hash, setup_admin_email, setup_admin_password_hash, setup_code_hash, "
-        "setup_code_delivery, setup_mail_verified_at FROM instance_state"
+        "setup_code_delivery, setup_mail_verified_at, setup_admin_locale FROM instance_state"
     )
-    assert tuple(row) == (None,) * 6
+    assert tuple(row) == (None,) * 7
     # Mail stays configured for password reset and invitations.
     config = await wizard.client.get(f"{V1}/auth/oidc/config")
     assert config.json()["password_reset_enabled"] is True
@@ -230,6 +230,43 @@ async def test_the_whole_wizard_creates_a_confirmed_administrator(wizard: Wizard
     log = json.dumps([list(map(str, row)) for row in await wizard.harness.sql("SELECT * FROM audit_logs")])
     for secret in (code, RELAY_PASSWORD, ADMIN["password"], wizard.token):
         assert secret not in log
+
+
+async def test_the_language_picked_in_the_wizard_is_the_administrators(wizard: Wizard) -> None:
+    """ADR-029 §3, §6: the test message and the code go out in it, and the account keeps it."""
+    await wizard.ok("PUT", "organization", name="Acme")
+    await wizard.ok("PUT", "mail", **MAIL)
+    await wizard.ok("POST", "mail/test", send_to="owner@example.com", locale="ru")
+    assert wizard.relay.sent[-1].subject == "Тестовое письмо PlummyKnowledge"
+
+    state = await wizard.ok("PUT", "administrator", **ADMIN, locale="ru")
+    assert state["administrator"]["locale"] == "ru"
+    assert await wizard.deliver() == ["sent"]
+    code_mail = wizard.relay.sent[-1]
+    assert code_mail.subject == "Код подтверждения PlummyKnowledge"
+    assert "Код действует 15 минут." in code_mail.text
+
+    response = await wizard.call("POST", "complete", code=wizard.relay.last_code())
+    assert response.status_code == 201, response.text
+    assert response.json()["user"]["locale"] == "ru"
+    assert await wizard.harness.sql("SELECT locale FROM users") == [("ru",)]
+
+
+async def test_without_a_language_the_wizard_mails_in_english(wizard: Wizard) -> None:
+    code = await wizard.up_to_code()
+    assert wizard.relay.sent[-1].subject == "Your PlummyKnowledge confirmation code"
+    response = await wizard.call("POST", "complete", code=code)
+    assert response.json()["user"]["locale"] is None
+
+
+@pytest.mark.parametrize("locale", ["russian", "RU", "ru_RU", "", "x" * 36])
+async def test_a_malformed_language_is_refused(wizard: Wizard, locale: str) -> None:
+    await wizard.up_to_mail()
+    response = await wizard.call("PUT", "administrator", **ADMIN, locale=locale)
+    assert response.status_code == 422, response.text
+    assert await wizard.harness.sql("SELECT setup_admin_email FROM instance_state") == [(None,)]
+    test = await wizard.call("POST", "mail/test", send_to="owner@example.com", locale=locale)
+    assert test.status_code == 422, test.text
 
 
 async def test_the_wizard_resumes_where_it_stopped(wizard: Wizard) -> None:

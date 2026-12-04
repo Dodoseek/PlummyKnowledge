@@ -18,6 +18,11 @@ separately.
   language. The choice of a signed-in user is kept on the server: `PATCH /api/v1/auth/me` with
   `{"locale": "ru"}` (or `null`), and `Session.user.locale` returns it. Error texts of the API stay in English;
   the interface translates them by `code`.
+- Mail is sent in the recipient's language (ADR-029 §6): password reset, invitations (the invited user's
+  language, else the inviting administrator's), email-change notices and test messages; English when the
+  language has no texts. The setup wizard starts with a language step: the chosen language is sent as `locale`
+  in `POST /api/v1/setup/mail/test` and `PUT /api/v1/setup/administrator`, the confirmation code is mailed in it,
+  and it becomes the administrator's language (migration `0022`).
 - Administrators can change a user's email: `PATCH /api/v1/users/{id}` accepts `email`, and the user page in
   Administration → Users has a Profile form for the name and the email. The user signs in with the new address;
   sessions, the activation link and linked identity provider accounts stay, an unused password reset link is

@@ -3,6 +3,7 @@ fixed messages (ADR-028 §4): the same rules as ``SMTP_*``, and no value in an e
 
 from __future__ import annotations
 
+import re
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -12,6 +13,7 @@ from plummy.application.mail.settings import MailSettingsInput, validate_mail_in
 from plummy.application.mail.templates import (
     email_changed_message,
     invitation_message,
+    mail_locale,
     relay_check_message,
     setup_code_message,
 )
@@ -142,3 +144,61 @@ def test_email_changed_and_test_messages_have_no_link_to_click() -> None:
     )
     assert "#token=" not in changed.text
     assert "test message" in relay_check_message(to="a@example.com", organization=None).subject
+
+
+@pytest.mark.parametrize(
+    ("preferences", "expected"),
+    [
+        (("ru",), "ru"),
+        (("ru-RU",), "ru"),
+        ((None, "ru"), "ru"),
+        (("pt-BR", "ru"), "ru"),
+        (("de",), "en"),
+        ((None, None), "en"),
+        ((), "en"),
+    ],
+)
+def test_mail_language_falls_back_to_english(preferences: tuple[str | None, ...], expected: str) -> None:
+    assert mail_locale(*preferences) == expected
+
+
+def test_every_message_exists_in_russian() -> None:
+    kwargs = {"organization": "Acme"}
+    messages = [
+        relay_check_message(to="a@example.com", locale="ru", **kwargs),
+        setup_code_message(
+            to="a@example.com", code="042137", ttl=timedelta(minutes=15), locale="ru", **kwargs
+        ),
+        invitation_message(
+            to="u@example.com",
+            link="https://kb.example.com/activate#token=abc",
+            expires_at=datetime(2026, 12, 11, 9, 30, tzinfo=UTC),
+            public_url="https://kb.example.com/",
+            locale="ru",
+            **kwargs,
+        ),
+        email_changed_message(to="o@example.com", public_url="https://kb.example.com", locale="ru", **kwargs),
+    ]
+    for mail in messages:
+        assert re.search("[а-яё]", mail.subject + mail.text, re.IGNORECASE), mail  # noqa: RUF001
+        assert "{" not in mail.text  # every placeholder filled
+    assert "042137" in messages[1].text
+    assert "15 минут" in messages[1].text
+    assert "2026-12-11 09:30 UTC" in messages[2].text
+    assert "https://kb.example.com/activate#token=abc" in messages[2].text
+
+
+def test_the_organization_name_is_not_read_as_a_template() -> None:
+    mail = relay_check_message(to="a@example.com", organization="{greeting} {code}", locale="ru")
+    assert "{greeting} {code}" in mail.text
+
+
+@pytest.mark.parametrize(
+    ("minutes", "text"),
+    [(1, "1 минуту"), (2, "2 минуты"), (5, "5 минут"), (11, "11 минут"), (21, "21 минуту"), (60, "60 минут")],
+)
+def test_russian_minutes(minutes: int, text: str) -> None:
+    mail = setup_code_message(
+        to="a@example.com", code="1", ttl=timedelta(minutes=minutes), organization=None, locale="ru"
+    )
+    assert f"Код действует {text}." in mail.text

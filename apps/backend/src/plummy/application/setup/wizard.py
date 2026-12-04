@@ -62,7 +62,12 @@ from plummy.application.ports import (
 )
 from plummy.application.secret_storage.vault import SecretVault
 from plummy.application.security import ClientInfo
-from plummy.application.setup.validation import AdministratorInput, validate_administrator, validate_email
+from plummy.application.setup.validation import (
+    AdministratorInput,
+    validate_administrator,
+    validate_email,
+    validate_locale,
+)
 from plummy.core.ids import new_id
 from plummy.core.security import hash_token, is_well_formed_token
 from plummy.domain.audit import ActorType, AuditAction, AuditEntry, AuditOutcome
@@ -103,6 +108,7 @@ class WizardState:
     mail_verified: bool
     administrator_email: str | None
     administrator_display_name: str | None
+    administrator_locale: str | None
     code_delivery: SetupCodeDelivery | None
     code_expires_at: datetime | None
     code_attempts_left: int
@@ -262,6 +268,7 @@ class SetupWizard:
             mail_verified=verified,
             administrator_email=state.setup_admin_email,
             administrator_display_name=state.setup_admin_display_name,
+            administrator_locale=state.setup_admin_locale,
             code_delivery=state.setup_code_delivery,
             code_expires_at=state.setup_code_expires_at,
             code_attempts_left=state.code_attempts_left,
@@ -300,15 +307,18 @@ class SetupWizard:
         await self._locked(request, token_hash, work)
         return await self._state()
 
-    async def test_mail(self, request: SetupRequest, *, send_to: str) -> WizardState:
+    async def test_mail(
+        self, request: SetupRequest, *, send_to: str, locale: str | None = None
+    ) -> WizardState:
         token_hash = await self._authorize(request)
         to = validate_email(send_to, field="send_to")
+        locale = validate_locale(locale, field="locale")
         await self._throttle.before_mail_test(ip_address=request.client.ip_address)
         async with self._uow() as uow:
             before = await uow.mail_settings.get()
             organization = await uow.application_settings.organization_name()
         try:
-            await self._mail.send_test(to=to, organization=organization)
+            await self._mail.send_test(to=to, organization=organization, locale=locale)
         except MailTestFailedError as exc:
             await self._audit(
                 AuditAction.SETUP_MAIL_TESTED, request.client, AuditOutcome.FAILURE, {"reason": exc.reason}
@@ -341,7 +351,11 @@ class SetupWizard:
                 raise SetupMailNotVerifiedError()
             now = self._clock.now()
             state.set_pending_administrator(
-                email=admin.email, display_name=admin.display_name, password_hash=password_hash, now=now
+                email=admin.email,
+                display_name=admin.display_name,
+                password_hash=password_hash,
+                now=now,
+                locale=admin.locale,
             )
             await uow.instance.save(state)
             await self._audit(AuditAction.SETUP_ADMINISTRATOR_SET, request.client, uow=uow)
@@ -426,6 +440,7 @@ class SetupWizard:
                     status=UserStatus.ACTIVE,
                     created_at=now,
                     password_changed_at=now,
+                    locale=state.setup_admin_locale,
                 )
                 if await uow.users.get_by_email(email) is not None:
                     raise SetupAdministratorMissingError("A user with this email already exists.")
@@ -487,10 +502,13 @@ class SendSetupCode:
             state.issue_code(hash_code(email, code), now=self._clock.now())
             await uow.instance.save(state)
             organization = await uow.application_settings.organization_name()
+            locale = state.setup_admin_locale
             await uow.commit()
         try:
             await self._sender.send(
-                setup_code_message(to=email, code=code, ttl=SETUP_CODE_TTL, organization=organization)
+                setup_code_message(
+                    to=email, code=code, ttl=SETUP_CODE_TTL, organization=organization, locale=locale
+                )
             )
         except MailDeliveryError as exc:
             final = not exc.transient or attempt >= self._max_attempts

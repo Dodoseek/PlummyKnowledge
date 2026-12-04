@@ -57,6 +57,7 @@ async def initialize(
                 email=body.admin.email,
                 display_name=body.admin.display_name,
                 password=body.admin.password.get_secret_value(),
+                locale=body.admin.locale,
             ),
             client=client_info(request),
             previous_token=read_session_token(request, settings),
@@ -101,7 +102,9 @@ async def save_mail(
 async def test_mail(
     body: WizardMailTestRequest, request: Request, resources: ResourcesDep
 ) -> WizardStateResponse:
-    state = await resources.auth.wizard.test_mail(_setup_request(body, request), send_to=body.send_to)
+    state = await resources.auth.wizard.test_mail(
+        _setup_request(body, request), send_to=body.send_to, locale=body.locale
+    )
     return WizardStateResponse.from_state(state)
 
 
@@ -112,7 +115,10 @@ async def set_administrator(
     state = await resources.auth.wizard.set_administrator(
         _setup_request(body, request),
         AdministratorInput(
-            email=body.email, display_name=body.display_name, password=body.password.get_secret_value()
+            email=body.email,
+            display_name=body.display_name,
+            password=body.password.get_secret_value(),
+            locale=body.locale,
         ),
     )
     return WizardStateResponse.from_state(state)

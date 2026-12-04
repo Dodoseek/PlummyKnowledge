@@ -263,6 +263,28 @@ async def test_invitation_issues_a_fresh_link_in_the_worker(env: Env) -> None:
     assert "token=" not in str(await env.harness.sql("SELECT details FROM audit_logs"))
 
 
+async def test_invitation_is_in_the_inviters_language_until_the_user_has_one(env: Env) -> None:
+    admin, user = await _invited(env)
+    await env.harness.sql("UPDATE users SET locale = 'ru' WHERE id = CAST(:id AS uuid)", id=admin)
+    params = {"user_id": user, "by": admin}
+
+    assert await _notices(env).invitation(params, 1) == "sent"
+    await env.harness.sql("UPDATE users SET locale = 'en' WHERE id = CAST(:id AS uuid)", id=user)
+    assert await _notices(env).invitation(params, 1) == "sent"
+    first, second = env.relay.sent
+    assert first.subject == "Приглашение в PlummyKnowledge"
+    assert "Откройте ссылку" in first.text
+    assert second.subject == "You are invited to PlummyKnowledge"
+
+
+async def test_email_changed_is_in_the_users_language(env: Env) -> None:
+    _, user = await _invited(env)
+    await env.harness.sql("UPDATE users SET locale = 'ru' WHERE id = CAST(:id AS uuid)", id=user)
+    assert await _notices(env).email_changed({"user_id": user, "old_email": "old@example.com"}, 1) == "sent"
+    (mail,) = env.relay.sent
+    assert mail.subject == "Адрес входа в PlummyKnowledge изменён"
+
+
 async def test_invitation_skips_an_activated_user_and_refuses_bad_params(env: Env) -> None:
     admin, user = await _invited(env)
     await env.harness.sql("UPDATE users SET status = 'active' WHERE id = CAST(:id AS uuid)", id=user)

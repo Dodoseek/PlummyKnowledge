@@ -171,6 +171,7 @@ class InstanceState:
     setup_admin_email: str | None = None
     setup_admin_display_name: str | None = None
     setup_admin_password_hash: str | None = None
+    setup_admin_locale: str | None = None  # the language picked in the wizard (ADR-029 §3)
     setup_code_hash: bytes | None = None
     setup_code_expires_at: datetime | None = None
     setup_code_attempts: int = 0
@@ -217,6 +218,7 @@ class InstanceState:
         self.setup_admin_email = None
         self.setup_admin_display_name = None
         self.setup_admin_password_hash = None
+        self.setup_admin_locale = None
         self._forget_code()
         self.setup_code_requested_at = None
         self.setup_code_delivery = None
@@ -225,7 +227,13 @@ class InstanceState:
     # --- the setup wizard (ADR-028 §3) ---
 
     def set_pending_administrator(
-        self, *, email: str, display_name: str, password_hash: str, now: datetime
+        self,
+        *,
+        email: str,
+        display_name: str,
+        password_hash: str,
+        now: datetime,
+        locale: str | None = None,
     ) -> None:
         """Every change asks for a new code: a code sent to another address must never confirm this one."""
         if self.is_initialized:
@@ -233,6 +241,7 @@ class InstanceState:
         self.setup_admin_email = email
         self.setup_admin_display_name = display_name
         self.setup_admin_password_hash = password_hash
+        self.setup_admin_locale = locale
         self.request_code(now=now)
 
     def code_cooldown_left(self, *, now: datetime) -> timedelta:
