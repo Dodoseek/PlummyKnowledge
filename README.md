@@ -164,10 +164,12 @@ with `docker compose down`; remove its data with `docker compose down -v`.
    **Administration**.
 2. **Administration → AI providers**: add a provider, test the connection and add a chat model. A local model such
    as Ollama must first be allowed in the configuration file ([DEPLOYMENT.md §7.3](docs/DEPLOYMENT.md)).
-3. **Administration → Embedding profiles**: create a profile on an embedding model.
+3. Search needs an embedding model. The first OpenAI or Ollama provider gets a tested "Standard search" profile on
+   its own (for Ollama, pull the model it names first); other set-ups are under **Administration → Advanced
+   settings → Embedding profiles**.
 4. **Documents**: create a knowledge base, upload documents and wait for `indexed`; grant access to users or
    groups.
-5. **Administration → Assistants**: create an assistant with a model, an embedding profile and knowledge bases. A
+5. **Administration → Assistants**: create an assistant with a model and knowledge bases. A
    user sees an assistant only with access to **all** of its knowledge bases
    ([ADR-005](docs/adr/0005-assistant-access-model.md)).
 6. **Administration → Users**: invite people; an activation link is shown once

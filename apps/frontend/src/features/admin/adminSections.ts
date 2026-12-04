@@ -6,6 +6,8 @@ export interface AdminSection {
   title: MessageKey;
   description: MessageKey;
   permission: string;
+  /** Fine-tuning most installations never need: listed apart, under "Advanced settings". */
+  advanced?: boolean;
 }
 
 /**
@@ -42,6 +44,7 @@ export const ADMIN_SECTIONS: AdminSection[] = [
     title: 'admin.section.embeddingProfiles.title',
     description: 'admin.section.embeddingProfiles.description',
     permission: PERMISSIONS.providersRead,
+    advanced: true,
   },
   {
     path: '/admin/jobs',

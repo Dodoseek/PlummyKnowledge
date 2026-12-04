@@ -25,7 +25,7 @@ import {
   useToast,
 } from '@chakra-ui/react';
 import { useState, type FormEvent } from 'react';
-import { useNavigate, useParams } from 'react-router';
+import { useLocation, useNavigate, useParams } from 'react-router';
 
 import { useI18n } from '../../i18n/context';
 import { toApiError, type ApiError } from '../../shared/api/errors';
@@ -36,6 +36,8 @@ import { ConfirmButton } from '../admin/components';
 import { PERMISSIONS, useHasPermission } from '../auth/permissions';
 import { RequirePermission } from '../auth/RequirePermission';
 import { EnabledBadge, KeySummary, LastTestBadge, TestOutcome } from './components';
+import { StandardProfileNotice } from './StandardProfileNotice';
+import type { StandardProfileState } from './standardProfile';
 import {
   PROVIDER_TYPES,
   providerTypeLabel,
@@ -440,6 +442,8 @@ function ModelsCard({
 function ProviderDetail({ providerId }: { providerId: string }) {
   const { t, lookup } = useI18n();
   const navigate = useNavigate();
+  const location = useLocation();
+  const standardProfile = (location.state as StandardProfileState | null)?.standardProfile;
   const canManage = useHasPermission(PERMISSIONS.providersManage);
   const provider = useGetProviderQuery(providerId);
   const [deleteProvider, deleteState] = useDeleteProviderMutation();
@@ -477,6 +481,7 @@ function ProviderDetail({ providerId }: { providerId: string }) {
         )}
       </HStack>
       {deleteError !== undefined && <ApiErrorAlert error={deleteError} title={t('common.notDeleted')} />}
+      {standardProfile !== undefined && <StandardProfileNotice outcome={standardProfile} />}
       <DetailsCard key={data.updated_at} provider={data} canManage={canManage} />
       {canManage && <KeyCard provider={data} />}
       <ConnectionCard

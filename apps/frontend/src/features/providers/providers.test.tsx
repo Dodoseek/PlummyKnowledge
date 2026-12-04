@@ -132,6 +132,100 @@ describe('AI providers pages', () => {
     expect(document.body.innerHTML).not.toContain(API_KEY);
   });
 
+  it('sets up and tests the standard search profile for the first OpenAI provider', async () => {
+    const user = userEvent.setup();
+    const created = { ...PROFILE, id: 'standard', name: 'Standard search', provider_id: PROVIDER.id };
+    const { fetchMock } = renderAt('/admin/providers', PROVIDER_ADMIN, {
+      'GET /providers': page([]),
+      'POST /providers': jsonResponse(PROVIDER, 201),
+      'GET /embedding-profiles': page([{ ...PROFILE, status: 'retired' }]),
+      'POST /embedding-profiles': jsonResponse(created, 201),
+      'POST /embedding-profiles/standard/test': jsonResponse({
+        status: 'ok',
+        latency_ms: 120,
+        tested_at: '2026-11-18T10:00:00Z',
+        expected_dimensions: 1536,
+        actual_dimensions: 1536,
+        error: null,
+      }),
+      [`GET /providers/${PROVIDER.id}`]: jsonResponse(PROVIDER),
+      [`GET /providers/${PROVIDER.id}/models`]: jsonResponse({ items: [] }),
+    });
+    await user.type(await screen.findByRole('textbox', { name: /^Name/ }), 'OpenAI');
+    await user.type(screen.getByLabelText(/API key/), API_KEY);
+    await user.click(screen.getByRole('button', { name: 'Add provider' }));
+
+    const notice = await screen.findByTestId('standard-profile');
+    expect(notice).toHaveTextContent('Document search is ready');
+    expect(notice).toHaveTextContent('“Standard search”');
+    const [body] = await Promise.all(bodiesOf(fetchMock, 'POST', '/embedding-profiles'));
+    expect(body).toEqual({
+      name: 'Standard search',
+      provider_id: PROVIDER.id,
+      model_id: 'text-embedding-3-small',
+      dimensions: 1536,
+      distance_metric: 'cosine',
+      normalize: true,
+    });
+    expect(document.body.innerHTML).not.toContain(API_KEY);
+  });
+
+  it('asks to pull the model when Ollama does not have it yet', async () => {
+    const user = userEvent.setup();
+    const created = { ...PROFILE, id: 'standard', name: 'Standard search', model_id: 'bge-m3' };
+    renderAt('/admin/providers', PROVIDER_ADMIN, {
+      'GET /providers': page([]),
+      'POST /providers': jsonResponse(OLLAMA, 201),
+      'GET /embedding-profiles': page([]),
+      'POST /embedding-profiles': jsonResponse(created, 201),
+      'POST /embedding-profiles/standard/test': jsonResponse({
+        status: 'failed',
+        latency_ms: 20,
+        tested_at: '2026-11-18T10:00:00Z',
+        expected_dimensions: 1024,
+        actual_dimensions: null,
+        error: { code: 'model_not_found', message: 'model "bge-m3" not found' },
+      }),
+      [`GET /providers/${OLLAMA.id}`]: jsonResponse(OLLAMA),
+      [`GET /providers/${OLLAMA.id}/models`]: jsonResponse({ items: [] }),
+    });
+    await user.type(await screen.findByRole('textbox', { name: /^Name/ }), 'Local');
+    await user.selectOptions(screen.getByRole('combobox', { name: /Type/ }), 'ollama');
+    await user.type(screen.getByRole('textbox', { name: /Base URL/ }), 'http://ollama:11434');
+    await user.click(screen.getByRole('button', { name: 'Add provider' }));
+
+    const notice = await screen.findByTestId('standard-profile');
+    expect(notice).toHaveTextContent('download the search model');
+    expect(within(notice).getByText('ollama pull bge-m3')).toBeInTheDocument();
+  });
+
+  it('creates no profile when an active one exists or the provider cannot embed', async () => {
+    const user = userEvent.setup();
+    const claude = { ...PROVIDER, provider_type: 'anthropic', name: 'Claude' };
+    const { fetchMock } = renderAt('/admin/providers', PROVIDER_ADMIN, {
+      'GET /providers': page([claude]),
+      'POST /providers': jsonResponse(PROVIDER, 201),
+      'GET /embedding-profiles': page([PROFILE]),
+      [`GET /providers/${PROVIDER.id}`]: jsonResponse(PROVIDER),
+      [`GET /providers/${PROVIDER.id}/models`]: jsonResponse({ items: [] }),
+    });
+    // Only Anthropic so far: say in plain words what search still needs.
+    expect(await screen.findByTestId('no-search-provider')).toHaveTextContent('OpenAI key or a local model');
+    await user.type(screen.getByRole('textbox', { name: /^Name/ }), 'OpenAI');
+    await user.type(screen.getByLabelText(/API key/), API_KEY);
+    await user.click(screen.getByRole('button', { name: 'Add provider' }));
+
+    expect(await screen.findByRole('heading', { name: 'OpenAI' })).toBeInTheDocument();
+    expect(screen.queryByTestId('standard-profile')).toBeNull();
+    expect(bodiesOf(fetchMock, 'POST', '/embedding-profiles')).toHaveLength(0);
+  });
+
+  it('does not ask for a search provider once one exists', async () => {
+    renderAt('/admin/providers', PROVIDER_READER, { 'GET /providers': page([PROVIDER]) });
+    expect(await screen.findByRole('link', { name: 'OpenAI' })).toBeInTheDocument();
+    expect(screen.queryByTestId('no-search-provider')).toBeNull();
+  });
+
   it('shows a network policy refusal under the base URL field', async () => {
     const user = userEvent.setup();
     const { store } = renderAt('/admin/providers', PROVIDER_ADMIN, {

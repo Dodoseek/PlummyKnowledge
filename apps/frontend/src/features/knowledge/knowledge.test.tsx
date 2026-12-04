@@ -142,7 +142,10 @@ describe('knowledge bases list', () => {
       'GET /documents': page([]),
     });
     await user.type(await screen.findByRole('textbox', { name: /^Name/ }), '  HR ');
-    const profiles = screen.getByRole('combobox', { name: /Embedding profile/ });
+    // Most people never choose: the profile hides under "Advanced".
+    expect(screen.queryByRole('combobox', { name: /Embedding profile/ })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Advanced' }));
+    const profiles = await screen.findByRole('combobox', { name: /Embedding profile/ });
     expect(within(profiles).getAllByRole('option')).toHaveLength(1); // retired profiles are not offered
     await user.click(screen.getByRole('button', { name: 'Create knowledge base' }));
 
@@ -165,15 +168,31 @@ describe('knowledge bases list', () => {
     expect(await screen.findByText('A knowledge base with this name already exists.')).toBeInTheDocument();
   });
 
-  it('asks for an active embedding profile first', async () => {
+  it('picks the standard search profile without asking', async () => {
+    const user = userEvent.setup();
+    const standard = { ...PROFILE, id: 'standard', name: 'Standard search' };
+    const { fetchMock } = renderAt('/knowledge-bases', MANAGER, {
+      'GET /knowledge-bases': page([]),
+      'GET /embedding-profiles': page([PROFILE, standard]),
+      'POST /knowledge-bases': problem(409, 'knowledge_base_name_taken'),
+    });
+    await user.type(await screen.findByRole('textbox', { name: /^Name/ }), 'HR');
+    await user.click(screen.getByRole('button', { name: 'Create knowledge base' }));
+    await screen.findByText('A knowledge base with this name already exists.');
+    const [request] = requests(fetchMock, 'POST', '/knowledge-bases');
+    expect(await request?.json()).toEqual({ name: 'HR', embedding_profile_id: 'standard' });
+  });
+
+  it('points to adding a provider when search is not set up', async () => {
     renderAt('/knowledge-bases', MANAGER, {
       'GET /knowledge-bases': page([]),
       'GET /embedding-profiles': page([{ ...PROFILE, status: 'deprecated' }]),
     });
-    expect(await screen.findByRole('link', { name: 'embedding profile' })).toHaveAttribute(
+    expect(await screen.findByRole('link', { name: 'add an OpenAI or Ollama provider' })).toHaveAttribute(
       'href',
-      '/admin/embedding-profiles',
+      '/admin/providers',
     );
+    expect(screen.queryByText(/embedding profile/i)).toBeNull();
   });
 });
 

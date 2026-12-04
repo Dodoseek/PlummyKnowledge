@@ -1,8 +1,10 @@
 import {
+  Box,
   Button,
   Card,
   CardBody,
   CardHeader,
+  Collapse,
   FormControl,
   FormErrorMessage,
   FormHelperText,
@@ -11,7 +13,6 @@ import {
   Input,
   Link,
   Select,
-  SimpleGrid,
   Stack,
   Table,
   TableContainer,
@@ -48,9 +49,12 @@ function CreateKnowledgeBaseForm() {
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [profileId, setProfileId] = useState('');
+  const [showAdvanced, setShowAdvanced] = useState(false);
   const apiError = error === undefined ? undefined : toApiError(error);
   const fields = fieldErrorsByName(apiError, lookup);
-  const selectedProfile = profileId !== '' ? profileId : (active[0]?.id ?? '');
+  // The standard profile set up with the first provider, else the first active one: most people never choose.
+  const standard = active.find((profile) => profile.name.startsWith(t('profiles.defaultName'))) ?? active[0];
+  const selectedProfile = profileId !== '' ? profileId : (standard?.id ?? '');
 
   const onSubmit = async (event: FormEvent) => {
     event.preventDefault();
@@ -77,7 +81,7 @@ function CreateKnowledgeBaseForm() {
     body = (
       <Text color="gray.500">
         {t('kb.addProfileBefore')}{' '}
-        <Link as={RouterLink} to="/admin/embedding-profiles" color="brand.500">
+        <Link as={RouterLink} to="/admin/providers" color="brand.500">
           {t('kb.addProfileLink')}
         </Link>
         {t('kb.addProfileAfter')}
@@ -87,35 +91,16 @@ function CreateKnowledgeBaseForm() {
     body = (
       <form onSubmit={(event) => void onSubmit(event)} noValidate>
         <Stack spacing={4}>
-          <SimpleGrid columns={{ base: 1, md: 2 }} spacing={4}>
-            <FormControl isRequired isInvalid={fields.name !== undefined}>
-              <FormLabel>{t('common.name')}</FormLabel>
-              <Input
-                value={name}
-                onChange={(event) => {
-                  setName(event.target.value);
-                }}
-              />
-              <FormErrorMessage>{fields.name}</FormErrorMessage>
-            </FormControl>
-            <FormControl isRequired isInvalid={fields.embedding_profile_id !== undefined}>
-              <FormLabel>{t('kb.embeddingProfile')}</FormLabel>
-              <Select
-                value={selectedProfile}
-                onChange={(event) => {
-                  setProfileId(event.target.value);
-                }}
-              >
-                {active.map((profile) => (
-                  <option key={profile.id} value={profile.id}>
-                    {profile.name} ({profile.model_id}, {profile.dimensions})
-                  </option>
-                ))}
-              </Select>
-              <FormErrorMessage>{fields.embedding_profile_id}</FormErrorMessage>
-              <FormHelperText>{t('kb.profileFixed')}</FormHelperText>
-            </FormControl>
-          </SimpleGrid>
+          <FormControl isRequired isInvalid={fields.name !== undefined}>
+            <FormLabel>{t('common.name')}</FormLabel>
+            <Input
+              value={name}
+              onChange={(event) => {
+                setName(event.target.value);
+              }}
+            />
+            <FormErrorMessage>{fields.name}</FormErrorMessage>
+          </FormControl>
           <FormControl isInvalid={fields.description !== undefined}>
             <FormLabel>{t('common.description')}</FormLabel>
             <Textarea
@@ -127,6 +112,40 @@ function CreateKnowledgeBaseForm() {
             />
             <FormErrorMessage>{fields.description}</FormErrorMessage>
           </FormControl>
+          <Stack spacing={2}>
+            <Button
+              variant="link"
+              size="sm"
+              alignSelf="flex-start"
+              aria-expanded={showAdvanced || fields.embedding_profile_id !== undefined}
+              onClick={() => {
+                setShowAdvanced((value) => !value);
+              }}
+            >
+              {t('kb.advanced')}
+            </Button>
+            <Collapse in={showAdvanced || fields.embedding_profile_id !== undefined} animateOpacity>
+              <Box pt={2}>
+                <FormControl isInvalid={fields.embedding_profile_id !== undefined}>
+                  <FormLabel>{t('kb.embeddingProfile')}</FormLabel>
+                  <Select
+                    value={selectedProfile}
+                    onChange={(event) => {
+                      setProfileId(event.target.value);
+                    }}
+                  >
+                    {active.map((profile) => (
+                      <option key={profile.id} value={profile.id}>
+                        {profile.name} ({profile.model_id}, {profile.dimensions})
+                      </option>
+                    ))}
+                  </Select>
+                  <FormErrorMessage>{fields.embedding_profile_id}</FormErrorMessage>
+                  <FormHelperText>{t('kb.profileFixed')}</FormHelperText>
+                </FormControl>
+              </Box>
+            </Collapse>
+          </Stack>
           {apiError !== undefined && Object.keys(fields).length === 0 && (
             <ApiErrorAlert error={apiError} title={t('kb.notCreated')} />
           )}

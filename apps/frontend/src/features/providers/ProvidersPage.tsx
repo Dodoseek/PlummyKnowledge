@@ -1,4 +1,6 @@
 import {
+  Alert,
+  AlertIcon,
   Button,
   Card,
   CardBody,
@@ -36,7 +38,9 @@ import { useCursorPager } from '../admin/useCursorPager';
 import { PERMISSIONS, useHasPermission } from '../auth/permissions';
 import { RequirePermission } from '../auth/RequirePermission';
 import { EnabledBadge, KeySummary, LastTestBadge } from './components';
+import { useStandardProfileSetup, type StandardProfileState } from './standardProfile';
 import {
+  EMBEDDING_PROVIDER_TYPES,
   PROVIDER_TYPES,
   providerTypeLabel,
   useCreateProviderMutation,
@@ -49,6 +53,8 @@ function CreateProviderForm() {
   const { t, lookup } = useI18n();
   const navigate = useNavigate();
   const [createProvider, { isLoading, reset }] = useCreateProviderMutation();
+  const setUpStandardProfile = useStandardProfileSetup();
+  const [settingUp, setSettingUp] = useState(false);
   const [name, setName] = useState('');
   const [type, setType] = useState<ProviderType>('openai');
   const [baseUrl, setBaseUrl] = useState('');
@@ -64,15 +70,21 @@ function CreateProviderForm() {
     if (baseUrl.trim() !== '') body.base_url = baseUrl.trim();
     if (apiKey !== '') body.api_key = apiKey;
     setError(undefined);
+    let provider;
     try {
-      const provider = await createProvider(body).unwrap();
+      provider = await createProvider(body).unwrap();
       setApiKey('');
-      void navigate(`/admin/providers/${provider.id}`);
     } catch (caught) {
       setError(toApiError(caught as Parameters<typeof toApiError>[0]));
+      return;
     } finally {
       reset(); // drop the request (and the key) from the RTK Query cache at once
     }
+    setSettingUp(true);
+    const standardProfile = await setUpStandardProfile(provider);
+    setSettingUp(false);
+    const state: StandardProfileState = standardProfile === undefined ? {} : { standardProfile };
+    void navigate(`/admin/providers/${provider.id}`, { state });
   };
 
   return (
@@ -147,7 +159,13 @@ function CreateProviderForm() {
                 {messageFor(error, lookup)}
               </Text>
             )}
-            <Button type="submit" colorScheme="brand" alignSelf="flex-start" isLoading={isLoading}>
+            <Button
+              type="submit"
+              colorScheme="brand"
+              alignSelf="flex-start"
+              isLoading={isLoading || settingUp}
+              {...(settingUp ? { loadingText: t('standardProfile.settingUp') } : {})}
+            >
               {t('providers.add')}
             </Button>
           </Stack>
@@ -217,6 +235,16 @@ function ProvidersList() {
                 </Table>
               </TableContainer>
               {providers.data.items.length === 0 && <Text color="gray.500">{t('providers.empty')}</Text>}
+              {pager.cursor === undefined &&
+                providers.data.next_cursor === null &&
+                !providers.data.items.some((provider) =>
+                  EMBEDDING_PROVIDER_TYPES.includes(provider.provider_type),
+                ) && (
+                  <Alert status="info" borderRadius="md" data-testid="no-search-provider">
+                    <AlertIcon />
+                    {t('providers.noSearchProvider')}
+                  </Alert>
+                )}
               <Pager pager={pager} nextCursor={providers.data.next_cursor} />
             </Stack>
           )}

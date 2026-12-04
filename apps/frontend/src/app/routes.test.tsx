@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
@@ -69,6 +69,24 @@ describe('routes', () => {
     expect(screen.getByRole('link', { name: 'Jobs' })).toHaveAttribute('href', '/admin/jobs');
     expect(screen.queryByRole('link', { name: 'Users' })).toBeNull();
     expect(screen.getByRole('link', { name: 'Back to chat' })).toHaveAttribute('href', '/chat');
+    expect(screen.queryByTestId('advanced-sections')).toBeNull();
+  });
+
+  it('lists embedding profiles apart, under advanced settings', async () => {
+    mockApi({
+      'GET /setup/status': jsonResponse(INITIALIZED),
+      'GET /auth/me': jsonResponse({ ...SESSION, permissions: ['chat.use', 'providers.read'] }),
+      'GET /health/ready': jsonResponse({ status: 'ready' }),
+    });
+    renderAt('/admin');
+    const advanced = await screen.findByTestId('advanced-sections');
+    expect(within(advanced).getByRole('heading', { name: 'Advanced settings' })).toBeInTheDocument();
+    expect(within(advanced).getByRole('link', { name: 'Embedding profiles' })).toHaveAttribute(
+      'href',
+      '/admin/embedding-profiles',
+    );
+    expect(within(advanced).queryByRole('link', { name: 'AI providers' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'AI providers' })).toHaveAttribute('href', '/admin/providers');
   });
 
   it.each([

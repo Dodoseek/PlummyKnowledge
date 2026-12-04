@@ -12,6 +12,12 @@ separately.
 
 ### Added
 
+- Embedding profiles no longer need an expert. Adding the first OpenAI or Ollama provider (with no active
+  profile) creates a "Standard search" profile on the best-value preset and tests it at once; the provider page
+  says in plain words whether search is ready, or which `ollama pull` command is still needed. The knowledge base
+  form picks that profile by itself and keeps the choice under "Advanced". Embedding profiles moved to
+  "Advanced settings" on the administration page, and the providers page says when only providers without
+  embeddings (such as Anthropic) are configured.
 - The interface speaks English and Russian (ADR-029), and another language is one more translation file. The
   language follows the user's choice, then the browser's preferred languages, then English; a switcher is in
   the account menu, on My account and on the pages before sign-in. Dates and numbers follow the chosen

@@ -214,6 +214,7 @@ export const {
   useUpdateModelMutation,
   useDeleteModelMutation,
   useListEmbeddingProfilesQuery,
+  useLazyListEmbeddingProfilesQuery,
   useCreateEmbeddingProfileMutation,
   useUpdateEmbeddingProfileMutation,
   useTestEmbeddingProfileMutation,
