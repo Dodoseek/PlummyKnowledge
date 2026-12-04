@@ -30,6 +30,7 @@ export const CONVERSATIONS_TAG = 'Conversations';
 export const MESSAGES_TAG = 'Messages';
 export const DATA_SOURCES_TAG = 'DataSources';
 export const JOBS_TAG = 'Jobs';
+export const MAIL_SETTINGS_TAG = 'MailSettings';
 
 const rawBaseQuery = fetchBaseQuery({
   baseUrl: config.apiBaseUrl,
@@ -90,6 +91,7 @@ export const baseApi = createApi({
     MESSAGES_TAG,
     DATA_SOURCES_TAG,
     JOBS_TAG,
+    MAIL_SETTINGS_TAG,
   ],
   endpoints: () => ({}),
 });

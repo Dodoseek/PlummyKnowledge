@@ -41,7 +41,8 @@ export interface ActivationLink {
 
 export interface CreatedUser {
   user: UserDetails;
-  activation: ActivationLink | null; // null when password sign-in is off (ADR-026 §6)
+  activation: ActivationLink | null; // null when password sign-in is off (ADR-026 §6) or the link is mailed
+  invitation_queued: boolean; // the worker mails the activation link (ADR-028 §5)
 }
 
 export interface UserListParams {
@@ -96,7 +97,10 @@ export const adminApi = baseApi.injectEndpoints({
       query: (id) => `/users/${encodeURIComponent(id)}`,
       providesTags: (_result, _error, id) => [userTag(id)],
     }),
-    createUser: build.mutation<CreatedUser, { email: string; display_name: string; roles: string[] }>({
+    createUser: build.mutation<
+      CreatedUser,
+      { email: string; display_name: string; roles: string[]; send_invitation?: boolean }
+    >({
       query: (body) => ({ url: '/users', method: 'POST', body }),
       invalidatesTags: [USERS_TAG],
     }),
@@ -124,6 +128,10 @@ export const adminApi = baseApi.injectEndpoints({
     }),
     reissueActivation: build.mutation<ActivationLink, string>({
       query: (id) => ({ url: `/users/${encodeURIComponent(id)}/activation`, method: 'POST' }),
+    }),
+    // `202` without a body: the worker issues a new link and mails it; the previous one stops working.
+    sendInvitation: build.mutation<null, string>({
+      query: (id) => ({ url: `/users/${encodeURIComponent(id)}/invitation`, method: 'POST' }),
     }),
     listUserIdentities: build.query<{ items: UserIdentity[] }, string>({
       query: (id) => `/users/${encodeURIComponent(id)}/identities`,
@@ -189,6 +197,7 @@ export const {
   useSetUserRolesMutation,
   useRevokeUserSessionsMutation,
   useReissueActivationMutation,
+  useSendInvitationMutation,
   useListUserIdentitiesQuery,
   useUnlinkUserIdentityMutation,
   useListGroupsQuery,

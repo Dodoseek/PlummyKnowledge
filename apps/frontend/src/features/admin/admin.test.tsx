@@ -140,6 +140,63 @@ describe('administration pages', () => {
     expect(browserStorageDump()).not.toContain(ACTIVATION_TOKEN);
   });
 
+  it('invites a user by email: no link on screen, the worker mails it', async () => {
+    const { fetchMock } = renderAt('/admin/users', ADMIN_SESSION, {
+      'GET /users': page([]),
+      'POST /users': jsonResponse({ user: USER, activation: null, invitation_queued: true }, 201),
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Invite user' }));
+    const dialog = await screen.findByRole('dialog');
+    await userEvent.type(within(dialog).getByLabelText(/^Email/), 'new@example.com');
+    await userEvent.type(within(dialog).getByLabelText(/^Name/), 'New User');
+    await userEvent.click(within(dialog).getByRole('checkbox', { name: /activation link by email/ }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Create and send' }));
+
+    expect(await screen.findByText('The invitation is on its way to new@example.com.')).toBeInTheDocument();
+    expect(screen.queryByTestId('activation-link')).toBeNull();
+    const request = fetchMock.mock.calls.map(requestOf).find((item) => item.method === 'POST');
+    expect(await request!.json()).toMatchObject({ email: 'new@example.com', send_invitation: true });
+  });
+
+  it('keeps the dialog open when mail is not configured', async () => {
+    renderAt('/admin/users', ADMIN_SESSION, {
+      'GET /users': page([]),
+      'POST /users': problem(409, 'mail_not_configured'),
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Invite user' }));
+    const dialog = await screen.findByRole('dialog');
+    await userEvent.type(within(dialog).getByLabelText(/^Email/), 'new@example.com');
+    await userEvent.type(within(dialog).getByLabelText(/^Name/), 'New User');
+    await userEvent.click(within(dialog).getByRole('checkbox', { name: /activation link by email/ }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Create and send' }));
+    expect(await within(dialog).findByText(/Outgoing mail is not configured/)).toBeInTheDocument();
+  });
+
+  it('sends a new invitation by email to an invited user', async () => {
+    const { fetchMock } = renderAt(`/admin/users/${USER.id}`, ADMIN_SESSION, {
+      [`GET /users/${USER.id}`]: jsonResponse(USER),
+      [`GET /users/${USER.id}/identities`]: jsonResponse({ items: [] }),
+      [`POST /users/${USER.id}/invitation`]: new Response(null, { status: 202 }),
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Send invitation by email' }));
+    expect(
+      await screen.findByText(/A new activation link is on its way to new@example.com/),
+    ).toBeInTheDocument();
+    const [request] = fetchMock.mock.calls
+      .map(requestOf)
+      .filter((item) => item.method === 'POST' && item.url.endsWith('/invitation'));
+    expect(request!.headers.get(CSRF_HEADER)).toBe('csrf-token-from-server');
+  });
+
+  it('does not offer the invitation to an active user', async () => {
+    renderAt(`/admin/users/${USER.id}`, ADMIN_SESSION, {
+      [`GET /users/${USER.id}`]: jsonResponse({ ...USER, status: 'active' }),
+      [`GET /users/${USER.id}/identities`]: jsonResponse({ items: [] }),
+    });
+    expect(await screen.findByRole('heading', { name: 'New User' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Send invitation by email' })).toBeNull();
+  });
+
   it('shows the email conflict from the server', async () => {
     renderAt('/admin/users', ADMIN_SESSION, {
       'GET /users': page([]),

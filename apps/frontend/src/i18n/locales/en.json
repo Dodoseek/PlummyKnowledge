@@ -958,5 +958,23 @@
   "setup.wizard.codeWrong": {
     "one": "Wrong code. {count} attempt left.",
     "other": "Wrong code. {count} attempts left."
-  }
+  },
+  "admin.section.mail.title": "Mail",
+  "admin.section.mail.description": "The mail server for invitations, codes and password reset.",
+  "mail.page.title": "Mail",
+  "mail.page.description": "The SMTP server that sends invitations, confirmation codes and password reset links.",
+  "mail.page.loadFailed": "Could not load the mail settings",
+  "mail.page.publicUrlMissing": "PUBLIC_URL is not set in the server configuration: messages with links are not sent.",
+  "mail.page.relay": "Mail server",
+  "mail.page.currentPasswordHint": "Your own password confirms the change.",
+  "mail.page.saved": "Mail settings saved. Send a test message.",
+  "mail.page.test": "Test message",
+  "mail.page.testHint": "A message is sent at once; the server's answer is shown here.",
+  "mail.page.testUnavailable": "Save the mail settings first.",
+  "users.sendInvitation": "Send the activation link by email",
+  "users.sendInvitationHint": "Otherwise you get the link here and pass it on yourself.",
+  "users.createAndSend": "Create and send",
+  "users.invitationQueued": "The invitation is on its way to {email}.",
+  "user.sendInvitation": "Send invitation by email",
+  "user.invitationSent": "A new activation link is on its way to {email}. The previous link no longer works."
 }

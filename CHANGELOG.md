@@ -61,6 +61,10 @@ separately.
   Mail.ru, Beget, Outlook / Microsoft 365 and a custom SMTP server (a preset fills server, port and encryption;
   every field stays editable) and requires a successful test message before going on. The wizard resumes at the
   current step after a reload.
+- Web interface: Administration → Mail (`/admin/mail`, permission `system.mail.manage`) — the same provider presets,
+  saving with the administrator's own password, and a test message with the server's answer; mail set by `SMTP_*`
+  is shown read-only. Inviting a user can send the activation link by email, and an invited user's page has
+  "Send invitation by email".
 
 ### Changed
 

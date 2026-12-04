@@ -55,6 +55,12 @@ export const ADMIN_SECTIONS: AdminSection[] = [
     description: 'admin.section.audit.description',
     permission: PERMISSIONS.auditRead,
   },
+  {
+    path: '/admin/mail',
+    title: 'admin.section.mail.title',
+    description: 'admin.section.mail.description',
+    permission: PERMISSIONS.systemMailManage,
+  },
 ];
 
 export function allowedAdminSections(permissions: readonly string[]): AdminSection[] {

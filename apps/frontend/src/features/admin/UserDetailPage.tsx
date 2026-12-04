@@ -34,6 +34,7 @@ import {
   useListRolesQuery,
   useListUserIdentitiesQuery,
   useReissueActivationMutation,
+  useSendInvitationMutation,
   useRevokeUserSessionsMutation,
   useSetUserRolesMutation,
   useUnlinkUserIdentityMutation,
@@ -234,6 +235,7 @@ function UserDetail({ id }: { id: string }) {
   const [deleteUser, deletion] = useDeleteUserMutation();
   const [revokeSessions, revocation] = useRevokeUserSessionsMutation();
   const [reissue, reissuing] = useReissueActivationMutation();
+  const [sendInvitation, sending] = useSendInvitationMutation();
   const [link, setLink] = useState<ActivationLink | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
 
@@ -292,6 +294,25 @@ function UserDetail({ id }: { id: string }) {
                     }
                   >
                     {t('user.newActivation')}
+                  </Button>
+                </WrapItem>
+              )}
+              {details.status === 'invited' && (
+                <WrapItem>
+                  <Button
+                    size="sm"
+                    isLoading={sending.isLoading}
+                    onClick={() =>
+                      void run(
+                        async () => {
+                          await sendInvitation(details.id).unwrap();
+                          setLink(null);
+                        },
+                        t('user.invitationSent', { email: details.email }),
+                      )
+                    }
+                  >
+                    {t('user.sendInvitation')}
                   </Button>
                 </WrapItem>
               )}

@@ -19,6 +19,7 @@ import { ChatPage } from '../features/chat/ChatPage';
 import { JobsPage } from '../features/jobs/JobsPage';
 import { KnowledgeBasePage } from '../features/knowledge/KnowledgeBasePage';
 import { KnowledgeBasesPage } from '../features/knowledge/KnowledgeBasesPage';
+import { MailSettingsPage } from '../features/mail/MailSettingsPage';
 import { EmbeddingProfilesPage } from '../features/providers/EmbeddingProfilesPage';
 import { ProviderDetailPage } from '../features/providers/ProviderDetailPage';
 import { ProvidersPage } from '../features/providers/ProvidersPage';
@@ -85,6 +86,7 @@ export const routes: RouteObject[] = [
                   { path: 'admin/assistants/:assistantId', element: <AssistantDetailPage /> },
                   { path: 'admin/jobs', element: <JobsPage /> },
                   { path: 'admin/audit', element: <AuditPage /> },
+                  { path: 'admin/mail', element: <MailSettingsPage /> },
                 ],
               },
             ],

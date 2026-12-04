@@ -1,9 +1,14 @@
 import {
+  Alert,
+  AlertDescription,
+  AlertIcon,
   Button,
   Card,
   CardBody,
+  Checkbox,
   FormControl,
   FormErrorMessage,
+  FormHelperText,
   FormLabel,
   Heading,
   HStack,
@@ -42,7 +47,7 @@ import {
   useCreateUserMutation,
   useListRolesQuery,
   useListUsersQuery,
-  type ActivationLink,
+  type CreatedUser,
   type UserStatus,
 } from './adminApi';
 import { ActivationLinkNotice, Pager, RoleCheckboxes, StatusBadge } from './components';
@@ -59,7 +64,8 @@ function CreateUserModal({ isOpen, onClose }: { isOpen: boolean; onClose: () => 
   const [email, setEmail] = useState('');
   const [name, setName] = useState('');
   const [selected, setSelected] = useState<string[]>(['member']);
-  const [link, setLink] = useState<ActivationLink | null>(null);
+  const [sendByEmail, setSendByEmail] = useState(false);
+  const [created, setCreated] = useState<CreatedUser | null>(null);
 
   const apiError = error === undefined ? undefined : toApiError(error);
   const fields = fieldErrorsByName(apiError, lookup);
@@ -68,7 +74,8 @@ function CreateUserModal({ isOpen, onClose }: { isOpen: boolean; onClose: () => 
     setEmail('');
     setName('');
     setSelected(['member']);
-    setLink(null);
+    setSendByEmail(false);
+    setCreated(null);
     reset();
     onClose();
   };
@@ -76,12 +83,14 @@ function CreateUserModal({ isOpen, onClose }: { isOpen: boolean; onClose: () => 
   const onSubmit = async (event: FormEvent) => {
     event.preventDefault();
     try {
-      const created = await createUser({
-        email: email.trim(),
-        display_name: name.trim(),
-        roles: canAssign ? selected : [],
-      }).unwrap();
-      setLink(created.activation);
+      setCreated(
+        await createUser({
+          email: email.trim(),
+          display_name: name.trim(),
+          roles: canAssign ? selected : [],
+          ...(sendByEmail && { send_invitation: true }),
+        }).unwrap(),
+      );
     } catch {
       // Shown in the form.
     }
@@ -91,12 +100,20 @@ function CreateUserModal({ isOpen, onClose }: { isOpen: boolean; onClose: () => 
     <Modal isOpen={isOpen} onClose={close} size="lg">
       <ModalOverlay />
       <ModalContent>
-        <ModalHeader>{link === null ? t('users.invite') : t('users.invited')}</ModalHeader>
+        <ModalHeader>{created === null ? t('users.invite') : t('users.invited')}</ModalHeader>
         <ModalCloseButton />
-        {link !== null ? (
+        {created !== null ? (
           <>
             <ModalBody>
-              <ActivationLinkNotice link={link} />
+              {created.activation !== null && <ActivationLinkNotice link={created.activation} />}
+              {created.invitation_queued && (
+                <Alert status="success" borderRadius="md" role="status">
+                  <AlertIcon />
+                  <AlertDescription>
+                    {t('users.invitationQueued', { email: created.user.email })}
+                  </AlertDescription>
+                </Alert>
+              )}
             </ModalBody>
             <ModalFooter>
               <Button onClick={close}>{t('common.done')}</Button>
@@ -137,6 +154,17 @@ function CreateUserModal({ isOpen, onClose }: { isOpen: boolean; onClose: () => 
                     <FormErrorMessage>{fields.roles}</FormErrorMessage>
                   </FormControl>
                 )}
+                <FormControl>
+                  <Checkbox
+                    isChecked={sendByEmail}
+                    onChange={(event) => {
+                      setSendByEmail(event.target.checked);
+                    }}
+                  >
+                    {t('users.sendInvitation')}
+                  </Checkbox>
+                  <FormHelperText>{t('users.sendInvitationHint')}</FormHelperText>
+                </FormControl>
               </Stack>
             </ModalBody>
             <ModalFooter>
@@ -145,7 +173,7 @@ function CreateUserModal({ isOpen, onClose }: { isOpen: boolean; onClose: () => 
                   {t('common.cancel')}
                 </Button>
                 <Button type="submit" colorScheme="brand" isLoading={isLoading}>
-                  {t('users.createAndLink')}
+                  {sendByEmail ? t('users.createAndSend') : t('users.createAndLink')}
                 </Button>
               </HStack>
             </ModalFooter>
