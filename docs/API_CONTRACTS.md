@@ -1055,7 +1055,7 @@ retry не реализован (повтор того же запроса по�
 
 | Метод | Путь | Назначение | Permission | Scope | Idem | Audit | RL |
 |---|---|---|---|---|---|---|---|
-| GET | `/api/v1/audit/events` | Журнал (`action`, `actor_user_id`, `target_type`, `target_id`, `outcome`, `from`, `to`; `sort` = `-created_at` (по умолчанию) или `created_at`, `limit`, `cursor`) | `audit.read` | auth | — | — (`audit.viewed` — **Вне 1.0**) | general |
+| GET | `/api/v1/audit/events` | Журнал (`action`, `actor_user_id`, `actor`, `target_type`, `target_id`, `outcome`, `from`, `to`; `sort` = `-created_at` (по умолчанию) или `created_at`, `limit`, `cursor`) | `audit.read` | auth | — | — (`audit.viewed` — **Вне 1.0**) | general |
 | GET | `/api/v1/audit/events/{id}` | Событие | `audit.read` | auth | — | — | general |
 
 Реализовано (шаг 12.5). Аудит доступен только на чтение; endpoints изменения/удаления событий отсутствуют (`405`).
@@ -1066,6 +1066,14 @@ retry не реализован (повтор того же запроса по�
 `target_type`, `target_id`, `outcome` (`success` | `denied` | `failure`), `correlation_id`, `ip_address`,
 `user_agent`, `details` (объект; без секретов, токенов, паролей, email открытым текстом и содержимого документов —
 SECURITY_MODEL.md §11).
+
+Имена (добавлено после 1.1.0, без ломающих изменений): `actor` — `{id, display_name, email}` действующего пользователя
+или `null` (событие без пользователя или учётная запись удалена); `target_label` — текущее имя объекта или `null`.
+Имена берутся при чтении журнала, в самом событии хранятся только идентификаторы. Именуются пользователи, сессии
+(именем владельца), группы, AI-провайдеры, модели и профили эмбеддингов — для любого читателя с `audit.read`; базы
+знаний и ассистенты — только при `knowledge_bases.manage` и `assistants.manage` соответственно; документы, внешние
+источники, диалоги и задачи — никогда (их имена могут раскрыть недоступное содержимое, ADR-005). Фильтр `actor`
+(1–320 символов) — часть имени или email действующего пользователя без учёта регистра; `%` и `_` не шаблоны.
 
 ### 2.17 `system` ([ADR-006](adr/0006-initial-setup-and-system-configuration.md), [ADR-007](adr/0007-network-access-and-local-llm.md))
 

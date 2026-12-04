@@ -9,6 +9,14 @@ export function useHasPermission(permission: string): boolean {
   return data?.permissions.includes(permission) ?? false;
 }
 
+const NO_PERMISSIONS: readonly string[] = [];
+
+/** All permissions of the cached session; for UI only, like `useHasPermission`. */
+export function usePermissions(): readonly string[] {
+  const { data } = authApi.endpoints.getSession.useQueryState();
+  return data?.permissions ?? NO_PERMISSIONS;
+}
+
 export const PERMISSIONS = {
   usersRead: 'users.read',
   usersManage: 'users.manage',

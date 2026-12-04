@@ -20,8 +20,10 @@ from plummy.application.ports import (
     ActivationTokenRepository,
     ApplicationSettingsRepository,
     AssistantRepository,
+    AuditLabels,
     AuditLog,
     AuditQuery,
+    AuditUserLabel,
     ChunkNeighbourhood,
     ChunkRepository,
     ChunkSearch,
@@ -1022,7 +1024,66 @@ class SqlAuditLog:
             statement = statement.where(AuditLogModel.created_at >= query.created_from)
         if query.created_to is not None:
             statement = statement.where(AuditLogModel.created_at < query.created_to)
+        if query.actor is not None:
+            actors = select(UserModel.id).where(
+                _search(query.actor.strip(), UserModel.email, UserModel.display_name)
+            )
+            statement = statement.where(AuditLogModel.actor_user_id.in_(actors))
         return await paginate(self._db, statement, AuditLogModel, page, _audit_event)
+
+    async def labels(self, events: Sequence[AuditEvent], target_types: Collection[str]) -> AuditLabels:
+        wanted: dict[str, set[UUID]] = {}
+        for event in events:
+            kind, target_id = event.target_type, event.target_id
+            if kind is not None and kind in target_types and target_id is not None:
+                wanted.setdefault(kind, set()).add(target_id)
+        session_owners: dict[UUID, UUID] = {}
+        if wanted.get("session"):
+            rows = await self._db.execute(
+                select(SessionModel.id, SessionModel.user_id).where(SessionModel.id.in_(wanted["session"]))
+            )
+            session_owners = {row.id: row.user_id for row in rows}
+        user_ids = {event.actor_user_id for event in events if event.actor_user_id is not None}
+        user_ids |= wanted.get("user", set()) | set(session_owners.values())
+        users: dict[UUID, AuditUserLabel] = {}
+        if user_ids:
+            rows = await self._db.execute(
+                select(UserModel.id, UserModel.display_name, UserModel.email).where(
+                    UserModel.id.in_(user_ids)
+                )
+            )
+            users = {row.id: AuditUserLabel(display_name=row.display_name, email=row.email) for row in rows}
+
+        def person(user_id: UUID) -> str | None:
+            label = users.get(user_id)
+            return f"{label.display_name} <{label.email}>" if label is not None else None
+
+        targets: dict[tuple[str, UUID], str] = {}
+        for user_id in wanted.get("user", set()):
+            if (name := person(user_id)) is not None:
+                targets["user", user_id] = name
+        for session_id, owner in session_owners.items():
+            if (name := person(owner)) is not None:
+                targets["session", session_id] = name
+        named: dict[str, tuple[Any, Any]] = {
+            "group": (GroupModel.id, GroupModel.name),
+            "ai_provider": (AIProviderModel.id, AIProviderModel.name),
+            "model_config": (
+                ModelConfigModel.id,
+                func.coalesce(ModelConfigModel.display_name, ModelConfigModel.model_id),
+            ),
+            "embedding_profile": (EmbeddingProfileModel.id, EmbeddingProfileModel.name),
+            "knowledge_base": (KnowledgeBaseModel.id, KnowledgeBaseModel.name),
+            "assistant": (AssistantModel.id, AssistantModel.name),
+        }
+        for kind, (id_column, name_column) in named.items():
+            ids = wanted.get(kind)
+            if not ids:
+                continue
+            rows = await self._db.execute(select(id_column, name_column).where(id_column.in_(ids)))
+            for row_id, row_name in rows:
+                targets[kind, row_id] = str(row_name)
+        return AuditLabels(users=users, targets=targets)
 
     async def get(self, event_id: UUID) -> AuditEvent | None:
         row = await self._db.get(AuditLogModel, event_id)

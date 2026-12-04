@@ -4,6 +4,13 @@ import type { Page } from '../admin/adminApi';
 /** DTO of API_CONTRACTS.md §2.16. Events never hold secrets, tokens, passwords or document content. */
 export type AuditOutcome = 'success' | 'denied' | 'failure';
 
+/** The acting user as the account is now; `null` for a deleted account or an event without a user. */
+export interface AuditActor {
+  id: string;
+  display_name: string;
+  email: string;
+}
+
 export interface AuditEvent {
   id: string;
   created_at: string;
@@ -17,11 +24,116 @@ export interface AuditEvent {
   ip_address: string | null;
   user_agent: string | null;
   details: Record<string, unknown>;
+  actor: AuditActor | null;
+  /** The target's current name; `null` when deleted or not named for this reader. */
+  target_label: string | null;
 }
+
+/** Every action the backend records (`AuditAction`): the filter offers them with readable names. */
+export const AUDIT_ACTIONS = [
+  'auth.login.succeeded',
+  'auth.login.failed',
+  'auth.logout',
+  'auth.session.revoked',
+  'auth.session.revoked_by_admin',
+  'auth.password.changed',
+  'auth.password.reset_requested',
+  'auth.password.reset',
+  'user.created',
+  'user.updated',
+  'user.disabled',
+  'user.deleted',
+  'user.activated',
+  'user.activation.reissued',
+  'user.activation.rejected',
+  'user.identity.linked',
+  'user.identity.unlinked',
+  'role.assigned',
+  'role.revoked',
+  'group.created',
+  'group.updated',
+  'group.deleted',
+  'group.members.changed',
+  'provider.created',
+  'provider.updated',
+  'provider.deleted',
+  'provider.secret.rotated',
+  'provider.tested',
+  'model.created',
+  'model.updated',
+  'model.deleted',
+  'embedding_profile.created',
+  'embedding_profile.updated',
+  'kb.created',
+  'kb.updated',
+  'kb.deleted',
+  'kb.access.granted',
+  'kb.access.revoked',
+  'kb.reindex.requested',
+  'assistant.created',
+  'assistant.updated',
+  'assistant.deleted',
+  'conversation.deleted',
+  'document.uploaded',
+  'document.deleted',
+  'document.reindex.requested',
+  'data_source.created',
+  'data_source.updated',
+  'data_source.deleted',
+  'data_source.oauth.started',
+  'data_source.connected',
+  'data_source.oauth.failed',
+  'data_source.disconnected',
+  'sync.requested',
+  'job.retried',
+  'job.cancelled',
+  'mail.settings_updated',
+  'mail.tested',
+  'mail.sent',
+  'mail.failed',
+  'network.egress.denied',
+  'secrets.rotated',
+  'setup.token_issued',
+  'setup.completed',
+  'setup.initialize.rejected',
+  'setup.step.rejected',
+  'setup.organization_set',
+  'setup.mail_saved',
+  'setup.mail_tested',
+  'setup.administrator_set',
+  'setup.code_sent',
+  'setup.code_rejected',
+  'admin.created_via_cli',
+  'admin.password_reset_via_cli',
+  'maintenance.deletions_exported',
+  'maintenance.deletion_reapplied',
+  'maintenance.audit_pruned',
+] as const;
+
+export const AUDIT_TARGET_TYPES = [
+  'user',
+  'session',
+  'group',
+  'ai_provider',
+  'model_config',
+  'embedding_profile',
+  'knowledge_base',
+  'assistant',
+  'document',
+  'data_source',
+  'conversation',
+  'ingestion_job',
+  'sync_job',
+  'mail_settings',
+] as const;
 
 export interface AuditListParams {
   action?: string;
   actor_user_id?: string;
+  /** Part of the actor's name or email. */
+  actor?: string;
+  target_type?: string;
+  target_id?: string;
   outcome?: AuditOutcome;
   /** ISO 8601 with a time zone; `from` is inclusive, `to` exclusive. */
   from?: string;

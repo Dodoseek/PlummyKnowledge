@@ -29,7 +29,7 @@ SORTS = (
     SortSpec("-created_at", "created_at", True, datetime),
     SortSpec("created_at", "created_at", False, datetime),
 )
-FILTERS = ("action", "actor_user_id", "target_type", "target_id", "outcome", "from", "to")
+FILTERS = ("action", "actor_user_id", "actor", "target_type", "target_id", "outcome", "from", "to")
 
 Reader = Annotated[SecurityContext, Depends(require_permission(Permission.AUDIT_READ))]
 Name = Annotated[str | None, Query(min_length=1, max_length=128)]
@@ -45,6 +45,7 @@ async def list_events(
     resources: ResourcesDep,
     action: Name = None,
     actor_user_id: UUID | None = None,
+    actor: Annotated[str | None, Query(min_length=1, max_length=320)] = None,
     target_type: Name = None,
     target_id: UUID | None = None,
     outcome: AuditOutcome | None = None,
@@ -63,10 +64,11 @@ async def list_events(
         outcome=outcome.value if outcome is not None else None,
         created_from=created_from,
         created_to=created_to,
+        actor=actor,
     )
     return AuditEventListResponse.from_page(await resources.audit.list.execute(context, query, page))
 
 
 @router.get("/events/{event_id}", response_model=AuditEventResponse)
 async def get_event(event_id: UUID, context: Reader, resources: ResourcesDep) -> AuditEventResponse:
-    return AuditEventResponse.build(await resources.audit.get.execute(context, event_id))
+    return AuditEventResponse.from_labeled(await resources.audit.get.execute(context, event_id))

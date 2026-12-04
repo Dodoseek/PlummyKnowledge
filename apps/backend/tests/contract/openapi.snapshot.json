@@ -406,6 +406,31 @@
         "title": "AssistantStatus",
         "type": "string"
       },
+      "AuditActorResponse": {
+        "description": "The acting user as the account is now: name and email are looked up when the log is read.",
+        "properties": {
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "email": {
+            "title": "Email",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "display_name",
+          "email"
+        ],
+        "title": "AuditActorResponse",
+        "type": "object"
+      },
       "AuditEventListResponse": {
         "properties": {
           "has_more": {
@@ -440,11 +465,21 @@
         "type": "object"
       },
       "AuditEventResponse": {
-        "description": "As stored: events never hold secrets, tokens, passwords, plain-text emails or document content.",
+        "description": "As stored: events never hold secrets, tokens, passwords, plain-text emails or document content.\n``actor`` and ``target_label`` are looked up when the log is read; ``null`` for a deleted account or\nobject and for a target that is not named for this reader (API_CONTRACTS.md §2.16).",
         "properties": {
           "action": {
             "title": "Action",
             "type": "string"
+          },
+          "actor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AuditActorResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "actor_type": {
             "title": "Actor Type",
@@ -514,6 +549,17 @@
               }
             ],
             "title": "Target Id"
+          },
+          "target_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Label"
           },
           "target_type": {
             "anyOf": [
@@ -6796,6 +6842,24 @@
                 }
               ],
               "title": "Actor User Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "actor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 320,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Actor"
             }
           },
           {

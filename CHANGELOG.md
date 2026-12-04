@@ -75,6 +75,11 @@ separately.
   20-character password made in the browser with the Web Crypto API fills both fields and is shown once, with a
   copy button, to be kept in a password manager.
 
+- The audit log reads in words: who acted (name and email, linked to the user for administrators), the
+  action and the object by name, with a search by part of a name or email, a choice of readable actions and
+  object types, and one-click filters for a person or an object. `GET /api/v1/audit/events` returns `actor` and
+  `target_label` and takes the `actor` filter; documents, sources, conversations and jobs are never named.
+
 ### Changed
 
 - The link at the top of the account, documents and administration pages leads one level up instead of always

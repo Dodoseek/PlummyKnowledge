@@ -466,6 +466,22 @@ class AuditQuery:
     outcome: str | None = None
     created_from: datetime | None = None
     created_to: datetime | None = None
+    actor: str | None = None  # part of the actor's email or name
+
+
+@dataclass(frozen=True, slots=True)
+class AuditUserLabel:
+    display_name: str
+    email: str
+
+
+@dataclass(frozen=True, slots=True)
+class AuditLabels:
+    """Who and what an event is about, in words: resolved when the log is read, so a renamed object shows its
+    current name and a deleted one none (the event keeps only identifiers, ADR-024)."""
+
+    users: Mapping[UUID, AuditUserLabel]
+    targets: Mapping[tuple[str, UUID], str]
 
 
 class AuditLog(Protocol):
@@ -474,6 +490,10 @@ class AuditLog(Protocol):
     async def page(self, query: AuditQuery, page: PageRequest) -> Page[AuditEvent]: ...
 
     async def get(self, event_id: UUID) -> AuditEvent | None: ...
+
+    async def labels(self, events: Sequence[AuditEvent], target_types: Collection[str]) -> AuditLabels:
+        """Names of the actors and of the targets whose type is in ``target_types``."""
+        ...
 
     async def successful_since(self, since: datetime, actions: Collection[str]) -> list[AuditRecord]:
         """Successful events of ``actions`` at or after ``since``, oldest first."""

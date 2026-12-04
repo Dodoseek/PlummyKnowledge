@@ -11,7 +11,7 @@ from typing import Any
 import httpx
 import pytest
 
-from tests.integration.harness import ADMIN_EMAIL, ADMIN_PASSWORD, Harness, running_auth_app
+from tests.integration.harness import ADMIN_EMAIL, ADMIN_NAME, ADMIN_PASSWORD, Harness, running_auth_app
 from tests.integration.rbac import activate, invite, login, setup_admin_client, token_from
 
 pytestmark = pytest.mark.integration
@@ -184,3 +184,45 @@ async def test_unknown_query_parameters_and_bad_values_are_rejected(env: Env) ->
     ):
         response = await env.auditor.get(URL, params=params)
         assert response.status_code in (400, 422), (params, response.text)
+
+
+async def test_actors_and_targets_are_named_for_the_auditor(env: Env) -> None:
+    """The auditor has only ``audit.read``: who did what is still readable without ``users.read``."""
+    created = await all_events(env.auditor, action="user.created")
+    invited = next(event for event in created if event["target_id"] == env.auditor_id)
+    assert invited["actor"]["display_name"] == ADMIN_NAME
+    assert invited["actor"]["email"] == ADMIN_EMAIL
+    assert invited["actor"]["id"] == invited["actor_user_id"]
+    assert invited["target_label"] == "Invited User <auditor@example.com>"
+    [provider] = [e for e in await all_events(env.auditor) if e["target_type"] == "ai_provider"]
+    assert provider["target_label"] == "Audit"
+    # The same names for one event by its ID.
+    one = (await env.auditor.get(f"{URL}/{invited['id']}")).json()
+    assert one["actor"] == invited["actor"]
+    assert one["target_label"] == invited["target_label"]
+
+
+async def test_events_without_a_user_have_no_actor(env: Env) -> None:
+    failed = await all_events(env.auditor, action="auth.login.failed")
+    assert failed
+    assert all(event["actor"] is None for event in failed if event["actor_user_id"] is None)
+
+
+@pytest.mark.parametrize("text", ["first adm", "ADMIN@EXAMPLE"])
+async def test_search_by_part_of_the_actor_name_or_email(env: Env, text: str) -> None:
+    events = await all_events(env.auditor, actor=text)
+    assert events
+    assert {event["actor"]["email"] for event in events} == {ADMIN_EMAIL}
+
+
+async def test_search_by_actor_matches_several_people(env: Env) -> None:
+    emails = {event["actor"]["email"] for event in await all_events(env.auditor, actor="@example.com")}
+    assert {ADMIN_EMAIL, "auditor@example.com"} <= emails
+
+
+async def test_search_by_actor_is_not_a_pattern(env: Env) -> None:
+    assert await all_events(env.auditor, actor="nobody-like-this") == []
+    for wildcard in ("%", "_", "%admin%"):
+        assert await all_events(env.auditor, actor=wildcard) == []
+    too_long = await env.auditor.get(URL, params={"actor": "a" * 321})
+    assert too_long.status_code == 422
