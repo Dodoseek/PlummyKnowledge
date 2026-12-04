@@ -1,4 +1,4 @@
-import { baseApi, SESSION_TAG, SETUP_STATUS_TAG } from '../../shared/api/baseApi';
+import { baseApi, MAIL_TEST_TIMEOUT_MS, SESSION_TAG, SETUP_STATUS_TAG } from '../../shared/api/baseApi';
 import { csrfTokenReceived } from '../../shared/auth/csrfSlice';
 import { authApi, type Session } from '../auth/authApi';
 import type { MailSettings, MailSettingsInput } from '../mail/mailTypes';
@@ -45,8 +45,8 @@ export interface AdministratorInput {
   locale: string;
 }
 
-function step(url: string, method: 'POST' | 'PUT') {
-  return (body: WithToken) => ({ url, method, body });
+function step(url: string, method: 'POST' | 'PUT', timeout?: number) {
+  return (body: WithToken) => ({ url, method, body, ...(timeout === undefined ? {} : { timeout }) });
 }
 
 export const setupApi = baseApi.injectEndpoints({
@@ -81,7 +81,7 @@ export const setupApi = baseApi.injectEndpoints({
       query: step('/setup/mail', 'PUT'),
     }),
     testWizardMail: build.mutation<WizardState, WithToken & { send_to: string; locale: string }>({
-      query: step('/setup/mail/test', 'POST'),
+      query: step('/setup/mail/test', 'POST', MAIL_TEST_TIMEOUT_MS),
     }),
     setAdministrator: build.mutation<WizardState, WithToken & AdministratorInput>({
       query: step('/setup/administrator', 'PUT'),

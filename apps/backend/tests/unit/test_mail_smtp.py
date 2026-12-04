@@ -4,6 +4,10 @@ and no secrets or server replies in logs and errors. Runs against a fake relay o
 from __future__ import annotations
 
 import logging
+import socket
+import threading
+import time
+from collections.abc import Iterator
 from email import message_from_bytes
 from email.policy import default as default_policy
 from ipaddress import ip_address
@@ -19,7 +23,7 @@ from plummy.core.network.errors import EgressDenialReason
 from plummy.core.network.policy import EgressPolicy
 from plummy.domain.secrets import SecretValue
 from plummy.infrastructure.http.safe_client import EgressDenial
-from plummy.infrastructure.mail.smtp import SmtpMailSender, build_message
+from plummy.infrastructure.mail.smtp import SmtpMailSender, build_message, connect_first
 from tests.fake_smtp import (
     HOST_NAME,
     PASSWORD,
@@ -239,6 +243,110 @@ async def test_refused_connection_is_transient(certs: RelayCertificates) -> None
         await _sender(certs, closed_port()).send(MAIL)
     assert caught.value.reason == "connection_failed"
     assert caught.value.transient
+
+
+async def test_every_address_refusing_is_transient(certs: RelayCertificates) -> None:
+    resolver = Resolver({HOST_NAME: ["127.0.0.1", "127.0.0.3"]})
+    with pytest.raises(MailDeliveryError) as caught:
+        await _sender(certs, closed_port(), resolver=resolver).send(MAIL)
+    assert caught.value.reason == "connection_failed"
+    assert caught.value.transient
+
+
+# --- several addresses: the first one that answers wins (RFC 8305) -------------------------------------
+
+SILENT = "127.0.0.2"
+
+
+@pytest.fixture
+def silent_address(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[str]]:
+    """``SILENT`` never answers (a filtered port): the attempt hangs until its timeout. Returns the addresses
+    every attempt went to, in order."""
+    real = socket.create_connection
+    release = threading.Event()
+    tried: list[str] = []
+
+    def create_connection(
+        address: tuple[str, int], timeout: float | None = None, *args: object
+    ) -> socket.socket:
+        tried.append(address[0])
+        if address[0] == SILENT:
+            release.wait(timeout)
+            raise TimeoutError("timed out")
+        return real(address, timeout)
+
+    monkeypatch.setattr(socket, "create_connection", create_connection)
+    yield tried
+    release.set()
+
+
+async def test_silent_address_does_not_hold_up_delivery(
+    certs: RelayCertificates, silent_address: list[str]
+) -> None:
+    resolver = Resolver({HOST_NAME: [SILENT, SILENT, "127.0.0.1"]})
+    started = time.monotonic()
+    with FakeSmtp(certs) as smtp:
+        await _sender(certs, smtp.port, resolver=resolver).send(MAIL)
+    # Two silent addresses cost two attempt delays, not two connection timeouts (5 s each here).
+    assert time.monotonic() - started < 3
+    assert silent_address == [SILENT, SILENT, "127.0.0.1"]
+    assert len(smtp.state.messages) == 1
+
+
+async def test_only_silent_addresses_fail_after_the_connect_timeout(silent_address: list[str]) -> None:
+    started = time.monotonic()
+    with pytest.raises(OSError, match="no address answered"):
+        connect_first([ip_address(SILENT), ip_address(SILENT)], 25, timeout=0.5, attempt_delay=0.1)
+    assert 0.5 <= time.monotonic() - started < 2
+    assert silent_address == [SILENT, SILENT]
+
+
+def test_failed_attempt_starts_the_next_one_at_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    tried: list[str] = []
+    winner = socket.socket()
+
+    def create_connection(address: tuple[str, int], timeout: float | None = None) -> socket.socket:
+        tried.append(address[0])
+        if address[0] == "127.0.0.4":
+            raise ConnectionRefusedError
+        return winner
+
+    monkeypatch.setattr(socket, "create_connection", create_connection)
+    started = time.monotonic()
+    connection = connect_first([ip_address("127.0.0.4"), ip_address("127.0.0.5")], 25, attempt_delay=5)
+    assert connection is winner
+    assert time.monotonic() - started < 1
+    assert tried == ["127.0.0.4", "127.0.0.5"]
+    winner.close()
+
+
+def test_connections_after_the_winner_are_closed(monkeypatch: pytest.MonkeyPatch) -> None:
+    first, late = socket.socket(), socket.socket()
+    late_done = threading.Event()
+
+    def create_connection(address: tuple[str, int], timeout: float | None = None) -> socket.socket:
+        if address[0] == "127.0.0.6":
+            time.sleep(0.05)
+            return first
+        time.sleep(0.3)  # still connecting when the first one wins
+        late_done.set()
+        return late
+
+    monkeypatch.setattr(socket, "create_connection", create_connection)
+    connection = connect_first([ip_address("127.0.0.6"), ip_address("127.0.0.7")], 25, attempt_delay=0.01)
+    assert connection is first
+    assert late_done.wait(2)
+    deadline = time.monotonic() + 2
+    while late.fileno() != -1 and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert late.fileno() == -1  # closed by its own attempt
+    assert first.fileno() != -1
+    first.close()
+
+
+def test_no_address_is_an_error() -> None:
+    with pytest.raises(OSError, match="no address"):
+        connect_first([], 25)
 
 
 @pytest.mark.parametrize(("code", "transient"), [(450, True), (451, True), (550, False), (553, False)])

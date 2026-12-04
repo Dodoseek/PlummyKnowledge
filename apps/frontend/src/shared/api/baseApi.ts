@@ -10,6 +10,11 @@ import { selectCsrfToken } from '../auth/csrfSlice';
 import { config } from '../config/env';
 
 export const REQUEST_TIMEOUT_MS = 15_000;
+/**
+ * A test message waits for the relay's verdict: connection, TLS, authentication and the message itself, each
+ * bounded on the server (10 s to connect, 30 s per command), so it may take longer than an ordinary request.
+ */
+export const MAIL_TEST_TIMEOUT_MS = 90_000;
 export const CSRF_HEADER = 'X-CSRF-Token';
 
 /** Cache tags shared by features. */

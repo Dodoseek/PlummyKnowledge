@@ -95,6 +95,14 @@ separately.
 - `POST /api/v1/setup/initialize` creates the first administrator without confirming the email; the web interface
   uses the setup wizard. It stays in 1.x and goes no earlier than 2.0 (ADR-025).
 
+### Fixed
+
+- Mail to a relay whose name resolves to several addresses no longer waits for a connection timeout on every
+  address that does not answer: the addresses are tried in parallel, 250 ms apart (RFC 8305), and the first that
+  answers is used; one attempt gives up after 10 seconds. The test message in the setup wizard and in the mail
+  settings waits up to 90 seconds for the relay instead of failing with "The server did not respond in time"
+  while the message was in fact delivered.
+
 ## [1.1.0] - 2026-12-03
 
 ### Added

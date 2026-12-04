@@ -7,6 +7,9 @@ The connection follows the network policy of ADR-007 like ``SafeHttpClient`` doe
 2. the host name is resolved **once** and every address is checked (metadata, link-local and the platform's
    own services are never reachable);
 3. the socket is opened to the vetted IP, while TLS verifies the certificate against the configured host name.
+   A relay name often resolves to several addresses and some of them may not answer (a filtered port, a dead
+   node): the addresses are tried in parallel, each started 250 ms after the previous one (RFC 8305), and the
+   first connection wins, so one silent address costs a quarter of a second, not a whole timeout.
 
 TLS is mandatory: with ``starttls`` a server that does not offer ``STARTTLS`` is refused before ``AUTH`` and
 before the message (no downgrade). Certificate checks cannot be disabled; ``ca_file`` only adds trusted CAs.
@@ -17,9 +20,12 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import queue
 import smtplib
 import socket
 import ssl
+import threading
+from collections.abc import Sequence
 from email.message import EmailMessage
 from email.policy import SMTP as SMTP_POLICY
 from email.utils import formatdate, make_msgid, parseaddr
@@ -43,29 +49,107 @@ from plummy.infrastructure.http.safe_client import (
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_TIMEOUT_SECONDS: Final = 30.0
+DEFAULT_TIMEOUT_SECONDS: Final = 30.0  # each SMTP command
+CONNECT_TIMEOUT_SECONDS: Final = 10.0  # one TCP connection attempt
+ATTEMPT_DELAY_SECONDS: Final = 0.25  # RFC 8305 "Connection Attempt Delay"
+
+
+def connect_first(
+    addresses: Sequence[IPAddress],
+    port: int,
+    *,
+    timeout: float = CONNECT_TIMEOUT_SECONDS,
+    attempt_delay: float = ATTEMPT_DELAY_SECONDS,
+) -> socket.socket:
+    """The first TCP connection to any of ``addresses`` (all of them already vetted by the network policy).
+
+    The next attempt starts ``attempt_delay`` after the previous one or as soon as it fails; a connection that
+    completes after the winner is closed at once. Raises ``OSError`` when every attempt failed."""
+    if not addresses:
+        raise OSError("no address to connect to")
+    results: queue.Queue[socket.socket | None] = queue.Queue()
+    lock = threading.Lock()
+    finished = False
+
+    def attempt(address: IPAddress) -> None:
+        try:
+            connection: socket.socket | None = socket.create_connection((str(address), port), timeout)
+        except OSError:
+            connection = None
+        with lock:  # under the lock: the winner's cleanup below sees every connection queued before it
+            if finished:
+                if connection is not None:
+                    connection.close()  # a slower attempt: the winner is already in use
+                return
+            results.put(connection)
+
+    started = running = 0
+
+    def start_next() -> None:
+        nonlocal started, running
+        threading.Thread(target=attempt, args=(addresses[started],), daemon=True).start()
+        started += 1
+        running += 1
+
+    start_next()
+    while running:
+        wait = attempt_delay if started < len(addresses) else None
+        try:
+            connection = results.get(timeout=wait)
+        except queue.Empty:
+            start_next()  # the current attempts are slow: do not wait for their timeout
+            continue
+        running -= 1
+        if connection is not None:
+            with lock:
+                finished = True
+            # Attempts that connected in the meantime are already queued: close them.
+            while True:
+                try:
+                    late = results.get_nowait()
+                except queue.Empty:
+                    break
+                if late is not None:
+                    late.close()
+            return connection
+        if started < len(addresses):
+            start_next()
+    raise OSError("no address answered")
 
 
 class _PinnedSMTP(smtplib.SMTP):
-    """``smtplib.SMTP`` to a vetted IP; ``self._host`` (the STARTTLS server name) stays the host name."""
+    """``smtplib.SMTP`` to vetted IPs; ``self._host`` (the STARTTLS server name) stays the host name."""
 
-    def __init__(self, address: str, *, local_hostname: str, timeout: float) -> None:
-        self._pinned = address
+    def __init__(
+        self, addresses: Sequence[IPAddress], *, local_hostname: str, timeout: float, connect_timeout: float
+    ) -> None:
+        self._pinned, self._connect_timeout = addresses, connect_timeout
         super().__init__(local_hostname=local_hostname, timeout=timeout)
 
     def _get_socket(self, host: str, port: int, timeout: float) -> socket.socket:
-        return socket.create_connection((self._pinned, port), timeout)
+        raw = connect_first(self._pinned, port, timeout=self._connect_timeout)
+        raw.settimeout(timeout)
+        return raw
 
 
 class _PinnedSMTPSSL(smtplib.SMTP_SSL):
-    """Implicit TLS to a vetted IP; the certificate is checked against the host name."""
+    """Implicit TLS to vetted IPs; the certificate is checked against the host name."""
 
-    def __init__(self, address: str, *, local_hostname: str, timeout: float, context: ssl.SSLContext) -> None:
-        self._pinned = address
+    def __init__(
+        self,
+        addresses: Sequence[IPAddress],
+        *,
+        local_hostname: str,
+        timeout: float,
+        connect_timeout: float,
+        context: ssl.SSLContext,
+    ) -> None:
+        self._pinned, self._connect_timeout = addresses, connect_timeout
         super().__init__(local_hostname=local_hostname, timeout=timeout, context=context)
 
     def _get_socket(self, host: str, port: int, timeout: float) -> ssl.SSLSocket:
-        raw = socket.create_connection((self._pinned, port), timeout)
+        raw = connect_first(self._pinned, port, timeout=self._connect_timeout)
+        raw.settimeout(timeout)
         try:
             return self.context.wrap_socket(raw, server_hostname=host)
         except BaseException:
@@ -116,6 +200,7 @@ class SmtpMailSender:
         resolver: Resolver | None = None,
         on_denied: DenialHook | None = None,
         timeout: float = DEFAULT_TIMEOUT_SECONDS,
+        connect_timeout: float = CONNECT_TIMEOUT_SECONDS,
     ) -> None:
         self._policy = policy
         self._host, self._port, self._security = host, port, security
@@ -124,7 +209,7 @@ class SmtpMailSender:
         self._context = tls_context(ca_file)
         self._resolver = resolver or SystemResolver()
         self._on_denied = on_denied
-        self._timeout = timeout
+        self._timeout, self._connect_timeout = timeout, connect_timeout
 
     @property
     def _scheme(self) -> str:
@@ -174,16 +259,22 @@ class SmtpMailSender:
             )
             raise MailDeliveryError("egress_denied", transient=False) from None
 
-    def _open(self, address: IPAddress) -> smtplib.SMTP:
+    def _open(self, addresses: list[IPAddress]) -> smtplib.SMTP:
         if self._security is SmtpSecurity.TLS:
             client: smtplib.SMTP = _PinnedSMTPSSL(
-                str(address),
+                addresses,
                 local_hostname=self._local_hostname,
                 timeout=self._timeout,
+                connect_timeout=self._connect_timeout,
                 context=self._context,
             )
         else:
-            client = _PinnedSMTP(str(address), local_hostname=self._local_hostname, timeout=self._timeout)
+            client = _PinnedSMTP(
+                addresses,
+                local_hostname=self._local_hostname,
+                timeout=self._timeout,
+                connect_timeout=self._connect_timeout,
+            )
         try:
             code, _ = client.connect(self._host, self._port)
         except BaseException:
@@ -197,16 +288,12 @@ class SmtpMailSender:
     def _deliver(self, addresses: list[IPAddress], message: EmailMessage | None) -> None:
         client: smtplib.SMTP | None = None
         try:
-            for address in addresses:
-                try:
-                    client = self._open(address)
-                    break
-                except (OSError, smtplib.SMTPServerDisconnected) as exc:
-                    if isinstance(exc, ssl.SSLError):
-                        raise
-                    continue
-            if client is None:
-                raise MailDeliveryError("connection_failed", transient=True)
+            try:
+                client = self._open(addresses)
+            except ssl.SSLError:
+                raise
+            except (OSError, smtplib.SMTPServerDisconnected):
+                raise MailDeliveryError("connection_failed", transient=True) from None
             self._session(client, message)
         except MailDeliveryError:
             raise
