@@ -64,6 +64,19 @@ const PROFILE = {
   updated_at: '2026-11-18T10:00:00Z',
 };
 
+const chatModel = (providerId: string, modelId: string) => ({
+  id: `model-${modelId}`,
+  provider_id: providerId,
+  model_id: modelId,
+  display_name: null,
+  kind: 'chat',
+  context_window: null,
+  max_output_tokens: null,
+  enabled: true,
+  created_at: '2026-11-18T10:00:00Z',
+  updated_at: '2026-11-18T10:00:00Z',
+});
+
 const page = (items: unknown[]) => jsonResponse({ items, next_cursor: null, has_more: false });
 
 function renderAt(path: string, session: unknown, handlers: Parameters<typeof mockApi>[0] = {}) {
@@ -140,6 +153,14 @@ describe('AI providers pages', () => {
       'POST /providers': jsonResponse(PROVIDER, 201),
       'GET /embedding-profiles': page([{ ...PROFILE, status: 'retired' }]),
       'POST /embedding-profiles': jsonResponse(created, 201),
+      [`POST /providers/${PROVIDER.id}/models`]: jsonResponse(chatModel(PROVIDER.id, 'gpt-5-mini'), 201),
+      [`POST /providers/${PROVIDER.id}/test`]: jsonResponse({
+        status: 'ok',
+        latency_ms: 80,
+        tested_at: '2026-11-18T10:00:00Z',
+        models: ['gpt-5-mini', 'gpt-5', 'text-embedding-3-small'],
+        error: null,
+      }),
       'POST /embedding-profiles/standard/test': jsonResponse({
         status: 'ok',
         latency_ms: 120,
@@ -157,6 +178,9 @@ describe('AI providers pages', () => {
 
     const notice = await screen.findByTestId('standard-profile');
     expect(notice).toHaveTextContent('Document search is ready');
+    expect(screen.getByTestId('standard-chat-model')).toHaveTextContent('Chat model is ready');
+    const [modelBody] = await Promise.all(bodiesOf(fetchMock, 'POST', '/models'));
+    expect(modelBody).toEqual({ model_id: 'gpt-5-mini', display_name: 'GPT-5 mini' });
     expect(notice).toHaveTextContent('“Standard search”');
     const [body] = await Promise.all(bodiesOf(fetchMock, 'POST', '/embedding-profiles'));
     expect(body).toEqual({
@@ -178,6 +202,14 @@ describe('AI providers pages', () => {
       'POST /providers': jsonResponse(OLLAMA, 201),
       'GET /embedding-profiles': page([]),
       'POST /embedding-profiles': jsonResponse(created, 201),
+      [`POST /providers/${OLLAMA.id}/models`]: jsonResponse(chatModel(OLLAMA.id, 'qwen3:8b'), 201),
+      [`POST /providers/${OLLAMA.id}/test`]: jsonResponse({
+        status: 'ok',
+        latency_ms: 10,
+        tested_at: '2026-11-18T10:00:00Z',
+        models: ['llama3:8b'],
+        error: null,
+      }),
       'POST /embedding-profiles/standard/test': jsonResponse({
         status: 'failed',
         latency_ms: 20,
@@ -197,6 +229,9 @@ describe('AI providers pages', () => {
     const notice = await screen.findByTestId('standard-profile');
     expect(notice).toHaveTextContent('download the search model');
     expect(within(notice).getByText('ollama pull bge-m3')).toBeInTheDocument();
+    const chat = screen.getByTestId('standard-chat-model');
+    expect(chat).toHaveTextContent('Download the chat model');
+    expect(within(chat).getByText('ollama pull qwen3:8b')).toBeInTheDocument();
   });
 
   it('creates no profile when an active one exists or the provider cannot embed', async () => {
@@ -224,6 +259,31 @@ describe('AI providers pages', () => {
     renderAt('/admin/providers', PROVIDER_READER, { 'GET /providers': page([PROVIDER]) });
     expect(await screen.findByRole('link', { name: 'OpenAI' })).toBeInTheDocument();
     expect(screen.queryByTestId('no-search-provider')).toBeNull();
+  });
+
+  it('adds a recommended chat model in one click and marks the ones already added', async () => {
+    const user = userEvent.setup();
+    const { fetchMock } = renderAt(`/admin/providers/${PROVIDER.id}`, PROVIDER_ADMIN, {
+      [`GET /providers/${PROVIDER.id}`]: jsonResponse(PROVIDER),
+      [`GET /providers/${PROVIDER.id}/models`]: jsonResponse({ items: [chatModel(PROVIDER.id, 'gpt-5')] }),
+      [`POST /providers/${PROVIDER.id}/models`]: jsonResponse(chatModel(PROVIDER.id, 'gpt-5-mini'), 201),
+    });
+    const quality = await screen.findByTestId('recommended-quality');
+    expect(within(quality).getByRole('button', { name: 'Add GPT-5' })).toBeDisabled();
+    expect(within(quality).getByText('Added')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Add GPT-5 mini' }));
+    const [body] = await Promise.all(bodiesOf(fetchMock, 'POST', '/models'));
+    expect(body).toEqual({ model_id: 'gpt-5-mini', display_name: 'GPT-5 mini' });
+  });
+
+  it('has no recommendations for an OpenAI-compatible server', async () => {
+    const vllm = { ...PROVIDER, provider_type: 'openai_compatible', name: 'vLLM' };
+    renderAt(`/admin/providers/${PROVIDER.id}`, PROVIDER_ADMIN, {
+      [`GET /providers/${PROVIDER.id}`]: jsonResponse(vllm),
+      [`GET /providers/${PROVIDER.id}/models`]: jsonResponse({ items: [] }),
+    });
+    expect(await screen.findByRole('heading', { name: 'vLLM' })).toBeInTheDocument();
+    expect(screen.queryByTestId('recommended-models')).toBeNull();
   });
 
   it('shows a network policy refusal under the base URL field', async () => {

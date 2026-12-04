@@ -436,6 +436,50 @@ describe('chat', () => {
     expect(screen.queryByRole('textbox', { name: 'Message' })).toBeNull();
   });
 
+  it('walks an administrator through what the chat still needs', async () => {
+    const admin = {
+      ...MEMBER_SESSION,
+      permissions: [...MEMBER_SESSION.permissions, 'assistants.manage', 'providers.read'],
+    };
+    const provider = {
+      id: 'p1',
+      name: 'OpenAI',
+      provider_type: 'openai',
+      base_url: 'https://api.openai.com/v1',
+      has_secret: true,
+      secret_hint: '••••1234',
+      enabled: true,
+      settings: { timeout_seconds: 60 },
+      last_test: null,
+      created_at: '2026-11-18T10:00:00Z',
+      updated_at: '2026-11-18T10:00:00Z',
+    };
+    renderAt(
+      '/chat',
+      {
+        'GET /assistants': page([]),
+        'GET /providers': page([provider]),
+        'GET /providers/p1/models': jsonResponse({ items: [] }),
+        'GET /embedding-profiles': page([]),
+      },
+      admin,
+    );
+    const hints = await screen.findByTestId('setup-hints');
+    expect(within(hints).getByRole('link', { name: 'Add chat model' })).toHaveAttribute(
+      'href',
+      '/admin/providers/p1',
+    );
+    expect(within(hints).getByRole('link', { name: 'Set up search' })).toHaveAttribute(
+      'href',
+      '/admin/embedding-profiles',
+    );
+    expect(within(hints).getByRole('link', { name: 'Create assistant' })).toHaveAttribute(
+      'href',
+      '/admin/assistants',
+    );
+    expect(screen.queryByText('Please contact your administrator.')).toBeNull();
+  });
+
   it('offers no assistant when none is available', async () => {
     renderAt('/chat', {
       'GET /assistants': page([

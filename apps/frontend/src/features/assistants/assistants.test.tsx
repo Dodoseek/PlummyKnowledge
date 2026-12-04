@@ -200,6 +200,37 @@ describe('assistants administration', () => {
     expect(within(row('Legal')).getByText(/no access to all its knowledge bases/)).toBeInTheDocument();
   });
 
+  it('names what an assistant still lacks, with a button to each page', async () => {
+    renderAt('/admin/assistants', MANAGER, {
+      ...CHOICES,
+      [`GET /providers/${PROVIDER.id}/models`]: jsonResponse({ items: [OFF, EMBEDDING] }),
+      'GET /assistants': page([]),
+    });
+    const chat = await screen.findByTestId('setup-step-chat');
+    // The only provider: straight to its page, where the recommended models are.
+    expect(within(chat).getByRole('link', { name: 'Add chat model' })).toHaveAttribute(
+      'href',
+      `/admin/providers/${PROVIDER.id}`,
+    );
+    expect(screen.queryByTestId('setup-step-search')).toBeNull(); // a profile is active
+    expect(screen.queryByRole('button', { name: 'Create assistant' })).toBeNull();
+  });
+
+  it('sends to the providers page when search cannot be set up yet', async () => {
+    renderAt('/admin/assistants', MANAGER, {
+      ...CHOICES,
+      'GET /providers': page([{ ...PROVIDER, provider_type: 'anthropic', name: 'Claude' }]),
+      'GET /embedding-profiles': page([]),
+      'GET /assistants': page([]),
+    });
+    const search = await screen.findByTestId('setup-step-search');
+    expect(within(search).getByRole('link', { name: 'Set up search' })).toHaveAttribute(
+      'href',
+      '/admin/providers',
+    );
+    expect(screen.queryByTestId('setup-step-chat')).toBeNull();
+  });
+
   it('creates an assistant from enabled chat models and knowledge bases of the chosen profile', async () => {
     const user = userEvent.setup();
     const { fetchMock, router } = renderAt('/admin/assistants', MANAGER, {

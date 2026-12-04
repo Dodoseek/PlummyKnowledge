@@ -2,6 +2,7 @@ import { useCallback } from 'react';
 
 import { useI18n } from '../../i18n/context';
 import { presetsFor } from './embeddingPresets';
+import type { StandardChatModelOutcome } from './standardChatModel';
 import {
   useCreateEmbeddingProfileMutation,
   useLazyListEmbeddingProfilesQuery,
@@ -21,7 +22,9 @@ export type StandardProfileOutcome =
   | { kind: 'failed'; name: string; error: TestError | null }
   | { kind: 'notCreated' };
 
+/** Navigation state of the new provider's page: what was set up for it. */
 export interface StandardProfileState {
+  standardChatModel?: StandardChatModelOutcome;
   standardProfile?: StandardProfileOutcome;
 }
 

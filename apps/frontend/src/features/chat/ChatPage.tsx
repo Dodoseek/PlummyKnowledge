@@ -27,6 +27,9 @@ import { toApiError } from '../../shared/api/errors';
 import { ApiErrorAlert } from '../../shared/components/ApiErrorAlert';
 import { ArrowUpIcon, ChatBubbleIcon, CopyIcon, RefreshIcon, StopIcon } from '../../shared/components/icons';
 import { useListAssistantsQuery, type Assistant } from '../assistants/assistantsApi';
+import { SetupHints } from '../assistants/SetupHints';
+import { useSetupStatus } from '../assistants/setupStatus';
+import { PERMISSIONS, useHasPermission } from '../auth/permissions';
 import { SourcePanel } from '../viewer/SourcePanel';
 import { SourcePanelContext } from '../viewer/sourcePanelContext';
 import { AnswerMarkdown } from './AnswerMarkdown';
@@ -396,9 +399,12 @@ function AssistantPicker({
 
 function NoAssistants() {
   const { t } = useI18n();
+  const canManage = useHasPermission(PERMISSIONS.assistantsManage);
+  const canReadProviders = useHasPermission(PERMISSIONS.providersRead);
+  const status = useSetupStatus({ skip: !(canManage && canReadProviders) });
   return (
     <Flex flex="1" align="center" justify="center" px={4}>
-      <Stack spacing={3} align="center" textAlign="center" maxW="sm" data-testid="no-assistants">
+      <Stack spacing={3} align="center" textAlign="center" maxW="md" w="full" data-testid="no-assistants">
         <Flex
           boxSize={14}
           borderRadius="full"
@@ -409,8 +415,29 @@ function NoAssistants() {
         >
           <ChatBubbleIcon boxSize={6} />
         </Flex>
-        <Heading size="md">{t('chat.noAssistants')}</Heading>
-        <Text color="fg.muted">{t('chat.contactAdmin')}</Text>
+        {canManage ? (
+          <>
+            <Heading size="md">{t('chat.setUpTitle')}</Heading>
+            <Text color="fg.muted">{t('chat.setUpLead')}</Text>
+            {status.isLoading && canReadProviders ? (
+              <Spinner />
+            ) : (
+              <SetupHints
+                status={
+                  canReadProviders && !status.isError
+                    ? status
+                    : { ...status, missingChat: false, missingSearch: false }
+                }
+                withAssistant
+              />
+            )}
+          </>
+        ) : (
+          <>
+            <Heading size="md">{t('chat.noAssistants')}</Heading>
+            <Text color="fg.muted">{t('chat.contactAdmin')}</Text>
+          </>
+        )}
       </Stack>
     </Flex>
   );

@@ -36,7 +36,7 @@ docker compose run --rm migrate python -m plummy.cli setup link   # ссылка
 и первого администратора, который подтвердит email кодом из письма; после этого открывается чат. Нет почтового
 сервера — создайте администратора на сервере: `docker compose run --rm -it migrate python -m plummy.cli admin create
 --email admin@example.com --display-name Admin`.
-Настройки — в меню аккаунта внизу боковой панели: **Administration → AI providers** (провайдер и модель; первый
+Настройки — в меню аккаунта внизу боковой панели: **Administration → AI providers** (провайдер; OpenAI, Anthropic и Ollama сами получают рекомендуемую чат-модель, а первый
 провайдер OpenAI или Ollama сам получает профиль «Стандартный поиск»), **Documents** (базы знаний, загрузка документов и доступ), **Administration → Assistants**,
 **Users**, затем **New chat**. Пошагово — в [README.md](README.md#first-steps).
 

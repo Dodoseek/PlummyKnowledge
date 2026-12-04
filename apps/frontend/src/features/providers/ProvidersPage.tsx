@@ -38,6 +38,7 @@ import { useCursorPager } from '../admin/useCursorPager';
 import { PERMISSIONS, useHasPermission } from '../auth/permissions';
 import { RequirePermission } from '../auth/RequirePermission';
 import { EnabledBadge, KeySummary, LastTestBadge } from './components';
+import { useStandardChatModelSetup } from './standardChatModel';
 import { useStandardProfileSetup, type StandardProfileState } from './standardProfile';
 import {
   EMBEDDING_PROVIDER_TYPES,
@@ -53,6 +54,7 @@ function CreateProviderForm() {
   const { t, lookup } = useI18n();
   const navigate = useNavigate();
   const [createProvider, { isLoading, reset }] = useCreateProviderMutation();
+  const setUpStandardChatModel = useStandardChatModelSetup();
   const setUpStandardProfile = useStandardProfileSetup();
   const [settingUp, setSettingUp] = useState(false);
   const [name, setName] = useState('');
@@ -81,9 +83,13 @@ function CreateProviderForm() {
       reset(); // drop the request (and the key) from the RTK Query cache at once
     }
     setSettingUp(true);
+    const standardChatModel = await setUpStandardChatModel(provider);
     const standardProfile = await setUpStandardProfile(provider);
     setSettingUp(false);
-    const state: StandardProfileState = standardProfile === undefined ? {} : { standardProfile };
+    const state: StandardProfileState = {
+      ...(standardChatModel === undefined ? {} : { standardChatModel }),
+      ...(standardProfile === undefined ? {} : { standardProfile }),
+    };
     void navigate(`/admin/providers/${provider.id}`, { state });
   };
 

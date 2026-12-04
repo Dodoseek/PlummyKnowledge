@@ -1,8 +1,10 @@
 import {
+  Badge,
   Button,
   Card,
   CardBody,
   CardHeader,
+  Code,
   FormControl,
   FormErrorMessage,
   FormLabel,
@@ -35,8 +37,10 @@ import { PageSpinner } from '../../shared/components/PageSpinner';
 import { ConfirmButton } from '../admin/components';
 import { PERMISSIONS, useHasPermission } from '../auth/permissions';
 import { RequirePermission } from '../auth/RequirePermission';
+import { chatPresetsFor } from './chatPresets';
 import { EnabledBadge, KeySummary, LastTestBadge, TestOutcome } from './components';
-import { StandardProfileNotice } from './StandardProfileNotice';
+import { PRESET_TIERS } from './embeddingPresets';
+import { StandardChatModelNotice, StandardProfileNotice } from './StandardProfileNotice';
 import type { StandardProfileState } from './standardProfile';
 import {
   PROVIDER_TYPES,
@@ -318,6 +322,7 @@ function ModelsCard({
   const [deleteModel] = useDeleteModelMutation();
   const [modelId, setModelId] = useState('');
   const [displayName, setDisplayName] = useState('');
+  const recommended = chatPresetsFor(provider.provider_type);
   const createError = createState.error === undefined ? undefined : toApiError(createState.error);
   const fields = fieldErrorsByName(createError, lookup);
 
@@ -394,6 +399,70 @@ function ModelsCard({
               </Table>
             </TableContainer>
           )}
+          {canManage && recommended !== undefined && models.data !== undefined && (
+            <Stack spacing={2} data-testid="recommended-models">
+              <Heading size="sm">{t('provider.recommended')}</Heading>
+              {PRESET_TIERS.map((tier) => {
+                const preset = recommended[tier];
+                const added = (models.data?.items ?? []).some((model) => model.model_id === preset.modelId);
+                const listed = suggestions.length === 0 ? undefined : suggestions.includes(preset.modelId);
+                return (
+                  <HStack
+                    key={tier}
+                    align="flex-start"
+                    justify="space-between"
+                    borderWidth="1px"
+                    borderRadius="md"
+                    p={3}
+                    data-testid={`recommended-${tier}`}
+                  >
+                    <Stack spacing={0}>
+                      <HStack spacing={2} wrap="wrap">
+                        <Text fontWeight="semibold">{preset.displayName}</Text>
+                        <Badge>{t(`presetTier.${tier}`)}</Badge>
+                        {listed === false && (
+                          <Badge colorScheme="orange">
+                            {provider.provider_type === 'ollama'
+                              ? t('provider.recommendedNotPulled')
+                              : t('provider.recommendedNotListed')}
+                          </Badge>
+                        )}
+                      </HStack>
+                      <Text fontSize="sm" color="fg.muted">
+                        {t(preset.note)}
+                      </Text>
+                      {listed === false && provider.provider_type === 'ollama' && (
+                        <Code fontSize="xs" alignSelf="flex-start" mt={1}>
+                          ollama pull {preset.modelId}
+                        </Code>
+                      )}
+                    </Stack>
+                    <Button
+                      size="sm"
+                      flexShrink={0}
+                      isDisabled={added}
+                      isLoading={
+                        createState.isLoading && createState.originalArgs?.model_id === preset.modelId
+                      }
+                      aria-label={t('provider.addRecommended', { model: preset.displayName })}
+                      onClick={() => {
+                        void createModel({
+                          providerId: provider.id,
+                          model_id: preset.modelId,
+                          display_name: preset.displayName,
+                        });
+                      }}
+                    >
+                      {added ? t('provider.recommendedAdded') : t('provider.addModel')}
+                    </Button>
+                  </HStack>
+                );
+              })}
+              <Heading size="sm" pt={2}>
+                {t('provider.otherModel')}
+              </Heading>
+            </Stack>
+          )}
           {canManage && (
             <form onSubmit={(event) => void onAdd(event)} noValidate>
               <Stack spacing={2}>
@@ -443,7 +512,9 @@ function ProviderDetail({ providerId }: { providerId: string }) {
   const { t, lookup } = useI18n();
   const navigate = useNavigate();
   const location = useLocation();
-  const standardProfile = (location.state as StandardProfileState | null)?.standardProfile;
+  const setUp = location.state as StandardProfileState | null;
+  const standardProfile = setUp?.standardProfile;
+  const standardChatModel = setUp?.standardChatModel;
   const canManage = useHasPermission(PERMISSIONS.providersManage);
   const provider = useGetProviderQuery(providerId);
   const [deleteProvider, deleteState] = useDeleteProviderMutation();
@@ -481,6 +552,7 @@ function ProviderDetail({ providerId }: { providerId: string }) {
         )}
       </HStack>
       {deleteError !== undefined && <ApiErrorAlert error={deleteError} title={t('common.notDeleted')} />}
+      {standardChatModel !== undefined && <StandardChatModelNotice outcome={standardChatModel} />}
       {standardProfile !== undefined && <StandardProfileNotice outcome={standardProfile} />}
       <DetailsCard key={data.updated_at} provider={data} canManage={canManage} />
       {canManage && <KeyCard provider={data} />}

@@ -162,7 +162,8 @@ with `docker compose down`; remove its data with `docker compose down -v`.
 
    The app opens on the chat. Settings are in the account menu at the bottom of the sidebar: **Documents** and
    **Administration**.
-2. **Administration → AI providers**: add a provider, test the connection and add a chat model. A local model such
+2. **Administration → AI providers**: add a provider. OpenAI, Anthropic and Ollama get a recommended chat model
+   on their own; other models are a click away under **Recommended models** on the provider page. A local model such
    as Ollama must first be allowed in the configuration file ([DEPLOYMENT.md §7.3](docs/DEPLOYMENT.md)).
 3. Search needs an embedding model. The first OpenAI or Ollama provider gets a tested "Standard search" profile on
    its own (for Ollama, pull the model it names first); other set-ups are under **Administration → Advanced

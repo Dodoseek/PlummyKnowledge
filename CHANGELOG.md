@@ -12,6 +12,13 @@ separately.
 
 ### Added
 
+- Recommended chat models. A new OpenAI, Anthropic or Ollama provider gets its best-value chat model on its own
+  (GPT-5 mini, Claude Sonnet, Qwen3 8B), checked against the provider's model list; the provider page says
+  whether it is ready or which `ollama pull` is needed. The provider page lists three recommendations per
+  provider (cheapest, best value, best quality) with one-click "Add" and marks the ones the provider does not
+  have. The assistant form names what is still missing (a chat model, document search) with a button to the
+  page that sets it up, and an administrator who opens the chat with no assistants gets the same steps plus
+  "Create assistant".
 - Embedding profiles no longer need an expert. Adding the first OpenAI or Ollama provider (with no active
   profile) creates a "Standard search" profile on the best-value preset and tests it at once; the provider page
   says in plain words whether search is ready, or which `ollama pull` command is still needed. The knowledge base

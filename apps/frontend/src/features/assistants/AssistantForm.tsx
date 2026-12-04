@@ -33,6 +33,8 @@ import {
   type AssistantRetrieval,
   type AssistantStatus,
 } from './assistantsApi';
+import { SetupHints } from './SetupHints';
+import { useSetupStatus } from './setupStatus';
 
 type NumberFields = Record<keyof AssistantRetrieval | keyof AssistantLimits, string>;
 
@@ -74,6 +76,7 @@ export function AssistantForm({ assistant, submitLabel, isLoading, error, onSubm
   const models = useListChatModelsQuery();
   const profiles = useListEmbeddingProfilesQuery({});
   const knowledgeBases = useListAllKnowledgeBasesQuery();
+  const setup = useSetupStatus();
   const [name, setName] = useState(assistant?.name ?? '');
   const [description, setDescription] = useState(assistant?.description ?? '');
   const [instructions, setInstructions] = useState(assistant?.instructions ?? '');
@@ -127,7 +130,18 @@ export function AssistantForm({ assistant, submitLabel, isLoading, error, onSubm
   };
 
   if (modelOptions.length === 0 || profileOptions.length === 0) {
-    return <Text color="gray.500">{t('assistantForm.needsModels')}</Text>;
+    return (
+      <Stack spacing={3}>
+        <Text color="fg.muted">{t('assistantForm.needsModels')}</Text>
+        <SetupHints
+          status={{
+            ...setup,
+            missingChat: modelOptions.length === 0,
+            missingSearch: profileOptions.length === 0,
+          }}
+        />
+      </Stack>
+    );
   }
 
   const numberInput = (key: keyof NumberFields, label: MessageKey, step = '1') => (
