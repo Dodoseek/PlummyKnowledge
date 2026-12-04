@@ -40,6 +40,7 @@ import {
   useRevokeMySessionMutation,
   type SessionItem,
 } from '../auth/authApi';
+import { PasswordGenerator } from '../../shared/components/PasswordGenerator';
 
 function ChangePasswordCard() {
   const { t, lookup } = useI18n();
@@ -114,6 +115,13 @@ function ChangePasswordCard() {
               />
               <FormErrorMessage>{fields.new_password ?? t('account.newPasswordMissing')}</FormErrorMessage>
             </FormControl>
+            <PasswordGenerator
+              value={next}
+              onGenerate={(generated) => {
+                setNext(generated);
+                setConfirmation(generated);
+              }}
+            />
             <FormControl isRequired isInvalid={mismatch}>
               <FormLabel>{t('account.repeatNewPassword')}</FormLabel>
               <Input

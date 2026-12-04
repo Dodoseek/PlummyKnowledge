@@ -71,6 +71,10 @@ separately.
   is shown read-only. Inviting a user can send the activation link by email, and an invited user's page has
   "Send invitation by email".
 
+- "Generate password" next to every new password field (setup wizard, activation, password reset, account): a
+  20-character password made in the browser with the Web Crypto API fills both fields and is shown once, with a
+  copy button, to be kept in a password manager.
+
 ### Changed
 
 - Outgoing mail has its own service, `worker-mail` (ADR-028): it takes only the `mail` queue, so a message no

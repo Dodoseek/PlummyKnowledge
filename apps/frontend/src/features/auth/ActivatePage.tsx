@@ -21,6 +21,7 @@ import { useI18n } from '../../i18n/context';
 import { toApiError } from '../../shared/api/errors';
 import { fieldErrorsByName, messageFor } from '../../shared/api/messages';
 import { useActivateMutation } from './authApi';
+import { PasswordGenerator } from '../../shared/components/PasswordGenerator';
 
 const TOKEN_PARAM = 'token';
 
@@ -109,6 +110,13 @@ export function ActivatePage() {
                 <FormErrorMessage>{fields.password ?? t('password.choose')}</FormErrorMessage>
                 <FormHelperText>{t('password.hint')}</FormHelperText>
               </FormControl>
+              <PasswordGenerator
+                value={password}
+                onGenerate={(generated) => {
+                  setPassword(generated);
+                  setConfirmation(generated);
+                }}
+              />
               <FormControl isRequired isInvalid={mismatch}>
                 <FormLabel>{t('password.repeat')}</FormLabel>
                 <Input

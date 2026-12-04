@@ -38,6 +38,7 @@ import {
   type WizardState,
   type WizardStep,
 } from './setupApi';
+import { PasswordGenerator } from '../../shared/components/PasswordGenerator';
 
 const MIN_PASSWORD_LENGTH = 12;
 const MAX_PASSWORD_LENGTH = 128;
@@ -408,6 +409,12 @@ export function AdministratorStep(props: StepProps) {
           </FormHelperText>
           <FormErrorMessage>{fieldError('password', 'password')}</FormErrorMessage>
         </FormControl>
+        <PasswordGenerator
+          value={values.password}
+          onGenerate={(generated) => {
+            setValues((current) => ({ ...current, password: generated, confirmPassword: generated }));
+          }}
+        />
         <FormControl isRequired isInvalid={fieldError('confirmPassword') !== undefined}>
           <FormLabel>{t('password.repeat')}</FormLabel>
           <Input

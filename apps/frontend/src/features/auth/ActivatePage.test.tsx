@@ -71,6 +71,53 @@ describe('ActivatePage', () => {
     expect(JSON.stringify(store.getState())).not.toContain(PASSWORD);
   });
 
+  it('generates a password, fills both fields and sends it', async () => {
+    const fetchMock = mockApi({
+      'POST /auth/activate': jsonResponse(SESSION),
+      'GET /setup/status': jsonResponse(INITIALIZED),
+      'GET /auth/me': problem(401, 'unauthenticated'),
+      'GET /assistants': jsonResponse({ items: [], next_cursor: null, has_more: false }),
+    });
+    renderAt(`/activate#token=${TOKEN}`);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Generate password' }));
+    const password = screen.getByLabelText<HTMLInputElement>(/^New password/).value;
+    expect(password).toHaveLength(20);
+    expect(screen.getByLabelText<HTMLInputElement>(/^Repeat password/).value).toBe(password);
+    // Shown once so that it can be saved; the fields stay masked.
+    expect(screen.getByTestId('generated-password')).toHaveTextContent(password);
+    expect(screen.getByLabelText(/^New password/)).toHaveAttribute('type', 'password');
+
+    // Another one replaces both fields.
+    await userEvent.click(screen.getByRole('button', { name: 'Generate another' }));
+    const another = screen.getByLabelText<HTMLInputElement>(/^New password/).value;
+    expect(another).not.toBe(password);
+    expect(screen.getByLabelText<HTMLInputElement>(/^Repeat password/).value).toBe(another);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Activate and sign in' }));
+    await waitFor(() => {
+      expect(fetchMock.mock.calls.map(requestOf).some((item) => item.method === 'POST')).toBe(true);
+    });
+    const request = fetchMock.mock.calls.map(requestOf).find((item) => item.method === 'POST');
+    expect(await request!.json()).toEqual({ token: TOKEN, password: another });
+    // Not kept in the browser storage either.
+    expect(browserStorageDump()).not.toContain(another);
+  });
+
+  it('hides the generated password once the field is edited', async () => {
+    mockApi({
+      'GET /setup/status': jsonResponse(INITIALIZED),
+      'GET /auth/me': problem(401, 'unauthenticated'),
+    });
+    renderAt(`/activate#token=${TOKEN}`);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Generate password' }));
+    expect(screen.getByTestId('generated-password')).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText(/^New password/), 'x');
+    expect(screen.queryByTestId('generated-password')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Generate password' })).toBeInTheDocument();
+  });
+
   it('explains that the full link is needed when there is no token', async () => {
     const fetchMock = mockApi({});
     renderAt('/activate');
