@@ -76,6 +76,13 @@ BODIES: dict[tuple[str, str], dict[str, Any]] = {
     ("POST", "/data-sources"): {"type": "google_drive", "name": "Matrix", "knowledge_base_id": MISSING},
     ("PATCH", "/data-sources/{source_id}"): {"name": "Matrix"},
     ("POST", "/data-sources/{source_id}/sync"): {},
+    ("PUT", "/mail/settings"): {
+        "host": "smtp.example.com",
+        "security": "starttls",
+        "sender": "kb@example.com",
+        "current_password": "not the password 1",
+    },
+    ("POST", "/mail/test"): {"send_to": "matrix@example.com"},
 }
 
 PERMISSION_ROUTES = sorted(key for key, rule in ROUTES.items() if rule.access is Access.PERMISSION)

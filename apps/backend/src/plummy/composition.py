@@ -1284,6 +1284,7 @@ class CliServices:
     create_administrator: CreateAdministrator
     reset_password: ResetPassword
     token_location: str
+    public_url: str | None
     secrets_status: GetSecretsStatus
     rotate_secrets: RotateSecrets | None
 
@@ -1307,6 +1308,7 @@ def build_cli_services(
         create_administrator=CreateAdministrator(uow, clock, hasher, store),
         reset_password=ResetPassword(uow, clock, hasher),
         token_location=store.location,
+        public_url=settings.public_url,
         secrets_status=GetSecretsStatus(uow, cipher),
         rotate_secrets=RotateSecrets(uow, cipher, clock) if cipher is not None else None,
     )

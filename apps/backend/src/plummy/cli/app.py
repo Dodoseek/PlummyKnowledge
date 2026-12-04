@@ -109,6 +109,10 @@ def _parser() -> argparse.ArgumentParser:
         "--rotate", action="store_true", help="replace a valid token (lost or leaked token)"
     )
     setup.add_parser("status", help="show the setup state")
+    link = setup.add_parser(
+        "link", help="print the setup wizard link with the bootstrap token (issues the token if needed)"
+    )
+    link.add_argument("--rotate", action="store_true", help="replace a valid token first")
 
     admin = groups.add_parser("admin", help="administrators").add_subparsers(dest="command", required=True)
     create = admin.add_parser("create", help="create an administrator")
@@ -605,6 +609,20 @@ async def _run(args: argparse.Namespace, services: CliServices, out: TextIO, std
                 print(f"A valid bootstrap token already exists: {result.location}", file=out)
             else:
                 print(f"Bootstrap token written to {result.location}", file=out)
+            if result.expires_at is not None:
+                print(f"Expires at {result.expires_at.isoformat()}", file=out)
+        case ("setup", "link"):
+            result = await services.issue_bootstrap_token.execute(rotate=args.rotate)
+            if result.outcome is TokenIssueOutcome.ALREADY_INITIALIZED:
+                raise CliError("instance is already initialized; there is no setup link")
+            token = (
+                await asyncio.to_thread(Path(services.token_location).read_text, encoding="ascii")
+            ).strip()
+            # The fragment never reaches a server log (ADR-028 §3); the link goes to this terminal only.
+            base = (services.public_url or "").rstrip("/")
+            print(f"{base}/setup#token={token}", file=out)
+            if not base:
+                print("PUBLIC_URL is not set: open /setup on the address of this instance.", file=out)
             if result.expires_at is not None:
                 print(f"Expires at {result.expires_at.isoformat()}", file=out)
         case ("setup", "status"):

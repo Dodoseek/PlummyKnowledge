@@ -40,6 +40,21 @@ separately.
 - Web interface: "Forgot password?" on the sign-in page when password reset is available, and the pages
   `/forgot-password` and `/reset-password` (the token is read from the link's fragment and removed from the
   address bar).
+- Step-by-step setup API (ADR-028): `POST /api/v1/setup/wizard` (state), `PUT /setup/organization`,
+  `PUT /setup/mail`, `POST /setup/mail/test`, `PUT /setup/administrator`, `POST /setup/administrator/code` and
+  `POST /setup/complete`. Every step needs the bootstrap token; the first administrator is created only after
+  confirming their email with a 6-digit code (15 minutes, 5 attempts, a new code after 60 seconds) sent through
+  the mail settings tested in the wizard. `python -m plummy.cli setup link` prints the ready link
+  `{PUBLIC_URL}/setup#token=…`.
+- Mail settings in the database (ADR-028): without `SMTP_HOST` the relay typed in the wizard or with
+  `GET`/`PUT /api/v1/mail/settings` and `POST /api/v1/mail/test` applies (permission `system.mail.manage`, given to
+  Administrator; a change needs the administrator's password, and a new server or account the relay password
+  again). The relay password is kept encrypted in the vault (`SECRETS_KEYRING_FILE`) and never returned.
+  `SMTP_*` keep priority and make these settings read-only. Password reset follows mail settings without a
+  restart.
+- Invitations by email (ADR-028): `POST /api/v1/users` accepts `send_invitation` (the response then has
+  `"activation": null, "invitation_queued": true`) and `POST /api/v1/users/{id}/invitation` mails a new
+  activation link (`202`). When an administrator changes a user's email, the previous address gets a notice.
 
 ### Changed
 
@@ -59,6 +74,11 @@ separately.
   `/viewer/...` still opens it as a page. On a narrow screen the sidebar slides in. Fonts (Poppins, Lato) are
   bundled with the app; the only value kept in browser storage is whether the sidebar is collapsed. Routes are
   unchanged, `/` now redirects to `/chat` (or to `/knowledge-bases` without `chat.use`), `/admin` is new.
+
+### Deprecated
+
+- `POST /api/v1/setup/initialize` creates the first administrator without confirming the email; the web interface
+  uses the setup wizard. It stays in 1.x and goes no earlier than 2.0 (ADR-025).
 
 ## [1.1.0] - 2026-12-03
 

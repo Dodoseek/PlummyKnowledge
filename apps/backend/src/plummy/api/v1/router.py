@@ -14,6 +14,7 @@ from plummy.api.v1.groups.router import router as groups_router
 from plummy.api.v1.health.router import router as health_router
 from plummy.api.v1.jobs.router import router as jobs_router
 from plummy.api.v1.knowledge_bases.router import router as knowledge_bases_router
+from plummy.api.v1.mail.router import router as mail_router
 from plummy.api.v1.providers.router import router as providers_router
 from plummy.api.v1.roles.router import router as roles_router
 from plummy.api.v1.setup.router import router as setup_router
@@ -40,3 +41,4 @@ router.include_router(chat_router)
 router.include_router(jobs_router)
 router.include_router(audit_router)
 router.include_router(system_router)
+router.include_router(mail_router)

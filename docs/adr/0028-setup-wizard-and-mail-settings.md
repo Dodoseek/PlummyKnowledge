@@ -96,8 +96,9 @@ embeddings и синхронизацией источников: долгая с
 ### 5. Приглашения и смена email
 
 - `POST /users` принимает `send_invitation` (по умолчанию `false`): при `true` ссылка активации не возвращается в
-  ответе (`activation: null`, `invitation_queued: true`), а уходит письмом; так же `POST /users/{id}/activation`.
-  Без настроенной почты — `409 mail_not_configured`.
+  ответе (`activation: null`, `invitation_queued: true`), а уходит письмом. Повторная отправка письмом — отдельный
+  `POST /users/{id}/invitation` (`202`, без тела; уточнено при реализации, чтобы не менять ответ
+  `POST /users/{id}/activation`). Без настроенной почты — `409 mail_not_configured`.
 - При смене email администратором (`PATCH /users/{id}`) на прежний адрес уходит уведомление (без ссылок).
 
 ### 6. Audit

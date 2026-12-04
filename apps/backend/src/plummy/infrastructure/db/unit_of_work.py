@@ -877,6 +877,7 @@ class SqlInstanceStateRepository:
             setup_code_delivery=SetupCodeDelivery(row.setup_code_delivery)
             if row.setup_code_delivery
             else None,
+            setup_mail_verified_at=row.setup_mail_verified_at,
         )
 
 

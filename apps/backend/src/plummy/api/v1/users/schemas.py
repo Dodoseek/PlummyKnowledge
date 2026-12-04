@@ -98,12 +98,16 @@ class CreateUserRequest(_Request):
     email: str = Field(min_length=1, max_length=MAX_EMAIL_INPUT_LENGTH)
     display_name: str = Field(min_length=1, max_length=MAX_NAME_INPUT_LENGTH)
     roles: list[str] = Field(default_factory=list, max_length=MAX_ROLES)
+    # ADR-028 §5: mail the activation link instead of returning it (409 mail_not_configured without mail).
+    send_invitation: bool = False
 
 
 class CreatedUserResponse(BaseModel):
     user: UserDetailsResponse
-    # null when password sign-in is off (PASSWORD_LOGIN_ENABLED=false): the user signs in through the IdP.
+    # null when password sign-in is off (PASSWORD_LOGIN_ENABLED=false): the user signs in through the IdP;
+    # also null when the link went out by email (``invitation_queued``).
     activation: ActivationLinkResponse | None
+    invitation_queued: bool = False
 
 
 class UpdateUserRequest(_Request):

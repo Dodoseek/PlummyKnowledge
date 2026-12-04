@@ -65,9 +65,16 @@ ROUTES: dict[tuple[str, str], Rule] = {
     # Health: no data, used by orchestration.
     ("GET", "/health/live"): public(),
     ("GET", "/health/ready"): public(),
-    # Initial setup: the bootstrap token (ADR-006).
+    # Initial setup: the bootstrap token (ADR-006); the wizard needs it on every step (ADR-028 §3).
     ("GET", "/setup/status"): public(),
     ("POST", "/setup/initialize"): public(),
+    ("POST", "/setup/wizard"): public(),
+    ("PUT", "/setup/organization"): public(),
+    ("PUT", "/setup/mail"): public(),
+    ("POST", "/setup/mail/test"): public(),
+    ("PUT", "/setup/administrator"): public(),
+    ("POST", "/setup/administrator/code"): public(),
+    ("POST", "/setup/complete"): public(),
     # Authentication (ADR-013, ADR-015).
     ("POST", "/auth/login"): public(),
     ("POST", "/auth/logout"): public(),
@@ -91,6 +98,7 @@ ROUTES: dict[tuple[str, str], Rule] = {
     ("PUT", "/users/{user_id}/roles"): perm(P.ROLES_ASSIGN),
     ("POST", "/users/{user_id}/sessions/revoke"): perm(P.USERS_MANAGE),
     ("POST", "/users/{user_id}/activation"): perm(P.USERS_MANAGE),
+    ("POST", "/users/{user_id}/invitation"): perm(P.USERS_MANAGE),
     ("GET", "/users/{user_id}/identities"): perm(P.USERS_READ),
     ("DELETE", "/users/{user_id}/identities/{identity_id}"): perm(P.USERS_MANAGE),
     ("GET", "/groups"): perm(P.GROUPS_READ),
@@ -171,10 +179,13 @@ ROUTES: dict[tuple[str, str], Rule] = {
     ("POST", "/jobs/{job_type}/{job_id}/cancel"): perm(P.JOBS_MANAGE),
     # Instance Settings are read-only through the API (ADR-006).
     ("GET", "/system/settings"): perm(P.SYSTEM_SETTINGS_READ),
+    # Outgoing mail (ADR-028 §2): a change also needs the administrator's password.
+    ("GET", "/mail/settings"): perm(P.SYSTEM_MAIL_MANAGE),
+    ("PUT", "/mail/settings"): perm(P.SYSTEM_MAIL_MANAGE),
+    ("POST", "/mail/test"): perm(P.SYSTEM_MAIL_MANAGE),
 }
 
 # Permissions no route requires yet, with the reason; anything else unused is a mistake in the catalog.
 RESERVED: dict[Permission, str] = {
     P.SETTINGS_MANAGE: "Application Settings are not implemented yet",
-    P.SYSTEM_MAIL_MANAGE: "the /mail routes of ADR-028 come with the setup API",
 }

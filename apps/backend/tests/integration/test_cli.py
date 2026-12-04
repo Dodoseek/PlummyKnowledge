@@ -47,6 +47,27 @@ async def test_init_token_prints_only_the_path(harness: Harness) -> None:
     assert "present" in out
 
 
+async def test_setup_link_issues_the_token_and_prints_the_wizard_link(harness: Harness) -> None:
+    code, out, err = await _in_thread(harness, "setup", "link")
+    assert code == 0, err
+    token = (harness.settings.bootstrap_dir / "setup-token").read_text().strip()
+    assert f"https://testserver/setup#token={token}" in out
+    assert "Expires at" in out
+    wizard = await harness.client.post("/api/v1/setup/wizard", json={"bootstrap_token": token})
+    assert wizard.status_code == 200
+
+    # Idempotent; --rotate replaces the token.
+    _, again, _ = await _in_thread(harness, "setup", "link")
+    assert token in again
+    _, rotated, _ = await _in_thread(harness, "setup", "link", "--rotate")
+    assert token not in rotated
+
+    await harness.setup_admin()
+    code, _, err = await _in_thread(harness, "setup", "link")
+    assert code == 1
+    assert "already initialized" in err
+
+
 async def test_admin_create_initializes_instance_and_spends_token(harness: Harness) -> None:
     await _in_thread(harness, "setup", "init-token")
     token = (harness.settings.bootstrap_dir / "setup-token").read_text().strip()

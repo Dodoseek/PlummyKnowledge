@@ -847,6 +847,88 @@
         "title": "ClientSecretState",
         "type": "object"
       },
+      "CodeState": {
+        "description": "``delivery``: ``pending`` while ``worker-mail`` sends it, then ``sent`` or ``failed``.",
+        "properties": {
+          "attempts_left": {
+            "title": "Attempts Left",
+            "type": "integer"
+          },
+          "delivery": {
+            "anyOf": [
+              {
+                "enum": [
+                  "pending",
+                  "sent",
+                  "failed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delivery"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "resend_available_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resend Available At"
+          }
+        },
+        "required": [
+          "delivery",
+          "expires_at",
+          "attempts_left",
+          "resend_available_at"
+        ],
+        "title": "CodeState",
+        "type": "object"
+      },
+      "CompleteRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "bootstrap_token": {
+            "format": "password",
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Bootstrap Token",
+            "type": "string",
+            "writeOnly": true
+          },
+          "code": {
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "bootstrap_token",
+          "code"
+        ],
+        "title": "CompleteRequest",
+        "type": "object"
+      },
       "ConnectionTestResponse": {
         "properties": {
           "error": {
@@ -1466,6 +1548,11 @@
             "maxItems": 20,
             "title": "Roles",
             "type": "array"
+          },
+          "send_invitation": {
+            "default": false,
+            "title": "Send Invitation",
+            "type": "boolean"
           }
         },
         "required": [
@@ -1486,6 +1573,11 @@
                 "type": "null"
               }
             ]
+          },
+          "invitation_queued": {
+            "default": false,
+            "title": "Invitation Queued",
+            "type": "boolean"
           },
           "user": {
             "$ref": "#/components/schemas/UserDetailsResponse"
@@ -3019,6 +3111,151 @@
         "title": "LoginRequest",
         "type": "object"
       },
+      "MailSettingsResponse": {
+        "description": "``source``: ``server`` (``SMTP_*``, read-only here), ``database`` or ``null`` (not configured).\nNever the password: only whether one is stored.",
+        "properties": {
+          "configured": {
+            "title": "Configured",
+            "type": "boolean"
+          },
+          "host": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Host"
+          },
+          "password_configured": {
+            "title": "Password Configured",
+            "type": "boolean"
+          },
+          "port": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Port"
+          },
+          "provider": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider"
+          },
+          "public_url_configured": {
+            "title": "Public Url Configured",
+            "type": "boolean"
+          },
+          "security": {
+            "anyOf": [
+              {
+                "enum": [
+                  "starttls",
+                  "tls"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Security"
+          },
+          "sender": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sender"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "enum": [
+                  "server",
+                  "database"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "username": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Username"
+          },
+          "verified_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verified At"
+          }
+        },
+        "required": [
+          "source",
+          "configured",
+          "public_url_configured",
+          "host",
+          "port",
+          "security",
+          "sender",
+          "username",
+          "password_configured",
+          "provider",
+          "verified_at"
+        ],
+        "title": "MailSettingsResponse",
+        "type": "object"
+      },
+      "MailTestRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "send_to": {
+            "maxLength": 320,
+            "minLength": 1,
+            "title": "Send To",
+            "type": "string"
+          }
+        },
+        "required": [
+          "send_to"
+        ],
+        "title": "MailTestRequest",
+        "type": "object"
+      },
       "MessageListResponse": {
         "properties": {
           "has_more": {
@@ -3365,6 +3602,31 @@
         "title": "OidcSettings",
         "type": "object"
       },
+      "OrganizationRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "bootstrap_token": {
+            "format": "password",
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Bootstrap Token",
+            "type": "string",
+            "writeOnly": true
+          },
+          "name": {
+            "maxLength": 400,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "bootstrap_token",
+          "name"
+        ],
+        "title": "OrganizationRequest",
+        "type": "object"
+      },
       "PasswordResetCompleteRequest": {
         "additionalProperties": false,
         "properties": {
@@ -3406,6 +3668,31 @@
           "email"
         ],
         "title": "PasswordResetRequest",
+        "type": "object"
+      },
+      "PendingAdministrator": {
+        "properties": {
+          "display_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Name"
+          },
+          "email": {
+            "title": "Email",
+            "type": "string"
+          }
+        },
+        "required": [
+          "email",
+          "display_name"
+        ],
+        "title": "PendingAdministrator",
         "type": "object"
       },
       "PermissionListResponse": {
@@ -5038,6 +5325,99 @@
         "title": "UpdateKnowledgeBaseRequest",
         "type": "object"
       },
+      "UpdateMailSettingsRequest": {
+        "additionalProperties": false,
+        "description": "The administrator's own password, as for a password change (ADR-028 §2).",
+        "properties": {
+          "current_password": {
+            "format": "password",
+            "maxLength": 4096,
+            "minLength": 1,
+            "title": "Current Password",
+            "type": "string",
+            "writeOnly": true
+          },
+          "host": {
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Host",
+            "type": "string"
+          },
+          "password": {
+            "anyOf": [
+              {
+                "format": "password",
+                "maxLength": 8192,
+                "type": "string",
+                "writeOnly": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Password"
+          },
+          "port": {
+            "anyOf": [
+              {
+                "maximum": 65535.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Port"
+          },
+          "provider": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider"
+          },
+          "security": {
+            "enum": [
+              "starttls",
+              "tls"
+            ],
+            "title": "Security",
+            "type": "string"
+          },
+          "sender": {
+            "maxLength": 400,
+            "minLength": 1,
+            "title": "Sender",
+            "type": "string"
+          },
+          "username": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Username"
+          }
+        },
+        "required": [
+          "host",
+          "security",
+          "sender",
+          "current_password"
+        ],
+        "title": "UpdateMailSettingsRequest",
+        "type": "object"
+      },
       "UpdateModelRequest": {
         "additionalProperties": false,
         "description": "``model_id`` cannot change (create another model config). ``null`` clears an optional field.",
@@ -5821,6 +6201,255 @@
           "is_current"
         ],
         "title": "ViewerVersion",
+        "type": "object"
+      },
+      "WizardAdministratorRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "bootstrap_token": {
+            "format": "password",
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Bootstrap Token",
+            "type": "string",
+            "writeOnly": true
+          },
+          "display_name": {
+            "maxLength": 400,
+            "minLength": 1,
+            "title": "Display Name",
+            "type": "string"
+          },
+          "email": {
+            "maxLength": 320,
+            "minLength": 1,
+            "title": "Email",
+            "type": "string"
+          },
+          "password": {
+            "format": "password",
+            "maxLength": 4096,
+            "minLength": 1,
+            "title": "Password",
+            "type": "string",
+            "writeOnly": true
+          }
+        },
+        "required": [
+          "email",
+          "display_name",
+          "password",
+          "bootstrap_token"
+        ],
+        "title": "WizardAdministratorRequest",
+        "type": "object"
+      },
+      "WizardMailRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "bootstrap_token": {
+            "format": "password",
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Bootstrap Token",
+            "type": "string",
+            "writeOnly": true
+          },
+          "host": {
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Host",
+            "type": "string"
+          },
+          "password": {
+            "anyOf": [
+              {
+                "format": "password",
+                "maxLength": 8192,
+                "type": "string",
+                "writeOnly": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Password"
+          },
+          "port": {
+            "anyOf": [
+              {
+                "maximum": 65535.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Port"
+          },
+          "provider": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider"
+          },
+          "security": {
+            "enum": [
+              "starttls",
+              "tls"
+            ],
+            "title": "Security",
+            "type": "string"
+          },
+          "sender": {
+            "maxLength": 400,
+            "minLength": 1,
+            "title": "Sender",
+            "type": "string"
+          },
+          "username": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Username"
+          }
+        },
+        "required": [
+          "host",
+          "security",
+          "sender",
+          "bootstrap_token"
+        ],
+        "title": "WizardMailRequest",
+        "type": "object"
+      },
+      "WizardMailTestRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "bootstrap_token": {
+            "format": "password",
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Bootstrap Token",
+            "type": "string",
+            "writeOnly": true
+          },
+          "send_to": {
+            "maxLength": 320,
+            "minLength": 1,
+            "title": "Send To",
+            "type": "string"
+          }
+        },
+        "required": [
+          "bootstrap_token",
+          "send_to"
+        ],
+        "title": "WizardMailTestRequest",
+        "type": "object"
+      },
+      "WizardRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "bootstrap_token": {
+            "format": "password",
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Bootstrap Token",
+            "type": "string",
+            "writeOnly": true
+          }
+        },
+        "required": [
+          "bootstrap_token"
+        ],
+        "title": "WizardRequest",
+        "type": "object"
+      },
+      "WizardStateResponse": {
+        "description": "Where the wizard is. ``step`` is the first step not done yet; earlier steps may be revisited.",
+        "properties": {
+          "administrator": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PendingAdministrator"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "code": {
+            "$ref": "#/components/schemas/CodeState"
+          },
+          "mail": {
+            "$ref": "#/components/schemas/MailSettingsResponse"
+          },
+          "mail_verified": {
+            "title": "Mail Verified",
+            "type": "boolean"
+          },
+          "organization_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Organization Name"
+          },
+          "public_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Public Url"
+          },
+          "secrets_configured": {
+            "title": "Secrets Configured",
+            "type": "boolean"
+          },
+          "step": {
+            "enum": [
+              "organization",
+              "mail",
+              "administrator",
+              "verification"
+            ],
+            "title": "Step",
+            "type": "string"
+          }
+        },
+        "required": [
+          "step",
+          "organization_name",
+          "public_url",
+          "secrets_configured",
+          "mail",
+          "mail_verified",
+          "administrator",
+          "code"
+        ],
+        "title": "WizardStateResponse",
         "type": "object"
       }
     }
@@ -9721,6 +10350,107 @@
         ]
       }
     },
+    "/api/v1/mail/settings": {
+      "get": {
+        "operationId": "get_mail_settings_api_v1_mail_settings_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MailSettingsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Mail Settings",
+        "tags": [
+          "mail"
+        ]
+      },
+      "put": {
+        "operationId": "update_mail_settings_api_v1_mail_settings_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateMailSettingsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MailSettingsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Mail Settings",
+        "tags": [
+          "mail"
+        ]
+      }
+    },
+    "/api/v1/mail/test": {
+      "post": {
+        "operationId": "test_mail_settings_api_v1_mail_test_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MailTestRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MailSettingsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Test Mail Settings",
+        "tags": [
+          "mail"
+        ]
+      }
+    },
     "/api/v1/providers": {
       "get": {
         "operationId": "list_providers_api_v1_providers_get",
@@ -10255,8 +10985,132 @@
         ]
       }
     },
+    "/api/v1/setup/administrator": {
+      "put": {
+        "operationId": "set_administrator_api_v1_setup_administrator_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WizardAdministratorRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WizardStateResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Administrator",
+        "tags": [
+          "setup"
+        ]
+      }
+    },
+    "/api/v1/setup/administrator/code": {
+      "post": {
+        "operationId": "resend_code_api_v1_setup_administrator_code_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WizardRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WizardStateResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Resend Code",
+        "tags": [
+          "setup"
+        ]
+      }
+    },
+    "/api/v1/setup/complete": {
+      "post": {
+        "operationId": "complete_api_v1_setup_complete_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompleteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Complete",
+        "tags": [
+          "setup"
+        ]
+      }
+    },
     "/api/v1/setup/initialize": {
       "post": {
+        "deprecated": true,
         "operationId": "initialize_api_v1_setup_initialize_post",
         "requestBody": {
           "content": {
@@ -10296,6 +11150,129 @@
         ]
       }
     },
+    "/api/v1/setup/mail": {
+      "put": {
+        "operationId": "save_mail_api_v1_setup_mail_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WizardMailRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WizardStateResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Mail",
+        "tags": [
+          "setup"
+        ]
+      }
+    },
+    "/api/v1/setup/mail/test": {
+      "post": {
+        "operationId": "test_mail_api_v1_setup_mail_test_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WizardMailTestRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WizardStateResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Test Mail",
+        "tags": [
+          "setup"
+        ]
+      }
+    },
+    "/api/v1/setup/organization": {
+      "put": {
+        "operationId": "set_organization_api_v1_setup_organization_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrganizationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WizardStateResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Organization",
+        "tags": [
+          "setup"
+        ]
+      }
+    },
     "/api/v1/setup/status": {
       "get": {
         "operationId": "setup_status_api_v1_setup_status_get",
@@ -10312,6 +11289,47 @@
           }
         },
         "summary": "Setup Status",
+        "tags": [
+          "setup"
+        ]
+      }
+    },
+    "/api/v1/setup/wizard": {
+      "post": {
+        "operationId": "wizard_state_api_v1_setup_wizard_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WizardRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WizardStateResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Wizard State",
         "tags": [
           "setup"
         ]
@@ -10764,6 +11782,42 @@
           }
         },
         "summary": "Unlink User Identity",
+        "tags": [
+          "users"
+        ]
+      }
+    },
+    "/api/v1/users/{user_id}/invitation": {
+      "post": {
+        "operationId": "send_invitation_api_v1_users__user_id__invitation_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "The invitation is queued; the worker mails a new activation link."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Send Invitation",
         "tags": [
           "users"
         ]

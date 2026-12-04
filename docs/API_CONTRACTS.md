@@ -202,12 +202,19 @@
 
 ## 2. Endpoints по группам (§10)
 
-### 2.0 `setup` ([ADR-006](adr/0006-initial-setup-and-system-configuration.md)) — реализовано
+### 2.0 `setup` ([ADR-006](adr/0006-initial-setup-and-system-configuration.md), [ADR-028](adr/0028-setup-wizard-and-mail-settings.md)) — реализовано
 
 | Метод | Путь | Назначение | Permission | Scope | Idem | Audit | RL |
 |---|---|---|---|---|---|---|---|
 | GET | `/api/v1/setup/status` | Состояние первоначальной настройки | — | pub | — | — | — |
-| POST | `/api/v1/setup/initialize` | Создать первого администратора | bootstrap token | pub | — | `setup.completed` / `setup.initialize.rejected` | setup |
+| POST | `/api/v1/setup/initialize` | **Deprecated** (ADR-028 §3): создать первого администратора одним запросом, без подтверждения email | bootstrap token | pub | — | `setup.completed` / `setup.initialize.rejected` | setup |
+| POST | `/api/v1/setup/wizard` | Состояние мастера | bootstrap token | pub | — | `setup.step.rejected` | setup_wizard |
+| PUT | `/api/v1/setup/organization` | Название организации | bootstrap token | pub | — | `setup.organization_set` | setup_wizard |
+| PUT | `/api/v1/setup/mail` | Сохранить SMTP relay (пароль — в vault) | bootstrap token | pub | — | `setup.mail_saved` | setup_wizard |
+| POST | `/api/v1/setup/mail/test` | Синхронное тестовое письмо; успех отмечает почту проверенной | bootstrap token | pub | — | `setup.mail_tested` | setup_wizard, mail_test |
+| PUT | `/api/v1/setup/administrator` | Ожидающий администратор (email, имя, хэш пароля); письмо с кодом в очередь | bootstrap token | pub | — | `setup.administrator_set`, `setup.code_sent` | setup_wizard |
+| POST | `/api/v1/setup/administrator/code` | Новый код (не чаще раза в 60 с) | bootstrap token | pub | — | `setup.code_sent` | setup_wizard |
+| POST | `/api/v1/setup/complete` | Проверить код, создать администратора, выдать сессию | bootstrap token + код | pub | — | `setup.completed` (`via: wizard`) / `setup.code_rejected` | setup_wizard |
 
 **`GET /setup/status` → `200`:** `{ "status": "uninitialized" | "initialized", "web_setup_enabled": true }`. Других
 сведений (версии, конфигурация) не раскрывает.
@@ -232,6 +239,46 @@
   играет. Тело запроса не логируется.
 - Повторное создание или восстановление администратора — только CLI на сервере
   (`python -m plummy.cli admin create`, `python -m plummy.cli admin reset-password`), не через API.
+- **Deprecated** с 1.2 (ADR-025: удаление не раньше 2.0): администратор создаётся без подтверждения email.
+  Frontend использует мастер.
+
+**Мастер установки** ([ADR-028](adr/0028-setup-wizard-and-mail-settings.md) §3). Каждый запрос несёт
+`"bootstrap_token": "…"` в теле (не в URL); ответы `no-store`. CLI `python -m plummy.cli setup link` печатает
+ссылку `{PUBLIC_URL}/setup#token=…` (фрагмент не уходит на сервер). Ответ шагов, кроме `complete`, —
+`WizardState`:
+
+```json
+{
+  "step": "organization" | "mail" | "administrator" | "verification",
+  "organization_name": "Acme",
+  "public_url": "https://kb.example.test",
+  "secrets_configured": true,
+  "mail": MailSettings,
+  "mail_verified": true,
+  "administrator": { "email": "owner@example.com", "display_name": "Owner" } | null,
+  "code": { "delivery": "pending" | "sent" | "failed" | null, "expires_at": "…" | null,
+            "attempts_left": 5, "resend_available_at": "…" | null }
+}
+```
+
+- `step` — первый незавершённый шаг; к прежним можно вернуться. Порядок: организация → почта (сохранена и проверена
+  тестовым письмом) → администратор → код. Любое изменение почты снимает отметку проверки.
+- `PUT /setup/organization` — `{ "name": "…" }` (1–200 печатных символов после схлопывания пробелов).
+- `PUT /setup/mail` — тело `MailSettingsInput` (§2.18) без `current_password`. При `SMTP_HOST` в конфигурации
+  сервера → `409 mail_managed_by_server` (тестовое письмо при этом работает с настройками сервера).
+- `POST /setup/mail/test` — `{ "send_to": "…" }`; ошибка relay → `502 mail_test_failed` с `reason` (`connection_failed`,
+  `tls_failed`, `starttls_unavailable`, `auth_failed`, `rejected`, `egress_denied`) и `smtp_code`, если есть.
+- `PUT /setup/administrator` — `{ "email", "display_name", "password" }` (та же политика, что у `initialize`); без
+  проверенной почты → `409 setup_mail_not_verified`. Пользователь ещё не создаётся; код (6 цифр, 15 минут, 5 попыток)
+  выпускает `worker-mail`, состояние доставки — в `code.delivery`. Новый email аннулирует выданный код.
+- `POST /setup/administrator/code` — `{}` + токен; раньше 60 с после прошлого запроса → `429` с `Retry-After`; без
+  ожидающего администратора → `409 setup_administrator_missing`.
+- `POST /setup/complete` — `{ "code": "123456" }` → `201 Session` + cookie, как `initialize`. Неверный, просроченный
+  или сгоревший код → `400 setup_code_invalid` с `attempts_left` (строка); каждая ошибка тратит попытку, пятая стирает
+  код.
+- Общие ошибки шагов: `403 setup_token_invalid`, `409 setup_already_completed`, `404 not_found` (`cli_only`),
+  `422 validation_error`, `429 rate_limited`, `503` (Redis или очередь недоступны; `secrets_not_configured` без key
+  ring при сохранении пароля relay).
 
 ### 2.1 `health`
 
@@ -399,6 +446,7 @@
 | GET | `/api/v1/users/{id}/identities` | Связанные личности IdP: `{ "items": [{ id, issuer, email, created_at, last_login_at }] }`, subject не выводится; удалённый пользователь — `404` ([ADR-026](adr/0026-oidc-single-sign-on.md) §4) | `users.read` | auth | — | — | — |
 | DELETE | `/api/v1/users/{id}/identities/{identity_id}` | Отвязать личность (`204`); OIDC-сессии пользователя отзываются с причиной `identity_unlinked`, парольные остаются; личность другого пользователя — `404`. Следующий вход через IdP снова свяжет учётную запись по подтверждённому email: отвязка исправляет связь, а блокирует — отключение пользователя | `users.manage` | auth | — | `user.identity.unlinked` | — |
 | POST | `/api/v1/users/{id}/activation` | Новая ссылка активации (только `invited`); прежняя перестаёт действовать | `users.manage` | auth | — | `user.activation.reissued` | — |
+| POST | `/api/v1/users/{id}/invitation` | Отправить новую ссылку активации письмом (только `invited`) → `202` без тела; ссылку выпускает `worker-mail`, прежняя перестаёт действовать ([ADR-028](adr/0028-setup-wizard-and-mail-settings.md) §5) | `users.manage` | auth | — | `user.activation.reissued` (`by_email: true`) | — |
 
 **DTO `User`**: `id`, `email`, `display_name`, `status` (`active` / `invited` / `disabled`), `roles` (прямые роли),
 `created_at`, `last_login_at`; карточка дополнительно содержит `groups: [{ id, name }]`. Пароли, хэши и токены в
@@ -408,6 +456,9 @@
 **`POST /users`** — `{ "email": "…", "display_name": "…", "roles": ["member"] }` (неизвестные поля, в том числе
 `password`, → `422`). `201 { "user": User, "activation": { "url": "…/activate#token=…", "expires_at": "…" } }`;
 при `PASSWORD_LOGIN_ENABLED=false` — `"activation": null` ([ADR-026](adr/0026-oidc-single-sign-on.md) §6).
+`"send_invitation": true` (ADR-028 §5) отправляет ссылку письмом: `"activation": null, "invitation_queued": true`;
+без настроенной почты — `409 mail_not_configured` (пользователь не создаётся). `invitation_queued` в остальных
+случаях — `false`.
 Ссылка показывается один раз и действует 72 часа. Idempotency-Key не нужен: повтор даёт `409 email_taken`
 (email уникален среди неудалённых пользователей, без учёта регистра). Ошибки: `422` (`invalid_email`,
 `invalid_display_name`, `unknown_role`), `403 permission_denied`.
@@ -418,7 +469,8 @@
 адресу; его сессии, ссылка активации (`invited`) и связанные личности IdP (связь по `iss`/`sub`, ADR-026) не
 меняются, неиспользованная ссылка сброса пароля (ADR-027) удаляется: она отправлена на прежний адрес. Если личность
 IdP ещё не связана, первый вход через IdP свяжет её по новому адресу. Аудит `user.updated` с
-`fields` (например, `email`), без самих адресов. Тот же email (с учётом нормализации) ничего не меняет.
+`fields` (например, `email`), без самих адресов. Тот же email (с учётом нормализации) ничего не меняет. При
+настроенной почте на прежний адрес уходит уведомление без ссылок (ADR-028 §5).
 
 **Инварианты:** в инсталляции всегда есть хотя бы один активный администратор — снятие роли `admin`, отключение и
 удаление, которые нарушили бы это, → `409 last_administrator` (изменения сериализуются блокировкой строки роли
@@ -1058,12 +1110,13 @@ redirect URI для регистрации в Google Cloud ([ADR-020](adr/0020-g
 "display_name": "Acme SSO", "provisioning": "link_only", "allowed_email_domains": ["example.test"],
 "redirect_uri": "https://kb.example.test/api/v1/auth/oidc/callback", "client_secret": { "configured": true } } }`.
 
-Раздел `smtp` ([ADR-027](adr/0027-password-reset-by-email.md)) — почтовый relay ссылок сброса пароля, без пароля
-и имени пользователя: `{ "configured": true, "host": "smtp.example.test", "port": 587, "security": "starttls",
+Раздел `smtp` ([ADR-027](adr/0027-password-reset-by-email.md)) — relay из конфигурации сервера (`SMTP_*`), без
+пароля и имени пользователя; настройки из БД (ADR-028) показывает `GET /mail/settings` (§2.18): `{ "configured": true, "host": "smtp.example.test", "port": 587, "security": "starttls",
 "sender": "PlummyKnowledge <kb@example.test>", "auth": { "configured": true } }`; без `SMTP_HOST` — `configured:
 false` и `null` в остальных полях (`configured` требует ещё `SMTP_FROM` и `PUBLIC_URL`).
 
-Дополнительные разделы (**Вне 1.0**; появятся как новые поля — minor, по мере появления лимитов и storage):
+Дополнительные разделы (**Вне 1.0**; появятся как новые поля — minor, по мере появления лимитов
+и storage):
 
 ```json
 {
@@ -1071,6 +1124,43 @@ false` и `null` в остальных полях (`configured` требует �
   "storage": { "backend": "local" }
 }
 ```
+
+### 2.18 `mail` ([ADR-028](adr/0028-setup-wizard-and-mail-settings.md) §2) — реализовано
+
+| Метод | Путь | Назначение | Permission | Scope | Idem | Audit | RL |
+|---|---|---|---|---|---|---|---|
+| GET | `/api/v1/mail/settings` | Действующие настройки почты (без пароля) | `system.mail.manage` | auth | — | — | general |
+| PUT | `/api/v1/mail/settings` | Изменить настройки в БД, с паролем администратора | `system.mail.manage` | auth | — | `mail.settings_updated` | login |
+| POST | `/api/v1/mail/test` | Синхронное тестовое письмо; успех ставит `verified_at` | `system.mail.manage` | auth | — | `mail.tested` | mail_test |
+
+**`MailSettings`** (ответ всех трёх и поле `mail` состояния мастера):
+
+```json
+{
+  "source": "server" | "database" | null,
+  "configured": true,
+  "public_url_configured": true,
+  "host": "smtp.yandex.ru", "port": 465, "security": "starttls" | "tls",
+  "sender": "PlummyKnowledge <kb@example.test>", "username": "kb@example.test",
+  "password_configured": true, "provider": "yandex", "verified_at": "…" | null
+}
+```
+
+`source: "server"` — задан `SMTP_HOST` (конфигурация сервера главнее, изменения → `409 mail_managed_by_server`);
+`null` — почта не настроена. `configured` требует ещё `PUBLIC_URL`. Пароль relay не возвращается никогда.
+
+**`MailSettingsInput`** (`PUT /mail/settings`, `PUT /setup/mail`): `{ "host", "port"?, "security", "sender",
+"username"?, "password"?, "provider"? }`. `port` по умолчанию 587 (`starttls`) или 465 (`tls`); соединения без TLS
+нет. `host` и `sender` — по правилам `SMTP_HOST`/`SMTP_FROM`; `provider` — ключ пресета интерфейса
+(`[a-z0-9_-]{1,32}`), backend его не проверяет. Пустой или отсутствующий `password` оставляет сохранённый, но при смене
+`host`, `port`, `security` или `username` пароль нужно ввести заново (`422 password_required`); без `username` пароль
+удаляется. Сеть — по политике ADR-007 (внутренние адреса только через allowlist с назначением `mail`). Любое
+изменение обнуляет `verified_at`.
+
+- `PUT /mail/settings` дополнительно требует `"current_password"` (`422 invalid_current_password`, лимит `login` на
+  email); администратор без пароля (только SSO) → `409 password_not_set` и меняет почту через `SMTP_*`.
+- `POST /mail/test` — `{ "send_to": "…" }`; ошибки как у `POST /setup/mail/test`, без настроек — `409
+  mail_not_configured`.
 
 ---
 
@@ -1234,7 +1324,9 @@ rate_limited` и `Retry-After` — входят.
 | Профиль | Лимит | Ключ |
 |---|---|---|
 | `login` | 5/мин и 20/час на IP + email; 30/мин на IP; 10 неудачных попыток за 15 мин на email; у `password/reset-request` ещё 3/час на email ([ADR-027](adr/0027-password-reset-by-email.md)) | IP, SHA-256(email) |
-| `setup` | 5/мин | IP |
+| `setup` | 5/мин (`setup/initialize`) | IP |
+| `setup_wizard` | 60/мин на шаги мастера; 10 неверных токенов или кодов за 15 мин ([ADR-028](adr/0028-setup-wizard-and-mail-settings.md)) | IP |
+| `mail_test` | 20/час тестовых писем (мастер и `/mail/test`) | IP |
 | `activation` | 10/мин (`auth/activate`, `auth/password/reset`) | IP |
 | `oidc` | 30/мин на `oidc/start` и 30/мин на `oidc/callback` ([ADR-026](adr/0026-oidc-single-sign-on.md) §7), вместе с `general` | IP |
 | `upload` | 30/мин (размер файла — `UPLOAD_MAX_BYTES`; лимит объёма в час — **Вне 1.0**) | пользователь |

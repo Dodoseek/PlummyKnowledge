@@ -71,11 +71,17 @@ async def create_user(
     created = await resources.admin.users.create.execute(
         context,
         client_info(request),
-        CreateUserCommand(email=body.email, display_name=body.display_name, roles=frozenset(body.roles)),
+        CreateUserCommand(
+            email=body.email,
+            display_name=body.display_name,
+            roles=frozenset(body.roles),
+            send_invitation=body.send_invitation,
+        ),
     )
     return CreatedUserResponse(
         user=UserDetailsResponse.from_details(created.details),
         activation=ActivationLinkResponse.build(created.activation) if created.activation else None,
+        invitation_queued=created.invitation_queued,
     )
 
 
@@ -126,6 +132,16 @@ async def reissue_activation(
 ) -> ActivationLinkResponse:
     link = await resources.admin.users.reissue_activation.execute(context, client_info(request), user_id)
     return ActivationLinkResponse.build(link)
+
+
+@router.post(
+    "/{user_id}/invitation",
+    status_code=status.HTTP_202_ACCEPTED,
+    response_class=Response,
+    responses={202: {"description": "The invitation is queued; the worker mails a new activation link."}},
+)
+async def send_invitation(user_id: UUID, request: Request, context: Manager, resources: ResourcesDep) -> None:
+    await resources.admin.users.send_invitation.execute(context, client_info(request), user_id)
 
 
 @router.get("/{user_id}/identities", response_model=IdentityListResponse)
