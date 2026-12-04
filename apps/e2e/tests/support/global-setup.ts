@@ -51,8 +51,9 @@ interface Id {
 }
 
 /**
- * The setup wizard on a fresh stack, from the link of `setup link`: organization → the fake relay (custom SMTP
- * server) with a mandatory test message → administrator → the code worker-mail delivers through the relay.
+ * The setup wizard on a fresh stack, from the link of `setup link`: language → organization → the fake relay
+ * (custom SMTP server) with a mandatory test message → administrator → the code worker-mail delivers through the
+ * relay.
  * The mail settings it saves are the ones every later test uses: the stack has no SMTP_HOST.
  */
 async function runSetupWizard(token: string): Promise<void> {
@@ -60,6 +61,9 @@ async function runSetupWizard(token: string): Promise<void> {
   const page = await browser.newPage({ baseURL: BASE_URL });
   try {
     await page.goto(`/setup#token=${encodeURIComponent(token)}`);
+    // The first step is the language (ADR-029 §6): the browser's English is already picked.
+    await page.getByRole('radio', { name: 'English' }).check();
+    await page.getByRole('button', { name: 'Next' }).click();
     await page.getByLabel('Organization name').fill('E2E Organization');
     await page.getByRole('button', { name: 'Next' }).click();
 

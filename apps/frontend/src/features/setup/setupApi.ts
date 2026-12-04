@@ -24,7 +24,7 @@ export interface WizardState {
   secrets_configured: boolean;
   mail: MailSettings;
   mail_verified: boolean;
-  administrator: { email: string; display_name: string | null } | null;
+  administrator: { email: string; display_name: string | null; locale: string | null } | null;
   code: {
     delivery: 'pending' | 'sent' | 'failed' | null;
     expires_at: string | null;
@@ -41,6 +41,8 @@ export interface AdministratorInput {
   email: string;
   display_name: string;
   password: string;
+  /** The language picked in the wizard: the code is mailed in it, and it becomes the administrator's (ADR-029 §6). */
+  locale: string;
 }
 
 function step(url: string, method: 'POST' | 'PUT') {
@@ -78,7 +80,7 @@ export const setupApi = baseApi.injectEndpoints({
     saveWizardMail: build.mutation<WizardState, WithToken & MailSettingsInput>({
       query: step('/setup/mail', 'PUT'),
     }),
-    testWizardMail: build.mutation<WizardState, WithToken & { send_to: string }>({
+    testWizardMail: build.mutation<WizardState, WithToken & { send_to: string; locale: string }>({
       query: step('/setup/mail/test', 'POST'),
     }),
     setAdministrator: build.mutation<WizardState, WithToken & AdministratorInput>({

@@ -957,6 +957,8 @@
   "setup.wizard.tokenIntroFile": "на сервере, или вставьте токен установки из",
   "setup.wizard.start": "Начать",
   "setup.wizard.progress": "Шаги установки",
+  "setup.wizard.step.language": "Язык",
+  "setup.wizard.languageIntro": "Выберите язык интерфейса. Он же станет языком администратора: на нём система будет отправлять ему письма.",
   "setup.wizard.step.organization": "Организация",
   "setup.wizard.step.mail": "Почта",
   "setup.wizard.step.administrator": "Администратор",

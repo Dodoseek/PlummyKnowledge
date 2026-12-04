@@ -13,12 +13,15 @@ import {
   HStack,
   Input,
   Link,
+  Radio,
+  RadioGroup,
   Stack,
   Text,
 } from '@chakra-ui/react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link as RouterLink } from 'react-router';
 
+import { LANGUAGES } from '../../i18n/catalogs';
 import { useI18n, type Translate } from '../../i18n/context';
 import { toApiError, type ApiError } from '../../shared/api/errors';
 import { fieldErrorsByName, messageFor } from '../../shared/api/messages';
@@ -81,6 +84,42 @@ async function run(
     const apiError = toApiError(error as AnyError);
     return onFatal(apiError) ? undefined : apiError;
   }
+}
+
+// --- the language ------------------------------------------------------------------------------------------
+
+/** The first step (ADR-029 §6): the language of the wizard, of its messages and of the administrator. */
+export function LanguageStep({ onNext }: { onNext: () => void }) {
+  const { t, locale, setLocale } = useI18n();
+  return (
+    <Stack spacing={4}>
+      <Stack spacing={1}>
+        <Heading size="md" id="setup-language">
+          {t('setup.wizard.step.language')}
+        </Heading>
+        <Text color="gray.500">{t('setup.wizard.languageIntro')}</Text>
+      </Stack>
+      <RadioGroup
+        aria-labelledby="setup-language"
+        value={locale}
+        onChange={(tag) => {
+          // Before sign-in the choice is only kept in this browser: nothing to fail on the server.
+          void setLocale(tag);
+        }}
+      >
+        <Stack spacing={2}>
+          {LANGUAGES.map((language) => (
+            <Radio key={language.tag} value={language.tag} lang={language.tag}>
+              {language.name}
+            </Radio>
+          ))}
+        </Stack>
+      </RadioGroup>
+      <Button colorScheme="brand" alignSelf="flex-start" onClick={onNext}>
+        {t('setup.wizard.next')}
+      </Button>
+    </Stack>
+  );
 }
 
 // --- the token ---------------------------------------------------------------------------------------------
@@ -182,7 +221,7 @@ export function OrganizationStep(props: StepProps) {
 // --- mail --------------------------------------------------------------------------------------------------
 
 export function MailStep(props: StepProps) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { state } = props;
   const [save, { isLoading: isSaving }] = useSaveWizardMailMutation();
   const [test, { isLoading: isTesting }] = useTestWizardMailMutation();
@@ -243,7 +282,10 @@ export function MailStep(props: StepProps) {
                   },
                 };
                 setTestError(
-                  await run(() => test({ bootstrap_token: props.token, send_to: sendTo }).unwrap(), stay),
+                  await run(
+                    () => test({ bootstrap_token: props.token, send_to: sendTo, locale }).unwrap(),
+                    stay,
+                  ),
                 );
               }}
             />
@@ -290,7 +332,7 @@ function validateAdmin(values: AdminValues, t: Translate): Partial<Record<keyof 
 }
 
 export function AdministratorStep(props: StepProps) {
-  const { t, lookup } = useI18n();
+  const { t, lookup, locale } = useI18n();
   const [save, { isLoading }] = useSetAdministratorMutation();
   const [values, setValues] = useState<AdminValues>({
     email: props.state.administrator?.email ?? '',
@@ -321,6 +363,7 @@ export function AdministratorStep(props: StepProps) {
             email: values.email.trim(),
             display_name: values.displayName.trim(),
             password: values.password,
+            locale,
           }).unwrap(),
         props,
       ),

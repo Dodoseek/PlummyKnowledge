@@ -28,12 +28,22 @@ import {
   type WizardState,
   type WizardStep,
 } from './setupApi';
-import { AdministratorStep, MailStep, OrganizationStep, TokenStep, VerificationStep } from './wizardSteps';
+import {
+  AdministratorStep,
+  LanguageStep,
+  MailStep,
+  OrganizationStep,
+  TokenStep,
+  VerificationStep,
+} from './wizardSteps';
 
 export const MIN_PASSWORD_LENGTH = 12;
 export const MAX_PASSWORD_LENGTH = 128;
 
-const STEPS: readonly WizardStep[] = ['organization', 'mail', 'administrator', 'verification'];
+/** The language step lives in the browser only (ADR-029 §6); the others are the server's (ADR-028 §3). */
+type Shown = 'language' | WizardStep;
+
+const STEPS: readonly Shown[] = ['language', 'organization', 'mail', 'administrator', 'verification'];
 
 /**
  * The token from `/setup#token=…` (printed by `python -m plummy.cli setup link`). A pure read: the page removes
@@ -56,7 +66,7 @@ export function SetupPage() {
   const status = useGetSetupStatusQuery();
   const [token, setToken] = useState<string>(() => tokenFromHash(location.hash));
   const [state, setState] = useState<WizardState | null>(null);
-  const [viewed, setViewed] = useState<WizardStep | null>(null);
+  const [viewed, setViewed] = useState<Shown | null>(null);
   const [tokenError, setTokenError] = useState<ApiError | undefined>(undefined);
   const [loadState, { isLoading: isLoadingState }] = useGetWizardStateMutation();
 
@@ -67,6 +77,8 @@ export function SetupPage() {
         const loaded = await loadState({ bootstrap_token: candidate }).unwrap();
         setToken(candidate);
         setState(loaded);
+        // A wizard that has not started opens on the language; a resumed one on its step.
+        setViewed(loaded.step === 'organization' && loaded.organization_name === null ? 'language' : null);
       } catch (error) {
         const apiError = toApiError(error as Parameters<typeof toApiError>[0]);
         setToken('');
@@ -192,6 +204,13 @@ export function SetupPage() {
       </Stepper>
       <Card>
         <CardBody>
+          {current === 'language' && (
+            <LanguageStep
+              onNext={() => {
+                setViewed(null);
+              }}
+            />
+          )}
           {current === 'organization' && <OrganizationStep {...props} />}
           {current === 'mail' && <MailStep {...props} />}
           {current === 'administrator' && <AdministratorStep {...props} />}

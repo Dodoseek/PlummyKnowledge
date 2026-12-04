@@ -929,6 +929,8 @@
   "setup.wizard.tokenIntroFile": "on the server, or paste the setup token from",
   "setup.wizard.start": "Start",
   "setup.wizard.progress": "Setup steps",
+  "setup.wizard.step.language": "Language",
+  "setup.wizard.languageIntro": "Choose the language of the interface. It also becomes the administrator's language: the system writes its messages to them in it.",
   "setup.wizard.step.organization": "Organization",
   "setup.wizard.step.mail": "Mail",
   "setup.wizard.step.administrator": "Administrator",

@@ -76,7 +76,7 @@ const MAIL_VERIFIED = wizard({
 const CODE_SENT = wizard({
   ...MAIL_VERIFIED,
   step: 'verification',
-  administrator: { email: 'owner@example.com', display_name: 'Owner' },
+  administrator: { email: 'owner@example.com', display_name: 'Owner', locale: null },
   code: {
     delivery: 'sent',
     expires_at: new Date(Date.now() + 15 * 60_000).toISOString(),
@@ -128,9 +128,12 @@ describe('SetupPage (wizard)', () => {
     });
     const { router, store } = renderSetup(`/setup#token=${TOKEN}`);
 
-    // The token is taken from the link and removed from the address bar at once.
-    await userEvent.type(await screen.findByLabelText(/Organization name/), 'Acme');
+    // The token is taken from the link and removed from the address bar at once; a new wizard starts with the
+    // language.
+    expect(await screen.findByRole('radio', { name: 'English' })).toBeChecked();
     expect(router.state.location.hash).toBe('');
+    await userEvent.click(screen.getByRole('button', { name: 'Next' }));
+    await userEvent.type(await screen.findByLabelText(/Organization name/), 'Acme');
     await userEvent.click(screen.getByRole('button', { name: 'Next' }));
 
     // Mail: the preset fills the server; every field stays editable.
@@ -182,6 +185,14 @@ describe('SetupPage (wizard)', () => {
     expect(await bodyOf(fetchMock, 'POST', '/setup/mail/test')).toEqual({
       bootstrap_token: TOKEN,
       send_to: 'me@example.com',
+      locale: 'en',
+    });
+    expect(await bodyOf(fetchMock, 'PUT', '/setup/administrator')).toEqual({
+      bootstrap_token: TOKEN,
+      email: 'owner@example.com',
+      display_name: 'Owner',
+      password: PASSWORD,
+      locale: 'en',
     });
     expect(await bodyOf(fetchMock, 'POST', '/setup/complete')).toEqual({
       bootstrap_token: TOKEN,
@@ -207,6 +218,37 @@ describe('SetupPage (wizard)', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('setup init-token --rotate');
     expect(screen.getByLabelText(/Setup token/)).toBeInTheDocument();
   });
+
+  it('sends the language picked in the wizard with the test message and the administrator', async () => {
+    let state = MAIL_SAVED;
+    const fetchMock = mockApi({
+      'GET /setup/status': jsonResponse(UNINITIALIZED),
+      'POST /setup/wizard': () => jsonResponse(state),
+      'POST /setup/mail/test': () => jsonResponse((state = MAIL_VERIFIED)),
+      'PUT /setup/administrator': () => jsonResponse((state = CODE_SENT)),
+    });
+    renderSetup(`/setup#token=${TOKEN}`);
+    // A resumed wizard opens on its step; the language step stays reachable.
+    await screen.findByLabelText(/Send a test message to/);
+    await userEvent.click(screen.getByText('Language', { selector: '.chakra-step__title' }));
+    await userEvent.click(await screen.findByRole('radio', { name: 'Русский' }));
+    expect(await screen.findByRole('heading', { name: 'Язык', level: 2 })).toBeInTheDocument();
+    expect(document.documentElement.lang).toBe('ru');
+    await userEvent.click(screen.getByRole('button', { name: 'Далее' }));
+
+    await userEvent.type(await screen.findByLabelText(/Отправить тестовое письмо на/), 'me@example.com');
+    await userEvent.click(screen.getByRole('button', { name: 'Отправить тестовое письмо' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Далее' }));
+    await userEvent.type(await screen.findByLabelText(/Email администратора/), 'owner@example.com');
+    await userEvent.type(screen.getByLabelText(/^Имя/), 'Owner');
+    await userEvent.type(screen.getByLabelText(/^Пароль/), PASSWORD);
+    await userEvent.type(screen.getByLabelText(/Повторите пароль/), PASSWORD);
+    await userEvent.click(screen.getByRole('button', { name: 'Отправить код подтверждения' }));
+    await screen.findByText(/owner@example.com/);
+
+    expect(await bodyOf(fetchMock, 'POST', '/setup/mail/test')).toMatchObject({ locale: 'ru' });
+    expect(await bodyOf(fetchMock, 'PUT', '/setup/administrator')).toMatchObject({ locale: 'ru' });
+  }, 20_000);
 
   it('resumes at the current step', async () => {
     mockApi({
