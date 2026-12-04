@@ -5,6 +5,9 @@
 - **Amended by:** [ADR-012](0012-single-organization-deployment.md) — инсталляция принадлежит одной организации:
   Organization Settings → Application Settings, Platform Owner и Organization Admin → Administrator, setup создаёт
   только первого администратора. Ниже текст приведён к этому решению.
+- **Amended by:** [ADR-028](0028-setup-wizard-and-mail-settings.md) — SMTP хранится в БД (переменные `SMTP_*`
+  приоритетнее), web-setup — пошаговый мастер с подтверждением email администратора; `POST /setup/initialize`
+  deprecated.
 
 ## Context
 

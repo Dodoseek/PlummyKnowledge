@@ -44,6 +44,7 @@
 | [ADR-025](0025-semver-and-contract-stability.md) | SemVer and Contract Stability from 1.0.0 | Accepted | 2026-11-28 |
 | [ADR-026](0026-oidc-single-sign-on.md) | OIDC Single Sign-On | Accepted | 2026-11-30 |
 | [ADR-027](0027-password-reset-by-email.md) | Password Reset by Email | Accepted | 2026-12-03 |
+| [ADR-028](0028-setup-wizard-and-mail-settings.md) | Setup Wizard and Mail Settings in the Database | Accepted | 2026-12-04 |
 
 ADR-001…004 оформляют решения, уже зафиксированные в blueprint v1.0; новых решений они не вводят. ADR-012 изменяет
 блупринт: инсталляция принадлежит одной организации (multi-tenancy упразднена); ADR-005…008, 010, 011 содержат

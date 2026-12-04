@@ -4,6 +4,8 @@
 - **Date:** 2026-12-03 (утверждено владельцем проекта вместе с планом Фазы 15)
 - **Amends:** [ADR-013](0013-auth-session-strategy.md) (восстановление доступа), [ADR-007](0007-network-access-and-local-llm.md)
   (новое назначение исходящих соединений — почта)
+- **Amended by:** [ADR-028](0028-setup-wizard-and-mail-settings.md) — настройки почты в БД (если не задан
+  `SMTP_HOST`), письма отправляет отдельный `worker-mail` общей задачей `plummy.mail.send`.
 
 ## Context
 
