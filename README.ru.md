@@ -29,10 +29,13 @@ Open-source **self-hosted** платформа корпоративной баз
 ```bash
 git clone https://github.com/Dodoseek/PlummyKnowledge.git plummy-knowledge && cd plummy-knowledge
 docker compose up --build
-docker compose run --rm migrate cat /var/lib/plummy/bootstrap/setup-token   # токен первоначальной настройки
+docker compose run --rm migrate python -m plummy.cli setup link   # ссылка на мастер установки
 ```
 
-Откройте <http://localhost:5173>: мастер `/setup` создаст первого администратора, после входа открывается чат.
+Откройте напечатанную ссылку: мастер `/setup` спросит название организации, почту (с обязательным тестовым письмом)
+и первого администратора, который подтвердит email кодом из письма; после этого открывается чат. Нет почтового
+сервера — создайте администратора на сервере: `docker compose run --rm -it migrate python -m plummy.cli admin create
+--email admin@example.com --display-name Admin`.
 Настройки — в меню аккаунта внизу боковой панели: **Administration → AI providers** (провайдер и модель),
 **Embedding profiles**, **Documents** (базы знаний, загрузка документов и доступ), **Administration → Assistants**,
 **Users**, затем **New chat**. Пошагово — в [README.md](README.md#first-steps).

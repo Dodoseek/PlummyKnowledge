@@ -12,7 +12,7 @@ for that ID.
 | Readiness does not pass | `dc logs backend`: database, Redis, storage, pending migrations, key ring |
 | `migrate`: `Required PostgreSQL extensions are not installed` | External PostgreSQL without `vector`/`citext` ([Installation](installation.md#external-postgresql)) |
 | `migrate`: `db grant-runtime` fails | The runtime role does not exist or is a member of the owner role; for installations before 0.5.0 see [Upgrade](upgrade.md#from-versions-before-050) |
-| `setup_token_invalid` | The token expired or was used: `dc run --rm migrate python -m plummy.cli setup init-token --rotate` |
+| `setup_token_invalid` | The token expired or was used: `dc run --rm migrate python -m plummy.cli setup link --rotate` (prints a new wizard link) |
 | Browser shows a certificate error or no page | Certificate files and their owner (uid `101`), `PLUMMY_SERVER_NAME`, ports 80/443 open |
 | Sign-in or changes fail with `csrf_failed` | `PUBLIC_URL` must be exactly the address in the browser, with `https` |
 

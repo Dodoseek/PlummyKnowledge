@@ -1,7 +1,8 @@
 import { render, screen, waitFor } from '@testing-library/react';
+import { StrictMode } from 'react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { AppProviders } from '../../app/providers/AppProviders';
 import { routes } from '../../app/routes';
@@ -85,13 +86,15 @@ const CODE_SENT = wizard({
 });
 
 function renderSetup(path = '/setup') {
-  window.history.replaceState(null, '', path);
   const store = makeStore();
-  const router = createMemoryRouter(routes, { initialEntries: ['/setup'] });
+  const router = createMemoryRouter(routes, { initialEntries: [path] });
+  // StrictMode as in main.tsx: it runs state initializers twice, which once lost the token of the link.
   render(
-    <AppProviders store={store}>
-      <RouterProvider router={router} />
-    </AppProviders>,
+    <StrictMode>
+      <AppProviders store={store}>
+        <RouterProvider router={router} />
+      </AppProviders>
+    </StrictMode>,
   );
   return { router, store };
 }
@@ -104,10 +107,6 @@ async function bodyOf(fetchMock: ReturnType<typeof mockApi>, method: string, pat
   expect(request).toBeDefined();
   return request!.json();
 }
-
-afterEach(() => {
-  window.history.replaceState(null, '', '/');
-});
 
 describe('SetupPage (wizard)', () => {
   it('walks through every step from the CLI link and opens the app', async () => {
@@ -131,7 +130,7 @@ describe('SetupPage (wizard)', () => {
 
     // The token is taken from the link and removed from the address bar at once.
     await userEvent.type(await screen.findByLabelText(/Organization name/), 'Acme');
-    expect(window.location.hash).toBe('');
+    expect(router.state.location.hash).toBe('');
     await userEvent.click(screen.getByRole('button', { name: 'Next' }));
 
     // Mail: the preset fills the server; every field stays editable.

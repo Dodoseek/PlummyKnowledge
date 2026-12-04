@@ -30,7 +30,7 @@ local storage с quarantine, KB с источником `upload`, upload док�
 `worker-ingestion` с Docling без сети и секретов, стадии 8–12 — `worker`: chunking, embeddings, атомарное
 переключение версии), API `knowledge-bases`, `documents`, `jobs`, удаление с purge, Celery beat `scheduler`.
 Frontend: React 18, Chakra UI, RTK Query, страницы `/setup`, `/login`, `/activate`, `/account`, `/admin/users`,
-`/admin/groups`, `/forgot-password`, `/reset-password`, `/admin/providers`, `/admin/embedding-profiles`, `/admin/assistants`, `/admin/jobs`, `/admin/audit`, `/assistants`,
+`/admin/groups`, `/forgot-password`, `/reset-password`, `/admin/providers`, `/admin/embedding-profiles`, `/admin/assistants`, `/admin/jobs`, `/admin/audit`, `/admin/mail`, `/assistants`,
 `/knowledge-bases`,
 `/knowledge-bases/:id`, `/chat`, `/viewer`, guard, выход; интерфейс на английском и русском — каталоги
 `src/i18n/locales/<tag>.json`, язык пользователя в `users.locale` ([ADR-029](docs/adr/0029-interface-localization.md), Proposed).
@@ -75,7 +75,12 @@ audit `maintenance prune-audit`; threat model пересмотрена (SECURITY
 [ADR-027](docs/adr/0027-password-reset-by-email.md)) реализована в `Unreleased`: исходящая почта через SMTP relay
 (`SMTP_*`, назначение `mail` в allowlist, адаптер `infrastructure/mail/smtp.py`, CLI `mail check`), миграция `0019`
 (`password_reset_tokens`), письмо отправляет worker очереди `mail`, маршруты `auth/password/reset-request|reset`,
-страницы `/forgot-password` и `/reset-password`, E2E с `deploy/e2e/fake_smtp.py`. Application Settings ещё нет ([DEVELOPMENT_ROADMAP.md](docs/DEVELOPMENT_ROADMAP.md)).
+страницы `/forgot-password` и `/reset-password`, E2E с `deploy/e2e/fake_smtp.py`. Пошаговый мастер установки и
+настройки почты в БД ([ADR-028](docs/adr/0028-setup-wizard-and-mail-settings.md), `Unreleased`): миграция `0021`
+(`mail_settings`, состояние мастера в `instance_state`), сервис `worker-mail` (общая задача `plummy.mail.send` с
+шаблонами), маршруты `/setup/*` (организация → почта с обязательным тестовым письмом → администратор → код из
+письма), `/mail/*` и страница `/admin/mail` (`system.mail.manage` + пароль администратора), приглашения письмом;
+`SMTP_HOST` главнее настроек в БД; CLI `setup link` печатает ссылку на мастер; E2E проходит мастер в браузере. Application Settings ещё нет ([DEVELOPMENT_ROADMAP.md](docs/DEVELOPMENT_ROADMAP.md)).
 Не начинать Google OAuth, Microsoft Graph и сложный RAG до стабильного запуска каркаса.
 
 ## Приоритет источников

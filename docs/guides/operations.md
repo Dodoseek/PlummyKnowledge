@@ -26,7 +26,7 @@ prompt or `--password-stdin`, never from arguments.
 
 | Command | Where | Purpose |
 |---|---|---|
-| `setup status`, `setup init-token [--rotate]` | `dc run --rm migrate python -m plummy.cli …` | Setup state; issue a new setup token |
+| `setup status`, `setup init-token [--rotate]`, `setup link [--rotate]` | `dc run --rm migrate python -m plummy.cli …` | Setup state; issue a new setup token; print the setup wizard link |
 | `admin create --email … --display-name …` | `dc run --rm -it migrate python -m plummy.cli …` | Create an administrator (also the first one) |
 | `admin reset-password --email …` | `dc run --rm -it migrate python -m plummy.cli …` | New password; all sessions of the user are revoked |
 | `secrets status`, `secrets rotate`, `secrets generate-key` | `dc exec backend python -m plummy.cli …` | Key ring ([below](#key-ring-rotation)) |

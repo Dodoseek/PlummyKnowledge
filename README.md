@@ -149,12 +149,16 @@ with `docker compose down`; remove its data with `docker compose down -v`.
 
 ### First steps
 
-1. Read the one-time setup token and open <http://localhost:5173>. The `/setup` wizard creates the first
-   administrator ([ADR-006](docs/adr/0006-initial-setup-and-system-configuration.md)):
+1. Print the link to the setup wizard and open it. The wizard asks for the organization name, outgoing mail (with a
+   required test message), the first administrator and the code mailed to them
+   ([ADR-028](docs/adr/0028-setup-wizard-and-mail-settings.md)):
 
    ```bash
-   docker compose run --rm migrate cat /var/lib/plummy/bootstrap/setup-token
+   docker compose run --rm migrate python -m plummy.cli setup link
    ```
+
+   No mail server at hand? Create the administrator on the server instead:
+   `docker compose run --rm -it migrate python -m plummy.cli admin create --email admin@example.com --display-name Admin`.
 
    The app opens on the chat. Settings are in the account menu at the bottom of the sidebar: **Documents** and
    **Administration**.

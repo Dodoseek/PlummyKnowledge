@@ -16,7 +16,7 @@ import {
   Text,
 } from '@chakra-ui/react';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Navigate, useNavigate } from 'react-router';
+import { Navigate, useLocation, useNavigate } from 'react-router';
 
 import { useI18n } from '../../i18n/context';
 import { toApiError, type ApiError } from '../../shared/api/errors';
@@ -36,18 +36,12 @@ export const MAX_PASSWORD_LENGTH = 128;
 const STEPS: readonly WizardStep[] = ['organization', 'mail', 'administrator', 'verification'];
 
 /**
- * The token from `/setup#token=…` (printed by `python -m plummy.cli setup link`). It is read once and removed
- * from the address bar at once: kept in memory only, never in browser storage (ADR-028 §3).
+ * The token from `/setup#token=…` (printed by `python -m plummy.cli setup link`). A pure read: the page removes
+ * the fragment from the address bar in an effect, and the token stays in memory only, never in browser storage
+ * (ADR-028 §3). A state initializer must not change the address: StrictMode runs it twice.
  */
-function takeTokenFromAddress(): string {
-  const match = /(?:^#|&)token=([^&]+)/.exec(window.location.hash);
-  if (match === null) return '';
-  window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
-  try {
-    return decodeURIComponent(match[1] ?? '');
-  } catch {
-    return '';
-  }
+function tokenFromHash(hash: string): string {
+  return new URLSearchParams(hash.replace(/^#/, '')).get('token')?.trim() ?? '';
 }
 
 /** Errors after which the token must be entered again, or the wizard is over. */
@@ -58,8 +52,9 @@ function isFatal(error: ApiError): boolean {
 export function SetupPage() {
   const { t } = useI18n();
   const navigate = useNavigate();
+  const location = useLocation();
   const status = useGetSetupStatusQuery();
-  const [token, setToken] = useState<string>(takeTokenFromAddress);
+  const [token, setToken] = useState<string>(() => tokenFromHash(location.hash));
   const [state, setState] = useState<WizardState | null>(null);
   const [viewed, setViewed] = useState<WizardStep | null>(null);
   const [tokenError, setTokenError] = useState<ApiError | undefined>(undefined);
@@ -82,6 +77,12 @@ export function SetupPage() {
     },
     [loadState, status],
   );
+
+  useEffect(() => {
+    if (location.hash !== '') {
+      void navigate({ pathname: location.pathname, search: location.search }, { replace: true });
+    }
+  }, [location.hash, location.pathname, location.search, navigate]);
 
   // A token from the link: open the wizard at once (once).
   const opened = useRef(false);

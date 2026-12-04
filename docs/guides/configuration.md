@@ -58,15 +58,21 @@ Sign-in attempts, the number of simultaneous answers per user (2) and parser lim
 `GOOGLE_OAUTH_CLIENT_ID`, `MICROSOFT_OAUTH_CLIENT_ID` and `MICROSOFT_OAUTH_TENANT_ID` go into `.env`; client
 secrets are files. See [Connectors](connectors.md).
 
-## Outgoing mail (password reset)
+## Outgoing mail
 
-With an SMTP relay configured, users who forgot their password can ask for a one-time link on the sign-in page
-("Forgot password?"). Without `SMTP_HOST` there is no password reset: an administrator issues a new activation link
-or uses `plummy.cli admin reset-password`.
+Mail carries the setup wizard's confirmation code, invitations, notices of a changed sign-in address and
+password reset links ("Forgot password?" on the sign-in page). Without mail there is no password reset: an
+administrator issues a new activation link or uses `plummy.cli admin reset-password`.
+
+Usually mail is entered in the setup wizard and changed in **Administration → Mail** (permission
+`system.mail.manage`, confirmed with the administrator's password). The settings are kept in the database and
+the relay password is encrypted with the key ring. The variables below are the alternative: when `SMTP_HOST` is
+set, the server configuration wins and the web interface only shows and tests it. `SMTP_CA_FILE`, `PUBLIC_URL`
+and the allowlist apply in both cases.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `SMTP_HOST` | — | Host name of the organization's relay. Setting it turns password reset on |
+| `SMTP_HOST` | — | Host name of the organization's relay. Setting it makes the server configuration the mail settings |
 | `SMTP_PORT` | `587` (`465` with `tls`) | Relay port |
 | `SMTP_SECURITY` | `starttls` | `starttls` or `tls` (implicit TLS). There is no unencrypted mode and certificates are always checked |
 | `SMTP_FROM` | — (required with `SMTP_HOST`) | Sender, `kb@example.com` or `PlummyKnowledge <kb@example.com>` |

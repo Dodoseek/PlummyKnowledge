@@ -1,23 +1,26 @@
-import { readFileSync } from 'node:fs';
-
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { dirname } from 'node:path';
+
+import { chromium } from '@playwright/test';
 
 import {
   ADMIN,
   ADMIN_SESSION_FILE,
   Api,
+  BASE_URL,
+  FAKE_SMTP_RELAY,
   FAKE_GOOGLE_URL,
   FAKE_MICROSOFT_URL,
   FAKE_LLM_URL,
   MEMBER_PASSWORD,
   MEMBER_SESSION_FILE,
   saveState,
+  waitForMail,
 } from './api';
 
 /**
- * Prepares the instance through the public API, as an administrator would in the UI:
- * provider (the fake OpenAI-compatible server) → models → embedding profile → two knowledge bases with one
+ * Sets up a fresh instance in the browser with the setup wizard (ADR-028), then prepares it through the public
+ * API, as an administrator would in the UI: provider (the fake OpenAI-compatible server) → models → embedding profile → two knowledge bases with one
  * Markdown document each → indexing → two assistants → a member with access to HR only; an empty knowledge base
  * for the Google Drive test.
  * Names carry a run ID, so the setup can run again on the same stack.
@@ -47,23 +50,63 @@ interface Id {
   id: string;
 }
 
+/**
+ * The setup wizard on a fresh stack, from the link of `setup link`: organization → the fake relay (custom SMTP
+ * server) with a mandatory test message → administrator → the code worker-mail delivers through the relay.
+ * The mail settings it saves are the ones every later test uses: the stack has no SMTP_HOST.
+ */
+async function runSetupWizard(token: string): Promise<void> {
+  const browser = await chromium.launch();
+  const page = await browser.newPage({ baseURL: BASE_URL });
+  try {
+    await page.goto(`/setup#token=${encodeURIComponent(token)}`);
+    await page.getByLabel('Organization name').fill('E2E Organization');
+    await page.getByRole('button', { name: 'Next' }).click();
+
+    await page.getByLabel('Mail provider').selectOption('custom');
+    await page.getByLabel('SMTP server').fill(FAKE_SMTP_RELAY.host);
+    await page.getByLabel('Port', { exact: true }).fill(FAKE_SMTP_RELAY.port);
+    await page.getByLabel('From address').fill(FAKE_SMTP_RELAY.sender);
+    await page.getByLabel('Account', { exact: true }).fill(FAKE_SMTP_RELAY.username);
+    await page.getByLabel('Password', { exact: true }).fill(FAKE_SMTP_RELAY.password);
+    await page.getByRole('button', { name: 'Save mail settings' }).click();
+    await page.getByLabel('Send a test message to').fill(ADMIN.email);
+    await page.getByRole('button', { name: 'Send test message' }).click();
+    await page.getByText(/Test message sent/).waitFor();
+    await waitForMail(ADMIN.email, /test message/);
+    await page.getByRole('button', { name: 'Next' }).click();
+
+    await page.getByLabel('Administrator email').fill(ADMIN.email);
+    await page.getByLabel(/^Name/).fill(ADMIN.displayName);
+    await page.getByLabel(/^Password/).fill(ADMIN.password);
+    await page.getByLabel('Repeat password').fill(ADMIN.password);
+    await page.getByRole('button', { name: 'Send confirmation code' }).click();
+    const message = await waitForMail(ADMIN.email, /confirmation code/);
+    if (!message.tls || !message.authenticated) throw new Error('the code was not sent over TLS with AUTH');
+    const code = /\b(\d{6})\b/.exec(message.text)?.[1];
+    if (code === undefined) throw new Error('no code in the confirmation message');
+    await page.getByLabel('Confirmation code').fill(code);
+    await page.getByRole('button', { name: 'Confirm and finish' }).click();
+    // The wizard signs the administrator in and leaves the token nowhere in the address bar.
+    await page.getByTestId('current-user').waitFor();
+    if (page.url().includes(token)) throw new Error('the setup token stayed in the address bar');
+  } catch (error) {
+    mkdirSync('test-results', { recursive: true });
+    await page.screenshot({ path: 'test-results/setup-wizard-failure.png', fullPage: true });
+    throw error;
+  } finally {
+    await browser.close();
+  }
+}
+
 async function adminSession(): Promise<Api> {
   const context = await Api.anonymous();
   const status = (await (await context.get('/api/v1/setup/status')).json()) as { status: string };
+  await context.dispose();
   if (status.status === 'uninitialized') {
     const file = process.env.E2E_SETUP_TOKEN_FILE ?? '/bootstrap/setup-token';
-    const token = readFileSync(file, 'utf8').trim();
-    return Api.from(
-      context,
-      await context.post('/api/v1/setup/initialize', {
-        data: {
-          bootstrap_token: token,
-          admin: { email: ADMIN.email, display_name: ADMIN.displayName, password: ADMIN.password },
-        },
-      }),
-    );
+    await runSetupWizard(readFileSync(file, 'utf8').trim());
   }
-  await context.dispose();
   return Api.login(ADMIN.email, ADMIN.password);
 }
 

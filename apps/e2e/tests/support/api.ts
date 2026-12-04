@@ -22,6 +22,41 @@ export const ADMIN = {
 };
 export const MEMBER_PASSWORD = 'E2e-member-pass-0001';
 
+/** The fake relay of compose.e2e.yaml, entered in the setup wizard (test values of the e2e stack only). */
+export const FAKE_SMTP_RELAY = {
+  host: 'fake-smtp',
+  port: '2525',
+  sender: 'PlummyKnowledge <kb@example.com>',
+  username: 'e2e-relay',
+  password: 'e2e-fake-smtp-relay-value',
+};
+
+/** A message the fake relay accepted (`GET /_control/messages`). */
+export interface DeliveredMail {
+  to: string[];
+  subject: string;
+  text: string;
+  tls: boolean;
+  authenticated: boolean;
+}
+
+export async function deliveredMail(to: string): Promise<DeliveredMail[]> {
+  const response = await fetch(`${FAKE_SMTP_URL}/_control/messages`);
+  const { messages } = (await response.json()) as { messages: DeliveredMail[] };
+  return messages.filter((message) => message.to.includes(to));
+}
+
+/** Waits for a message to `to` whose subject matches, delivered by worker-mail. */
+export async function waitForMail(to: string, subject: RegExp, timeoutMs = 30_000): Promise<DeliveredMail> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const found = (await deliveredMail(to)).filter((message) => subject.test(message.subject)).at(-1);
+    if (found !== undefined) return found;
+    if (Date.now() > deadline) throw new Error(`no message "${String(subject)}" to ${to}`);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+}
+
 /** What the global setup created, shared with the tests through a file. */
 export interface E2eState {
   runId: string;

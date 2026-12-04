@@ -27,15 +27,11 @@ x-fake-oidc-client: &fake-oidc-client
   OIDC_DISPLAY_NAME: E2E SSO
   OIDC_PROVISIONING: link_only
 
-# Outgoing mail through the fake relay (ADR-027): STARTTLS with the CA the relay writes at start, AUTH PLAIN
-# with a test account. worker-mail sends the messages; the API only needs to know mail is on.
+# Outgoing mail through the fake relay (ADR-027, ADR-028): no SMTP_HOST, so the global setup enters the relay in
+# the setup wizard (fake-smtp:2525, STARTTLS, AUTH PLAIN with a test account) and the settings live in the
+# database. Only the CA the relay writes at start comes from the server configuration: the API sends the test
+# message, worker-mail everything else.
 x-fake-smtp: &fake-smtp
-  SMTP_HOST: fake-smtp
-  SMTP_PORT: "2525"
-  SMTP_SECURITY: starttls
-  SMTP_USERNAME: e2e-relay
-  SMTP_PASSWORD: e2e-fake-smtp-relay-value
-  SMTP_FROM: PlummyKnowledge <kb@example.com>
   SMTP_CA_FILE: /etc/plummy/mail-ca/ca.pem
 
 services:
@@ -214,7 +210,7 @@ services:
 
   # Playwright with its browsers. It runs in the frontend's network namespace: the browser opens
   # http://localhost:5173, the origin the backend trusts (PUBLIC_URL), exactly as on a developer machine.
-  # The bootstrap volume is mounted read-only so that the global setup can create the first administrator.
+  # The bootstrap volume is mounted read-only so that the global setup can open the setup wizard with the token.
   e2e:
     profiles: [e2e]
     image: mcr.microsoft.com/playwright:v1.64.1-noble
