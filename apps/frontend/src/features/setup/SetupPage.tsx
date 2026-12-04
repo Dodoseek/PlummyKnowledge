@@ -1,72 +1,114 @@
 import {
-  Alert,
-  AlertDescription,
-  AlertIcon,
-  Button,
+  Box,
   Card,
   CardBody,
   Code,
-  FormControl,
-  FormErrorMessage,
-  FormHelperText,
-  FormLabel,
   Heading,
-  Input,
-  Link,
+  Step,
+  StepIndicator,
+  StepNumber,
+  StepSeparator,
+  StepStatus,
+  StepTitle,
+  Stepper,
+  StepIcon,
   Stack,
   Text,
 } from '@chakra-ui/react';
-import { useState, type FormEvent } from 'react';
-import { Navigate, Link as RouterLink, useNavigate } from 'react-router';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Navigate, useNavigate } from 'react-router';
 
-import { useI18n, type Translate } from '../../i18n/context';
-import { toApiError } from '../../shared/api/errors';
-import { fieldErrorsByName, messageFor } from '../../shared/api/messages';
+import { useI18n } from '../../i18n/context';
+import { toApiError, type ApiError } from '../../shared/api/errors';
 import { ErrorWithRetry } from '../../shared/components/ErrorWithRetry';
 import { PageSpinner } from '../../shared/components/PageSpinner';
-import { useGetSetupStatusQuery, useInitializeSetupMutation } from './setupApi';
+import {
+  useGetSetupStatusQuery,
+  useGetWizardStateMutation,
+  type WizardState,
+  type WizardStep,
+} from './setupApi';
+import { AdministratorStep, MailStep, OrganizationStep, TokenStep, VerificationStep } from './wizardSteps';
 
 export const MIN_PASSWORD_LENGTH = 12;
 export const MAX_PASSWORD_LENGTH = 128;
 
-interface FormValues {
-  bootstrapToken: string;
-  email: string;
-  displayName: string;
-  password: string;
-  confirmPassword: string;
+const STEPS: readonly WizardStep[] = ['organization', 'mail', 'administrator', 'verification'];
+
+/**
+ * The token from `/setup#token=…` (printed by `python -m plummy.cli setup link`). It is read once and removed
+ * from the address bar at once: kept in memory only, never in browser storage (ADR-028 §3).
+ */
+function takeTokenFromAddress(): string {
+  const match = /(?:^#|&)token=([^&]+)/.exec(window.location.hash);
+  if (match === null) return '';
+  window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
+  try {
+    return decodeURIComponent(match[1] ?? '');
+  } catch {
+    return '';
+  }
 }
 
-const EMPTY: FormValues = {
-  bootstrapToken: '',
-  email: '',
-  displayName: '',
-  password: '',
-  confirmPassword: '',
-};
-
-/** Client-side hints only; the backend enforces every rule (SECURITY_MODEL.md §4.1). */
-function validate(values: FormValues, t: Translate): Partial<Record<keyof FormValues, string>> {
-  const errors: Partial<Record<keyof FormValues, string>> = {};
-  if (values.bootstrapToken.trim() === '') errors.bootstrapToken = t('setup.tokenMissing');
-  if (values.email.trim() === '') errors.email = t('setup.emailMissing');
-  if (values.displayName.trim() === '') errors.displayName = t('setup.nameMissing');
-  if (values.password.length < MIN_PASSWORD_LENGTH) {
-    errors.password = t('setup.passwordShort', { min: MIN_PASSWORD_LENGTH });
-  } else if (values.password.length > MAX_PASSWORD_LENGTH) {
-    errors.password = t('setup.passwordLong', { max: MAX_PASSWORD_LENGTH });
-  }
-  if (values.confirmPassword !== values.password) errors.confirmPassword = t('setup.passwordMismatch');
-  return errors;
+/** Errors after which the token must be entered again, or the wizard is over. */
+function isFatal(error: ApiError): boolean {
+  return error.code === 'setup_token_invalid' || error.code === 'setup_already_completed';
 }
 
 export function SetupPage() {
-  const { t, lookup } = useI18n();
+  const { t } = useI18n();
   const navigate = useNavigate();
   const status = useGetSetupStatusQuery();
-  const [initialize, { isLoading, error }] = useInitializeSetupMutation();
-  const [values, setValues] = useState<FormValues>(EMPTY);
-  const [submitted, setSubmitted] = useState(false);
+  const [token, setToken] = useState<string>(takeTokenFromAddress);
+  const [state, setState] = useState<WizardState | null>(null);
+  const [viewed, setViewed] = useState<WizardStep | null>(null);
+  const [tokenError, setTokenError] = useState<ApiError | undefined>(undefined);
+  const [loadState, { isLoading: isLoadingState }] = useGetWizardStateMutation();
+
+  const open = useCallback(
+    async (candidate: string) => {
+      setTokenError(undefined);
+      try {
+        const loaded = await loadState({ bootstrap_token: candidate }).unwrap();
+        setToken(candidate);
+        setState(loaded);
+      } catch (error) {
+        const apiError = toApiError(error as Parameters<typeof toApiError>[0]);
+        setToken('');
+        setState(null);
+        setTokenError(apiError);
+        if (apiError.code === 'setup_already_completed') void status.refetch();
+      }
+    },
+    [loadState, status],
+  );
+
+  // A token from the link: open the wizard at once (once).
+  const opened = useRef(false);
+  useEffect(() => {
+    if (!opened.current && token !== '' && state === null && status.data?.status === 'uninitialized') {
+      opened.current = true;
+      void open(token);
+    }
+  }, [token, state, status.data?.status, open]);
+
+  const onState = useCallback((next: WizardState, stayOn?: WizardStep) => {
+    setState(next);
+    setViewed(stayOn ?? null);
+  }, []);
+
+  /** A step failed with a stale token or a finished setup: back to the token, or to sign in. */
+  const onFatal = useCallback(
+    (error: ApiError) => {
+      if (!isFatal(error)) return false;
+      setState(null);
+      setToken('');
+      setTokenError(error);
+      if (error.code === 'setup_already_completed') void status.refetch();
+      return true;
+    },
+    [status],
+  );
 
   if (status.isLoading) {
     return <PageSpinner />;
@@ -94,121 +136,72 @@ export function SetupPage() {
     );
   }
 
-  const clientErrors = submitted ? validate(values, t) : {};
-  const apiError = error !== undefined ? toApiError(error) : undefined;
-  const serverErrors = fieldErrorsByName(apiError, lookup);
-  const fieldError = (name: keyof FormValues, serverName?: string): string | undefined =>
-    clientErrors[name] ?? (serverName !== undefined ? serverErrors[serverName] : undefined);
-  const generalError = apiError !== undefined && apiError.fieldErrors === undefined ? apiError : undefined;
+  if (state === null) {
+    return (
+      <Stack maxW="lg" mx="auto" spacing={6}>
+        <Stack spacing={2}>
+          <Heading size="lg">{t('setup.title')}</Heading>
+          <Text color="gray.500">{t('setup.wizard.welcome')}</Text>
+        </Stack>
+        <Card>
+          <CardBody>
+            {isLoadingState ? (
+              <PageSpinner />
+            ) : (
+              <TokenStep
+                error={tokenError}
+                isLoading={isLoadingState}
+                onSubmit={(candidate) => {
+                  void open(candidate);
+                }}
+              />
+            )}
+          </CardBody>
+        </Card>
+      </Stack>
+    );
+  }
 
-  const set = (name: keyof FormValues) => (event: { target: { value: string } }) => {
-    setValues((current) => ({ ...current, [name]: event.target.value }));
-  };
-
-  const onSubmit = async (event: FormEvent) => {
-    event.preventDefault();
-    setSubmitted(true);
-    if (Object.keys(validate(values, t)).length > 0) return;
-    try {
-      await initialize({
-        bootstrap_token: values.bootstrapToken.trim(),
-        admin: {
-          email: values.email.trim(),
-          display_name: values.displayName.trim(),
-          password: values.password,
-        },
-      }).unwrap();
-      void navigate('/', { replace: true });
-    } catch {
-      // Errors are rendered from the mutation state.
-    }
-  };
+  const current = viewed ?? state.step;
+  const reached = STEPS.indexOf(state.step);
+  const index = STEPS.indexOf(current);
+  const props = { state, token, onState, onFatal };
 
   return (
-    <Stack maxW="lg" mx="auto" spacing={6}>
-      <Stack spacing={2}>
-        <Heading size="lg">{t('setup.title')}</Heading>
-        <Text color="gray.500">
-          {t('setup.intro')} <Code>BOOTSTRAP_DIR/setup-token</Code> {t('setup.introDocs')}
-        </Text>
-      </Stack>
+    <Stack maxW="2xl" mx="auto" spacing={6}>
+      <Heading size="lg">{t('setup.title')}</Heading>
+      <Stepper index={index} size="sm" colorScheme="brand" aria-label={t('setup.wizard.progress')}>
+        {STEPS.map((name, position) => (
+          <Step
+            key={name}
+            onClick={() => {
+              if (position <= reached) setViewed(name);
+            }}
+            style={{ cursor: position <= reached ? 'pointer' : 'default' }}
+          >
+            <StepIndicator>
+              <StepStatus complete={<StepIcon />} incomplete={<StepNumber />} active={<StepNumber />} />
+            </StepIndicator>
+            <Box flexShrink={0} display={{ base: position === index ? 'block' : 'none', md: 'block' }}>
+              <StepTitle>{t(`setup.wizard.step.${name}`)}</StepTitle>
+            </Box>
+            <StepSeparator />
+          </Step>
+        ))}
+      </Stepper>
       <Card>
         <CardBody>
-          <form onSubmit={(event) => void onSubmit(event)} noValidate>
-            <Stack spacing={4}>
-              {generalError !== undefined && (
-                <Alert status="error" borderRadius="md" role="alert">
-                  <AlertIcon />
-                  <AlertDescription>
-                    {messageFor(generalError, lookup)}{' '}
-                    {generalError.code === 'setup_already_completed' && (
-                      <Link as={RouterLink} to="/login" color="brand.500">
-                        {t('setup.goSignIn')}
-                      </Link>
-                    )}
-                  </AlertDescription>
-                </Alert>
-              )}
-              <FormControl
-                isRequired
-                isInvalid={fieldError('bootstrapToken', 'bootstrap_token') !== undefined}
-              >
-                <FormLabel>{t('setup.token')}</FormLabel>
-                <Input
-                  type="password"
-                  name="bootstrap_token"
-                  autoComplete="off"
-                  value={values.bootstrapToken}
-                  onChange={set('bootstrapToken')}
-                />
-                <FormErrorMessage>{fieldError('bootstrapToken', 'bootstrap_token')}</FormErrorMessage>
-              </FormControl>
-              <FormControl isRequired isInvalid={fieldError('email', 'email') !== undefined}>
-                <FormLabel>{t('setup.adminEmail')}</FormLabel>
-                <Input
-                  type="email"
-                  name="email"
-                  autoComplete="username"
-                  value={values.email}
-                  onChange={set('email')}
-                />
-                <FormErrorMessage>{fieldError('email', 'email')}</FormErrorMessage>
-              </FormControl>
-              <FormControl isRequired isInvalid={fieldError('displayName', 'display_name') !== undefined}>
-                <FormLabel>{t('common.name')}</FormLabel>
-                <Input name="display_name" value={values.displayName} onChange={set('displayName')} />
-                <FormErrorMessage>{fieldError('displayName', 'display_name')}</FormErrorMessage>
-              </FormControl>
-              <FormControl isRequired isInvalid={fieldError('password', 'password') !== undefined}>
-                <FormLabel>{t('common.password')}</FormLabel>
-                <Input
-                  type="password"
-                  name="password"
-                  autoComplete="new-password"
-                  value={values.password}
-                  onChange={set('password')}
-                />
-                <FormHelperText>
-                  {t('setup.passwordHint', { min: MIN_PASSWORD_LENGTH, max: MAX_PASSWORD_LENGTH })}
-                </FormHelperText>
-                <FormErrorMessage>{fieldError('password', 'password')}</FormErrorMessage>
-              </FormControl>
-              <FormControl isRequired isInvalid={fieldError('confirmPassword') !== undefined}>
-                <FormLabel>{t('password.repeat')}</FormLabel>
-                <Input
-                  type="password"
-                  name="confirm_password"
-                  autoComplete="new-password"
-                  value={values.confirmPassword}
-                  onChange={set('confirmPassword')}
-                />
-                <FormErrorMessage>{fieldError('confirmPassword')}</FormErrorMessage>
-              </FormControl>
-              <Button type="submit" colorScheme="brand" isLoading={isLoading}>
-                {t('setup.submit')}
-              </Button>
-            </Stack>
-          </form>
+          {current === 'organization' && <OrganizationStep {...props} />}
+          {current === 'mail' && <MailStep {...props} />}
+          {current === 'administrator' && <AdministratorStep {...props} />}
+          {current === 'verification' && (
+            <VerificationStep
+              {...props}
+              onDone={() => {
+                void navigate('/', { replace: true });
+              }}
+            />
+          )}
         </CardBody>
       </Card>
     </Stack>

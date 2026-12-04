@@ -20,6 +20,8 @@ export interface ApiError {
   correlationId?: string;
   /** Field errors of `validation_error` (`field` like `body.admin.password`). */
   fieldErrors?: FieldError[];
+  /** Extension members of the problem with string values, e.g. `attempts_left`, `reason` (ADR-010). */
+  extensions?: Readonly<Record<string, string>>;
 }
 
 export interface FieldError {
@@ -55,6 +57,25 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 const asString = (value: unknown): string | undefined =>
   typeof value === 'string' && value.trim() !== '' ? value : undefined;
 
+const STANDARD_MEMBERS = new Set([
+  'type',
+  'title',
+  'status',
+  'detail',
+  'instance',
+  'code',
+  'correlation_id',
+  'errors',
+]);
+
+function parseExtensions(problem: Record<string, unknown>): Record<string, string> {
+  const extensions: Record<string, string> = {};
+  for (const [name, value] of Object.entries(problem)) {
+    if (!STANDARD_MEMBERS.has(name) && typeof value === 'string') extensions[name] = value;
+  }
+  return extensions;
+}
+
 function isFetchBaseQueryError(error: unknown): error is FetchBaseQueryError {
   return isRecord(error) && 'status' in error;
 }
@@ -65,6 +86,7 @@ export function fromHttpStatus(status: number, data: unknown): ApiError {
   const code = asString(problem.code);
   const correlationId = asString(problem.correlation_id);
   const fieldErrors = parseFieldErrors(problem.errors);
+  const extensions = isRecord(data) ? parseExtensions(data) : {};
   const detail = asString(problem.detail) ?? asString(problem.title);
   const fallback =
     status >= 500
@@ -81,6 +103,7 @@ export function fromHttpStatus(status: number, data: unknown): ApiError {
     ...(code !== undefined && { code }),
     ...(correlationId !== undefined && { correlationId }),
     ...(fieldErrors.length > 0 && { fieldErrors }),
+    ...(Object.keys(extensions).length > 0 && { extensions }),
   };
 }
 

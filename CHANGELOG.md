@@ -55,6 +55,12 @@ separately.
 - Invitations by email (ADR-028): `POST /api/v1/users` accepts `send_invitation` (the response then has
   `"activation": null, "invitation_queued": true`) and `POST /api/v1/users/{id}/invitation` mails a new
   activation link (`202`). When an administrator changes a user's email, the previous address gets a notice.
+- Web interface: `/setup` is a step-by-step wizard (ADR-028) — organization, mail, administrator, confirmation
+  code. The link of `python -m plummy.cli setup link` opens it with the token (taken from the link's fragment and
+  removed from the address bar; kept in memory only). The mail step offers presets for Gmail, Yandex Mail,
+  Mail.ru, Beget, Outlook / Microsoft 365 and a custom SMTP server (a preset fills server, port and encryption;
+  every field stays editable) and requires a successful test message before going on. The wizard resumes at the
+  current step after a reload.
 
 ### Changed
 
