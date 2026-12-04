@@ -22,8 +22,9 @@ import {
 import { useState } from 'react';
 import { Link as RouterLink, useNavigate, useParams } from 'react-router';
 
+import { useI18n } from '../../i18n/context';
 import { toApiError, type ApiError } from '../../shared/api/errors';
-import { fieldErrorsByName, messageFor } from '../../shared/api/messages';
+import { fieldErrorsByName } from '../../shared/api/messages';
 import { ApiErrorAlert } from '../../shared/components/ApiErrorAlert';
 import { PageSpinner } from '../../shared/components/PageSpinner';
 import { PERMISSIONS, useHasPermission } from '../auth/permissions';
@@ -46,20 +47,21 @@ const NOT_FOR_GROUPS = ['admin'];
 type Run = (action: () => Promise<unknown>, success?: string) => Promise<void>;
 
 function DetailsCard({ group, run }: { group: GroupDetails; run: Run }) {
+  const { t, lookup } = useI18n();
   const [updateGroup, { isLoading, error }] = useUpdateGroupMutation();
   const [name, setName] = useState(group.name);
   const [description, setDescription] = useState(group.description ?? '');
-  const fields = fieldErrorsByName(error === undefined ? undefined : toApiError(error));
+  const fields = fieldErrorsByName(error === undefined ? undefined : toApiError(error), lookup);
 
   return (
     <Card>
       <CardHeader pb={0}>
-        <Heading size="md">Details</Heading>
+        <Heading size="md">{t('group.details')}</Heading>
       </CardHeader>
       <CardBody>
         <Stack spacing={4} maxW="lg">
           <FormControl isInvalid={fields.name !== undefined}>
-            <FormLabel>Name</FormLabel>
+            <FormLabel>{t('common.name')}</FormLabel>
             <Input
               value={name}
               onChange={(event) => {
@@ -69,7 +71,7 @@ function DetailsCard({ group, run }: { group: GroupDetails; run: Run }) {
             <FormErrorMessage>{fields.name}</FormErrorMessage>
           </FormControl>
           <FormControl isInvalid={fields.description !== undefined}>
-            <FormLabel>Description</FormLabel>
+            <FormLabel>{t('common.description')}</FormLabel>
             <Textarea
               value={description}
               onChange={(event) => {
@@ -90,11 +92,11 @@ function DetailsCard({ group, run }: { group: GroupDetails; run: Run }) {
                     name: name.trim(),
                     description: description.trim() === '' ? null : description,
                   }).unwrap(),
-                'Group saved.',
+                t('group.saved'),
               )
             }
           >
-            Save
+            {t('common.save')}
           </Button>
         </Stack>
       </CardBody>
@@ -103,6 +105,7 @@ function DetailsCard({ group, run }: { group: GroupDetails; run: Run }) {
 }
 
 function MembersCard({ group, run, canManage }: { group: GroupDetails; run: Run; canManage: boolean }) {
+  const { t } = useI18n();
   const [search, setSearch] = useState('');
   const [q, setQ] = useState('');
   const [candidate, setCandidate] = useState('');
@@ -117,7 +120,7 @@ function MembersCard({ group, run, canManage }: { group: GroupDetails; run: Run;
   return (
     <Card>
       <CardHeader pb={0}>
-        <Heading size="md">Members ({group.members.length})</Heading>
+        <Heading size="md">{t('group.members', { count: group.members.length })}</Heading>
       </CardHeader>
       <CardBody>
         <Stack spacing={4}>
@@ -136,7 +139,7 @@ function MembersCard({ group, run, canManage }: { group: GroupDetails; run: Run;
                     <IconButton
                       size="xs"
                       variant="ghost"
-                      aria-label={`Remove ${member.email}`}
+                      aria-label={t('group.removeMember', { email: member.email })}
                       icon={<span aria-hidden>✕</span>}
                       isDisabled={isLoading}
                       onClick={() => void save(memberIds.filter((id) => id !== member.id))}
@@ -146,13 +149,13 @@ function MembersCard({ group, run, canManage }: { group: GroupDetails; run: Run;
               </ListItem>
             ))}
           </List>
-          {group.members.length === 0 && <Text color="gray.500">No members yet.</Text>}
+          {group.members.length === 0 && <Text color="gray.500">{t('group.noMembers')}</Text>}
           {canManage && canReadUsers && (
             <Stack spacing={2}>
               <HStack>
                 <Input
-                  aria-label="Find users to add"
-                  placeholder="Find users by email or name"
+                  aria-label={t('group.findLabel')}
+                  placeholder={t('group.findPlaceholder')}
                   value={search}
                   onChange={(event) => {
                     setSearch(event.target.value);
@@ -166,13 +169,13 @@ function MembersCard({ group, run, canManage }: { group: GroupDetails; run: Run;
                     setQ(search.trim());
                   }}
                 >
-                  Find
+                  {t('group.find')}
                 </Button>
               </HStack>
               <HStack>
                 <Select
-                  aria-label="User to add"
-                  placeholder="Select a user"
+                  aria-label={t('group.userToAdd')}
+                  placeholder={t('group.selectUser')}
                   value={candidate}
                   onChange={(event) => {
                     setCandidate(event.target.value);
@@ -196,7 +199,7 @@ function MembersCard({ group, run, canManage }: { group: GroupDetails; run: Run;
                     })
                   }
                 >
-                  Add
+                  {t('common.add')}
                 </Button>
               </HStack>
             </Stack>
@@ -208,6 +211,7 @@ function MembersCard({ group, run, canManage }: { group: GroupDetails; run: Run;
 }
 
 function RolesCard({ group, run }: { group: GroupDetails; run: Run }) {
+  const { t } = useI18n();
   const roles = useListRolesQuery();
   const [setRoles, { isLoading }] = useSetGroupRolesMutation();
   const [selected, setSelected] = useState(group.roles);
@@ -215,9 +219,9 @@ function RolesCard({ group, run }: { group: GroupDetails; run: Run }) {
   return (
     <Card>
       <CardHeader pb={0}>
-        <Heading size="md">Roles</Heading>
+        <Heading size="md">{t('users.roles')}</Heading>
         <Text fontSize="sm" color="gray.500">
-          Every member gets these roles. Administrator can only be granted to a user directly.
+          {t('group.rolesHint')}
         </Text>
       </CardHeader>
       <CardBody>
@@ -235,10 +239,10 @@ function RolesCard({ group, run }: { group: GroupDetails; run: Run }) {
             alignSelf="flex-start"
             isLoading={isLoading}
             onClick={() =>
-              void run(() => setRoles({ id: group.id, roles: selected }).unwrap(), 'Roles saved.')
+              void run(() => setRoles({ id: group.id, roles: selected }).unwrap(), t('user.rolesSaved'))
             }
           >
-            Save roles
+            {t('user.saveRoles')}
           </Button>
         </Stack>
       </CardBody>
@@ -247,6 +251,7 @@ function RolesCard({ group, run }: { group: GroupDetails; run: Run }) {
 }
 
 function GroupDetail({ id }: { id: string }) {
+  const { t } = useI18n();
   const navigate = useNavigate();
   const toast = useToast();
   const canManage = useHasPermission(PERMISSIONS.groupsManage);
@@ -257,7 +262,7 @@ function GroupDetail({ id }: { id: string }) {
 
   if (group.isLoading) return <PageSpinner />;
   if (group.isError || group.data === undefined) {
-    return <ApiErrorAlert error={toApiError(group.error)} title="Cannot load the group" />;
+    return <ApiErrorAlert error={toApiError(group.error)} title={t('group.loadFailed')} />;
   }
   const details = group.data;
 
@@ -274,14 +279,14 @@ function GroupDetail({ id }: { id: string }) {
   return (
     <Stack spacing={6}>
       <Link as={RouterLink} to="/admin/groups" color="brand.500" fontSize="sm">
-        ← All groups
+        {t('group.allGroups')}
       </Link>
       <HStack justify="space-between">
         <Heading size="lg">{details.name}</Heading>
         {canManage && (
           <ConfirmButton
-            label="Delete group"
-            confirmLabel="Confirm delete"
+            label={t('group.delete')}
+            confirmLabel={t('common.confirmDelete')}
             isLoading={deletion.isLoading}
             onConfirm={() =>
               void run(async () => {
@@ -293,9 +298,7 @@ function GroupDetail({ id }: { id: string }) {
         )}
       </HStack>
       {details.description !== null && <Text color="gray.500">{details.description}</Text>}
-      {error !== null && (
-        <ApiErrorAlert error={{ ...error, message: messageFor(error) }} title="Action failed" />
-      )}
+      {error !== null && <ApiErrorAlert error={error} title={t('common.actionFailed')} />}
       {/* Forms remount with the saved values as their new starting point. */}
       {canManage && (
         <DetailsCard key={`${details.name}|${details.description ?? ''}`} group={details} run={run} />

@@ -17,6 +17,7 @@ import {
 import { useState, type FormEvent } from 'react';
 import { Link as RouterLink, Navigate, useNavigate, useSearchParams } from 'react-router';
 
+import { useI18n } from '../../i18n/context';
 import { toApiError } from '../../shared/api/errors';
 import { messageFor, signInErrorMessage } from '../../shared/api/messages';
 import { config } from '../../shared/config/env';
@@ -34,13 +35,14 @@ function ssoStartUrl(next: string): string {
 }
 
 export function LoginPage() {
+  const { t, lookup } = useI18n();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const next = safeRedirectPath(searchParams.get('next'));
   const setup = useGetSetupStatusQuery();
   const session = useGetSessionQuery(undefined, { skip: setup.data?.status !== 'initialized' });
   const oidc = useGetOidcConfigQuery(undefined, { skip: setup.data?.status !== 'initialized' });
-  const signInError = signInErrorMessage(searchParams.get('error'));
+  const signInError = signInErrorMessage(searchParams.get('error'), lookup);
   const [login, { isLoading, error }] = useLoginMutation();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -60,7 +62,7 @@ export function LoginPage() {
   // Without the configuration (still loading or failed) the password form is offered: the server decides.
   const ssoEnabled = oidc.data?.enabled === true;
   const passwordEnabled = oidc.data?.password_login_enabled !== false;
-  const ssoName = oidc.data?.display_name ?? 'your identity provider';
+  const ssoName = oidc.data?.display_name ?? t('login.ssoDefaultName');
   const resetEnabled = passwordEnabled && oidc.data?.password_reset_enabled === true;
   const resetDone = searchParams.get('reset') === 'done';
 
@@ -83,14 +85,14 @@ export function LoginPage() {
 
   return (
     <Stack maxW="md" mx="auto" spacing={6}>
-      <Heading size="lg">Sign in</Heading>
+      <Heading size="lg">{t('login.title')}</Heading>
       <Card>
         <CardBody>
           <Stack spacing={4}>
             {resetDone && (
               <Alert status="success" borderRadius="md" role="status">
                 <AlertIcon />
-                <AlertDescription>Your password was changed. Sign in with the new password.</AlertDescription>
+                <AlertDescription>{t('login.resetDone')}</AlertDescription>
               </Alert>
             )}
             {signInError !== undefined && (
@@ -106,17 +108,14 @@ export function LoginPage() {
                 colorScheme="brand"
                 variant={passwordEnabled ? 'outline' : 'solid'}
               >
-                Sign in with {ssoName}
+                {t('login.ssoButton', { name: ssoName })}
               </Button>
             )}
             {ssoEnabled && passwordEnabled && <Divider />}
             {!ssoEnabled && !passwordEnabled && (
               <Alert status="warning" borderRadius="md">
                 <AlertIcon />
-                <AlertDescription>
-                  Sign-in is not available: the identity provider is not configured. Contact your
-                  administrator.
-                </AlertDescription>
+                <AlertDescription>{t('login.unavailable')}</AlertDescription>
               </Alert>
             )}
             {passwordEnabled && (
@@ -125,11 +124,11 @@ export function LoginPage() {
                   {error !== undefined && (
                     <Alert status="error" borderRadius="md" role="alert">
                       <AlertIcon />
-                      <AlertDescription>{messageFor(toApiError(error))}</AlertDescription>
+                      <AlertDescription>{messageFor(toApiError(error), lookup)}</AlertDescription>
                     </Alert>
                   )}
                   <FormControl isRequired isInvalid={emailMissing}>
-                    <FormLabel>Email</FormLabel>
+                    <FormLabel>{t('common.email')}</FormLabel>
                     <Input
                       type="email"
                       name="email"
@@ -139,10 +138,10 @@ export function LoginPage() {
                         setEmail(event.target.value);
                       }}
                     />
-                    <FormErrorMessage>Enter your email.</FormErrorMessage>
+                    <FormErrorMessage>{t('login.emailMissing')}</FormErrorMessage>
                   </FormControl>
                   <FormControl isRequired isInvalid={passwordMissing}>
-                    <FormLabel>Password</FormLabel>
+                    <FormLabel>{t('common.password')}</FormLabel>
                     <Input
                       type="password"
                       name="password"
@@ -152,14 +151,14 @@ export function LoginPage() {
                         setPassword(event.target.value);
                       }}
                     />
-                    <FormErrorMessage>Enter your password.</FormErrorMessage>
+                    <FormErrorMessage>{t('login.passwordMissing')}</FormErrorMessage>
                   </FormControl>
                   <Button type="submit" colorScheme="brand" isLoading={isLoading}>
-                    Sign in
+                    {t('login.submit')}
                   </Button>
                   {resetEnabled && (
                     <Text textAlign="center">
-                      <RouterLink to="/forgot-password">Forgot password?</RouterLink>
+                      <RouterLink to="/forgot-password">{t('login.forgot')}</RouterLink>
                     </Text>
                   )}
                 </Stack>

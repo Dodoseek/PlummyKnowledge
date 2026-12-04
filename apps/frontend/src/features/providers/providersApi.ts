@@ -1,3 +1,4 @@
+import type { Lookup } from '../../i18n/context';
 import { baseApi, EMBEDDING_PROFILES_TAG, MODELS_TAG, PROVIDERS_TAG } from '../../shared/api/baseApi';
 import type { Page } from '../admin/adminApi';
 
@@ -18,8 +19,9 @@ export const PROVIDER_TYPES: {
 
 export const EMBEDDING_PROVIDER_TYPES: ProviderType[] = ['openai', 'ollama', 'openai_compatible'];
 
-export function providerTypeLabel(type: ProviderType): string {
-  return PROVIDER_TYPES.find((item) => item.value === type)?.label ?? type;
+/** Product names stay as they are; a descriptive label ("OpenAI-compatible") is translated. */
+export function providerTypeLabel(type: ProviderType, lookup: Lookup): string {
+  return lookup(`providerType.${type}`) ?? PROVIDER_TYPES.find((item) => item.value === type)?.label ?? type;
 }
 
 export interface Provider {

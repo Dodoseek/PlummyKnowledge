@@ -1,6 +1,7 @@
 import { Box, Flex, Text } from '@chakra-ui/react';
 import { Outlet } from 'react-router';
 
+import { LanguageSelect } from '../i18n/LanguageSwitcher';
 import { config } from '../shared/config/env';
 import { Logo } from '../shared/components/Logo';
 
@@ -8,7 +9,10 @@ import { Logo } from '../shared/components/Logo';
 export function AuthLayout() {
   return (
     <Flex direction="column" minH="100dvh" bg="bg.sidebar" px={4}>
-      <Flex justify="center" pt={{ base: 8, md: 16 }} pb={8}>
+      <Flex justify="flex-end" pt={3}>
+        <LanguageSelect size="sm" w="auto" variant="filled" />
+      </Flex>
+      <Flex justify="center" pt={{ base: 4, md: 10 }} pb={8}>
         <Logo />
       </Flex>
       <Box as="main" flex="1" w="full" maxW="lg" mx="auto" pb={12}>

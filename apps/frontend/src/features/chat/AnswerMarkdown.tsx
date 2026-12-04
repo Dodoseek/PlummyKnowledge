@@ -4,6 +4,7 @@ import Markdown, { type Components } from 'react-markdown';
 import { Link as RouterLink } from 'react-router';
 import remarkGfm from 'remark-gfm';
 
+import { useI18n, type Translate } from '../../i18n/context';
 import { useOpenSourceClick } from '../viewer/sourcePanelContext';
 import { sourceAddress, viewerPath, type Citation } from './chatApi';
 
@@ -76,6 +77,7 @@ function webUrl(value: string | undefined): URL | null {
 }
 
 function CitationMarker({ citation }: { citation: Citation }) {
+  const { t } = useI18n();
   const path = viewerPath(citation);
   const onClick = useOpenSourceClick(path === null ? null : sourceAddress(citation));
   const label = citation.citation_id.slice(1);
@@ -86,7 +88,7 @@ function CitationMarker({ citation }: { citation: Citation }) {
       to={path}
       onClick={onClick}
       title={citation.filename}
-      aria-label={`Source ${label}: ${citation.filename}`}
+      aria-label={t('chat.sourceMarker', { label, filename: citation.filename })}
       display="inline-flex"
       alignItems="center"
       justifyContent="center"
@@ -123,7 +125,7 @@ function ExternalLink({ href, children }: { href: string | undefined; children: 
   );
 }
 
-function components(byId: Map<string, Citation>): Components {
+function components(byId: Map<string, Citation>, t: Translate): Components {
   return {
     a: ({ href, children }) => {
       if (href?.startsWith(CITATION_PREFIX)) {
@@ -133,7 +135,7 @@ function components(byId: Map<string, Citation>): Components {
       return <ExternalLink href={href}>{children}</ExternalLink>;
     },
     img: ({ src, alt }) => {
-      const label = `Image${alt ? `: ${alt}` : ''}`;
+      const label = alt ? t('chat.imageAlt', { alt }) : t('chat.image');
       const url = webUrl(typeof src === 'string' ? src : undefined);
       return url === null ? (
         <Text as="span">[{label}]</Text>
@@ -173,10 +175,11 @@ function components(byId: Map<string, Citation>): Components {
 }
 
 export function AnswerMarkdown({ text, citations: cited }: { text: string; citations: Citation[] }) {
+  const { t } = useI18n();
   // Stable components: new ones on every render would remount every link (and lose a click in progress).
   const rendered = useMemo(
-    () => components(new Map(cited.map((citation) => [citation.citation_id, citation]))),
-    [cited],
+    () => components(new Map(cited.map((citation) => [citation.citation_id, citation])), t),
+    [cited, t],
   );
   return (
     <Box className="answer-markdown" data-testid="answer">

@@ -13,8 +13,8 @@ import {
 import { useState } from 'react';
 import { Link as RouterLink, useNavigate, useParams } from 'react-router';
 
+import { useI18n } from '../../i18n/context';
 import { toApiError } from '../../shared/api/errors';
-import { messageFor } from '../../shared/api/messages';
 import { ApiErrorAlert } from '../../shared/components/ApiErrorAlert';
 import { PageSpinner } from '../../shared/components/PageSpinner';
 import { ConfirmButton } from '../admin/components';
@@ -29,6 +29,7 @@ import {
 import { AvailabilityBadge } from './components';
 
 function AssistantDetail({ id }: { id: string }) {
+  const { t } = useI18n();
   const navigate = useNavigate();
   const assistant = useGetAssistantQuery(id);
   const [updateAssistant, update] = useUpdateAssistantMutation();
@@ -37,7 +38,7 @@ function AssistantDetail({ id }: { id: string }) {
 
   if (assistant.isLoading) return <PageSpinner />;
   if (assistant.isError || assistant.data === undefined) {
-    return <ApiErrorAlert error={toApiError(assistant.error)} title="Assistant not available" />;
+    return <ApiErrorAlert error={toApiError(assistant.error)} title={t('assistant.loadFailed')} />;
   }
   const data = assistant.data;
 
@@ -56,14 +57,14 @@ function AssistantDetail({ id }: { id: string }) {
             {saved && !update.isLoading && update.error === undefined && (
               <Alert status="success" borderRadius="md">
                 <AlertIcon />
-                <AlertDescription>Saved.</AlertDescription>
+                <AlertDescription>{t('common.savedDot')}</AlertDescription>
               </Alert>
             )}
             <AssistantForm
               // A fresh form after every save shows the values the server stored.
               key={data.updated_at}
               assistant={data}
-              submitLabel="Save"
+              submitLabel={t('common.save')}
               isLoading={update.isLoading}
               error={update.error}
               onSubmit={(body) => {
@@ -82,11 +83,11 @@ function AssistantDetail({ id }: { id: string }) {
         </CardBody>
       </Card>
       <Stack spacing={2}>
-        <Text fontWeight="medium">Delete</Text>
+        <Text fontWeight="medium">{t('common.delete')}</Text>
         <HStack>
           <ConfirmButton
-            label="Delete assistant"
-            confirmLabel="Delete for good"
+            label={t('assistant.delete')}
+            confirmLabel={t('common.deleteForGood')}
             isLoading={remove.isLoading}
             onConfirm={() => {
               deleteAssistant(id)
@@ -99,10 +100,7 @@ function AssistantDetail({ id }: { id: string }) {
           />
         </HStack>
         {remove.error !== undefined && (
-          <ApiErrorAlert
-            error={{ ...toApiError(remove.error), message: messageFor(toApiError(remove.error)) }}
-            title="Not deleted"
-          />
+          <ApiErrorAlert error={toApiError(remove.error)} title={t('common.notDeleted')} />
         )}
       </Stack>
     </Stack>
@@ -110,12 +108,13 @@ function AssistantDetail({ id }: { id: string }) {
 }
 
 export function AssistantDetailPage() {
+  const { t } = useI18n();
   const { assistantId = '' } = useParams();
   return (
     <RequirePermission permission={PERMISSIONS.assistantsManage}>
       <Stack spacing={4}>
         <Link as={RouterLink} to="/admin/assistants" color="brand.500" fontSize="sm">
-          ← Assistants
+          {t('assistant.back')}
         </Link>
         <AssistantDetail id={assistantId} />
       </Stack>

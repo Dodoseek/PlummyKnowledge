@@ -1,9 +1,10 @@
+import type { MessageKey } from '../../i18n/catalogs';
 import { PERMISSIONS } from '../auth/permissions';
 
 export interface AdminSection {
   path: string;
-  title: string;
-  description: string;
+  title: MessageKey;
+  description: MessageKey;
   permission: string;
 }
 
@@ -14,44 +15,44 @@ export interface AdminSection {
 export const ADMIN_SECTIONS: AdminSection[] = [
   {
     path: '/admin/users',
-    title: 'Users',
-    description: 'Invite people, block access, reset sign-in.',
+    title: 'admin.section.users.title',
+    description: 'admin.section.users.description',
     permission: PERMISSIONS.usersRead,
   },
   {
     path: '/admin/groups',
-    title: 'Groups',
-    description: 'Teams that share access to documents.',
+    title: 'admin.section.groups.title',
+    description: 'admin.section.groups.description',
     permission: PERMISSIONS.groupsRead,
   },
   {
     path: '/admin/assistants',
-    title: 'Assistants',
-    description: 'What each assistant knows and who can use it.',
+    title: 'admin.section.assistants.title',
+    description: 'admin.section.assistants.description',
     permission: PERMISSIONS.assistantsManage,
   },
   {
     path: '/admin/providers',
-    title: 'AI providers',
-    description: 'Connections to the AI services and their models.',
+    title: 'admin.section.providers.title',
+    description: 'admin.section.providers.description',
     permission: PERMISSIONS.providersRead,
   },
   {
     path: '/admin/embedding-profiles',
-    title: 'Embedding profiles',
-    description: 'How documents are prepared for search.',
+    title: 'admin.section.embeddingProfiles.title',
+    description: 'admin.section.embeddingProfiles.description',
     permission: PERMISSIONS.providersRead,
   },
   {
     path: '/admin/jobs',
-    title: 'Jobs',
-    description: 'Document processing and synchronization.',
+    title: 'admin.section.jobs.title',
+    description: 'admin.section.jobs.description',
     permission: PERMISSIONS.jobsRead,
   },
   {
     path: '/admin/audit',
-    title: 'Audit log',
-    description: 'Who did what and when.',
+    title: 'admin.section.audit.title',
+    description: 'admin.section.audit.description',
     permission: PERMISSIONS.auditRead,
   },
 ];

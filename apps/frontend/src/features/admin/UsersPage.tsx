@@ -31,8 +31,9 @@ import {
 import { useState, type FormEvent } from 'react';
 import { Link as RouterLink } from 'react-router';
 
+import { useI18n } from '../../i18n/context';
 import { toApiError } from '../../shared/api/errors';
-import { fieldErrorsByName, messageFor } from '../../shared/api/messages';
+import { fieldErrorsByName } from '../../shared/api/messages';
 import { ApiErrorAlert } from '../../shared/components/ApiErrorAlert';
 import { PageSpinner } from '../../shared/components/PageSpinner';
 import { PERMISSIONS, useHasPermission } from '../auth/permissions';
@@ -45,11 +46,13 @@ import {
   type UserStatus,
 } from './adminApi';
 import { ActivationLinkNotice, Pager, RoleCheckboxes, StatusBadge } from './components';
+import { useRoleText } from './roleText';
 import { useCursorPager } from './useCursorPager';
 
 const PAGE_SIZE = 25;
 
 function CreateUserModal({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) {
+  const { t, lookup } = useI18n();
   const canAssign = useHasPermission(PERMISSIONS.rolesAssign);
   const roles = useListRolesQuery(undefined, { skip: !isOpen || !canAssign });
   const [createUser, { isLoading, error, reset }] = useCreateUserMutation();
@@ -59,7 +62,7 @@ function CreateUserModal({ isOpen, onClose }: { isOpen: boolean; onClose: () => 
   const [link, setLink] = useState<ActivationLink | null>(null);
 
   const apiError = error === undefined ? undefined : toApiError(error);
-  const fields = fieldErrorsByName(apiError);
+  const fields = fieldErrorsByName(apiError, lookup);
 
   const close = () => {
     setEmail('');
@@ -88,7 +91,7 @@ function CreateUserModal({ isOpen, onClose }: { isOpen: boolean; onClose: () => 
     <Modal isOpen={isOpen} onClose={close} size="lg">
       <ModalOverlay />
       <ModalContent>
-        <ModalHeader>{link === null ? 'Invite user' : 'User invited'}</ModalHeader>
+        <ModalHeader>{link === null ? t('users.invite') : t('users.invited')}</ModalHeader>
         <ModalCloseButton />
         {link !== null ? (
           <>
@@ -96,7 +99,7 @@ function CreateUserModal({ isOpen, onClose }: { isOpen: boolean; onClose: () => 
               <ActivationLinkNotice link={link} />
             </ModalBody>
             <ModalFooter>
-              <Button onClick={close}>Done</Button>
+              <Button onClick={close}>{t('common.done')}</Button>
             </ModalFooter>
           </>
         ) : (
@@ -104,13 +107,10 @@ function CreateUserModal({ isOpen, onClose }: { isOpen: boolean; onClose: () => 
             <ModalBody>
               <Stack spacing={4}>
                 {apiError !== undefined && Object.keys(fields).length === 0 && (
-                  <ApiErrorAlert
-                    error={{ ...apiError, message: messageFor(apiError) }}
-                    title="User not created"
-                  />
+                  <ApiErrorAlert error={apiError} title={t('users.notCreated')} />
                 )}
                 <FormControl isRequired isInvalid={fields.email !== undefined}>
-                  <FormLabel>Email</FormLabel>
+                  <FormLabel>{t('common.email')}</FormLabel>
                   <Input
                     type="email"
                     value={email}
@@ -121,7 +121,7 @@ function CreateUserModal({ isOpen, onClose }: { isOpen: boolean; onClose: () => 
                   <FormErrorMessage>{fields.email}</FormErrorMessage>
                 </FormControl>
                 <FormControl isRequired isInvalid={fields.display_name !== undefined}>
-                  <FormLabel>Name</FormLabel>
+                  <FormLabel>{t('common.name')}</FormLabel>
                   <Input
                     value={name}
                     onChange={(event) => {
@@ -132,7 +132,7 @@ function CreateUserModal({ isOpen, onClose }: { isOpen: boolean; onClose: () => 
                 </FormControl>
                 {canAssign && roles.data !== undefined && (
                   <FormControl isInvalid={fields.roles !== undefined}>
-                    <FormLabel>Roles</FormLabel>
+                    <FormLabel>{t('users.roles')}</FormLabel>
                     <RoleCheckboxes roles={roles.data.items} value={selected} onChange={setSelected} />
                     <FormErrorMessage>{fields.roles}</FormErrorMessage>
                   </FormControl>
@@ -142,10 +142,10 @@ function CreateUserModal({ isOpen, onClose }: { isOpen: boolean; onClose: () => 
             <ModalFooter>
               <HStack>
                 <Button variant="ghost" onClick={close}>
-                  Cancel
+                  {t('common.cancel')}
                 </Button>
                 <Button type="submit" colorScheme="brand" isLoading={isLoading}>
-                  Create and get link
+                  {t('users.createAndLink')}
                 </Button>
               </HStack>
             </ModalFooter>
@@ -157,6 +157,8 @@ function CreateUserModal({ isOpen, onClose }: { isOpen: boolean; onClose: () => 
 }
 
 function UsersList() {
+  const { t } = useI18n();
+  const roleText = useRoleText();
   const canManage = useHasPermission(PERMISSIONS.usersManage);
   const createModal = useDisclosure();
   const pager = useCursorPager();
@@ -173,10 +175,10 @@ function UsersList() {
   return (
     <Stack spacing={6}>
       <HStack justify="space-between">
-        <Heading size="lg">Users</Heading>
+        <Heading size="lg">{t('users.title')}</Heading>
         {canManage && (
           <Button colorScheme="brand" onClick={createModal.onOpen}>
-            Invite user
+            {t('users.invite')}
           </Button>
         )}
       </HStack>
@@ -192,15 +194,15 @@ function UsersList() {
             >
               <HStack>
                 <Input
-                  placeholder="Search by email or name"
-                  aria-label="Search users"
+                  placeholder={t('users.searchPlaceholder')}
+                  aria-label={t('users.searchLabel')}
                   value={search}
                   onChange={(event) => {
                     setSearch(event.target.value);
                   }}
                 />
                 <Select
-                  aria-label="Status"
+                  aria-label={t('common.status')}
                   maxW="44"
                   value={status}
                   onChange={(event) => {
@@ -208,26 +210,26 @@ function UsersList() {
                     pager.reset();
                   }}
                 >
-                  <option value="">All statuses</option>
-                  <option value="active">Active</option>
-                  <option value="invited">Invited</option>
-                  <option value="disabled">Disabled</option>
+                  <option value="">{t('users.allStatuses')}</option>
+                  <option value="active">{t('users.status.active')}</option>
+                  <option value="invited">{t('users.status.invited')}</option>
+                  <option value="disabled">{t('users.status.disabled')}</option>
                 </Select>
-                <Button type="submit">Search</Button>
+                <Button type="submit">{t('common.search')}</Button>
               </HStack>
             </form>
             {users.isLoading && <PageSpinner />}
-            {users.isError && <ApiErrorAlert error={toApiError(users.error)} title="Cannot load users" />}
+            {users.isError && <ApiErrorAlert error={toApiError(users.error)} title={t('users.loadFailed')} />}
             {users.data !== undefined && (
               <>
                 <TableContainer>
                   <Table size="sm">
                     <Thead>
                       <Tr>
-                        <Th>Name</Th>
-                        <Th>Email</Th>
-                        <Th>Status</Th>
-                        <Th>Roles</Th>
+                        <Th>{t('common.name')}</Th>
+                        <Th>{t('common.email')}</Th>
+                        <Th>{t('common.status')}</Th>
+                        <Th>{t('users.roles')}</Th>
                       </Tr>
                     </Thead>
                     <Tbody>
@@ -242,13 +244,13 @@ function UsersList() {
                           <Td>
                             <StatusBadge status={user.status} />
                           </Td>
-                          <Td>{user.roles.join(', ') || '—'}</Td>
+                          <Td>{user.roles.map(roleText.nameOf).join(', ') || '—'}</Td>
                         </Tr>
                       ))}
                     </Tbody>
                   </Table>
                 </TableContainer>
-                {users.data.items.length === 0 && <Text color="gray.500">No users match.</Text>}
+                {users.data.items.length === 0 && <Text color="gray.500">{t('users.noMatch')}</Text>}
                 <Pager pager={pager} nextCursor={users.data.next_cursor} />
               </>
             )}

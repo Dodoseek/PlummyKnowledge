@@ -17,6 +17,7 @@ import {
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link as RouterLink, useLocation, useNavigate } from 'react-router';
 
+import { useI18n } from '../../i18n/context';
 import { toApiError } from '../../shared/api/errors';
 import { fieldErrorsByName, messageFor } from '../../shared/api/messages';
 import { useActivateMutation } from './authApi';
@@ -34,6 +35,7 @@ function tokenFromHash(hash: string): string | null {
  * the address bar right away and never stored in Redux, localStorage or sessionStorage.
  */
 export function ActivatePage() {
+  const { t, lookup } = useI18n();
   const location = useLocation();
   const navigate = useNavigate();
   const [token] = useState(() => tokenFromHash(location.hash));
@@ -51,22 +53,20 @@ export function ActivatePage() {
   if (token === null) {
     return (
       <Stack maxW="md" mx="auto" spacing={4}>
-        <Heading size="lg">Activate your account</Heading>
+        <Heading size="lg">{t('activate.title')}</Heading>
         <Alert status="error" borderRadius="md" role="alert">
           <AlertIcon />
-          <AlertDescription>
-            This page needs the full activation link. Open the link you received from your administrator.
-          </AlertDescription>
+          <AlertDescription>{t('activate.needLink')}</AlertDescription>
         </Alert>
         <Text>
-          Already activated? <RouterLink to="/login">Sign in</RouterLink>.
+          {t('activate.already')} <RouterLink to="/login">{t('login.submit')}</RouterLink>.
         </Text>
       </Stack>
     );
   }
 
   const apiError = error === undefined ? undefined : toApiError(error);
-  const fields = fieldErrorsByName(apiError);
+  const fields = fieldErrorsByName(apiError, lookup);
   const mismatch = submitted && password !== confirmation;
   const missing = submitted && password === '';
 
@@ -84,7 +84,7 @@ export function ActivatePage() {
 
   return (
     <Stack maxW="md" mx="auto" spacing={6}>
-      <Heading size="lg">Activate your account</Heading>
+      <Heading size="lg">{t('activate.title')}</Heading>
       <Card>
         <CardBody>
           <form onSubmit={(event) => void onSubmit(event)} noValidate>
@@ -92,11 +92,11 @@ export function ActivatePage() {
               {apiError !== undefined && fields.password === undefined && (
                 <Alert status="error" borderRadius="md" role="alert">
                   <AlertIcon />
-                  <AlertDescription>{messageFor(apiError)}</AlertDescription>
+                  <AlertDescription>{messageFor(apiError, lookup)}</AlertDescription>
                 </Alert>
               )}
               <FormControl isRequired isInvalid={missing || fields.password !== undefined}>
-                <FormLabel>New password</FormLabel>
+                <FormLabel>{t('password.new')}</FormLabel>
                 <Input
                   type="password"
                   name="password"
@@ -106,11 +106,11 @@ export function ActivatePage() {
                     setPassword(event.target.value);
                   }}
                 />
-                <FormErrorMessage>{fields.password ?? 'Choose a password.'}</FormErrorMessage>
-                <FormHelperText>At least 12 characters. A long passphrase is best.</FormHelperText>
+                <FormErrorMessage>{fields.password ?? t('password.choose')}</FormErrorMessage>
+                <FormHelperText>{t('password.hint')}</FormHelperText>
               </FormControl>
               <FormControl isRequired isInvalid={mismatch}>
-                <FormLabel>Repeat password</FormLabel>
+                <FormLabel>{t('password.repeat')}</FormLabel>
                 <Input
                   type="password"
                   name="confirmation"
@@ -120,10 +120,10 @@ export function ActivatePage() {
                     setConfirmation(event.target.value);
                   }}
                 />
-                <FormErrorMessage>The passwords do not match.</FormErrorMessage>
+                <FormErrorMessage>{t('password.mismatch')}</FormErrorMessage>
               </FormControl>
               <Button type="submit" colorScheme="brand" isLoading={isLoading}>
-                Activate and sign in
+                {t('activate.submit')}
               </Button>
             </Stack>
           </form>

@@ -23,9 +23,11 @@ import {
 import { useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router';
 
+import { LanguageSelect } from '../../i18n/LanguageSwitcher';
+import { useI18n } from '../../i18n/context';
 import { baseApi } from '../../shared/api/baseApi';
 import { toApiError } from '../../shared/api/errors';
-import { fieldErrorsByName, messageFor } from '../../shared/api/messages';
+import { fieldErrorsByName } from '../../shared/api/messages';
 import { csrfTokenCleared } from '../../shared/auth/csrfSlice';
 import { useAppDispatch } from '../../app/store/hooks';
 import { ApiErrorAlert } from '../../shared/components/ApiErrorAlert';
@@ -39,9 +41,8 @@ import {
   type SessionItem,
 } from '../auth/authApi';
 
-const formatDate = (value: string) => new Date(value).toLocaleString();
-
 function ChangePasswordCard() {
+  const { t, lookup } = useI18n();
   const toast = useToast();
   const [changePassword, { isLoading, error, reset }] = useChangePasswordMutation();
   const [current, setCurrent] = useState('');
@@ -50,7 +51,7 @@ function ChangePasswordCard() {
   const [submitted, setSubmitted] = useState(false);
 
   const apiError = error === undefined ? undefined : toApiError(error);
-  const fields = fieldErrorsByName(apiError);
+  const fields = fieldErrorsByName(apiError, lookup);
   const mismatch = submitted && next !== confirmation;
 
   const onSubmit = async (event: FormEvent) => {
@@ -64,7 +65,7 @@ function ChangePasswordCard() {
       setConfirmation('');
       setSubmitted(false);
       reset();
-      toast({ status: 'success', title: 'Password changed. Other sessions were signed out.' });
+      toast({ status: 'success', title: t('account.passwordChanged') });
     } catch {
       setCurrent('');
     }
@@ -73,22 +74,19 @@ function ChangePasswordCard() {
   return (
     <Card>
       <CardHeader pb={0}>
-        <Heading size="md">Change password</Heading>
+        <Heading size="md">{t('account.changePassword')}</Heading>
       </CardHeader>
       <CardBody>
         <form onSubmit={(event) => void onSubmit(event)} noValidate>
           <Stack spacing={4} maxW="md">
             {apiError !== undefined && Object.keys(fields).length === 0 && (
-              <ApiErrorAlert
-                error={{ ...apiError, message: messageFor(apiError) }}
-                title="Password not changed"
-              />
+              <ApiErrorAlert error={apiError} title={t('account.passwordNotChanged')} />
             )}
             <FormControl
               isRequired
               isInvalid={(submitted && current === '') || fields.current_password !== undefined}
             >
-              <FormLabel>Current password</FormLabel>
+              <FormLabel>{t('account.currentPassword')}</FormLabel>
               <Input
                 type="password"
                 autoComplete="current-password"
@@ -97,13 +95,15 @@ function ChangePasswordCard() {
                   setCurrent(event.target.value);
                 }}
               />
-              <FormErrorMessage>{fields.current_password ?? 'Enter your current password.'}</FormErrorMessage>
+              <FormErrorMessage>
+                {fields.current_password ?? t('account.currentPasswordMissing')}
+              </FormErrorMessage>
             </FormControl>
             <FormControl
               isRequired
               isInvalid={(submitted && next === '') || fields.new_password !== undefined}
             >
-              <FormLabel>New password</FormLabel>
+              <FormLabel>{t('password.new')}</FormLabel>
               <Input
                 type="password"
                 autoComplete="new-password"
@@ -112,10 +112,10 @@ function ChangePasswordCard() {
                   setNext(event.target.value);
                 }}
               />
-              <FormErrorMessage>{fields.new_password ?? 'Choose a new password.'}</FormErrorMessage>
+              <FormErrorMessage>{fields.new_password ?? t('account.newPasswordMissing')}</FormErrorMessage>
             </FormControl>
             <FormControl isRequired isInvalid={mismatch}>
-              <FormLabel>Repeat new password</FormLabel>
+              <FormLabel>{t('account.repeatNewPassword')}</FormLabel>
               <Input
                 type="password"
                 autoComplete="new-password"
@@ -124,10 +124,10 @@ function ChangePasswordCard() {
                   setConfirmation(event.target.value);
                 }}
               />
-              <FormErrorMessage>The passwords do not match.</FormErrorMessage>
+              <FormErrorMessage>{t('password.mismatch')}</FormErrorMessage>
             </FormControl>
             <Button type="submit" colorScheme="brand" alignSelf="flex-start" isLoading={isLoading}>
-              Change password
+              {t('account.changePasswordSubmit')}
             </Button>
           </Stack>
         </form>
@@ -137,6 +137,7 @@ function ChangePasswordCard() {
 }
 
 function SessionsCard() {
+  const { t, formatDateTime } = useI18n();
   const navigate = useNavigate();
   const dispatch = useAppDispatch();
   const sessions = useListMySessionsQuery();
@@ -158,26 +159,26 @@ function SessionsCard() {
   return (
     <Card>
       <CardHeader pb={0}>
-        <Heading size="md">Active sessions</Heading>
+        <Heading size="md">{t('account.sessions')}</Heading>
       </CardHeader>
       <CardBody>
         {sessions.isLoading && <PageSpinner />}
         {sessions.isError && (
-          <ApiErrorAlert error={toApiError(sessions.error)} title="Cannot load sessions" />
+          <ApiErrorAlert error={toApiError(sessions.error)} title={t('account.sessionsFailed')} />
         )}
         {revoking.error !== undefined && (
-          <ApiErrorAlert error={toApiError(revoking.error)} title="Cannot end the session" />
+          <ApiErrorAlert error={toApiError(revoking.error)} title={t('account.endFailed')} />
         )}
         {sessions.data !== undefined && (
           <TableContainer>
             <Table size="sm">
               <Thead>
                 <Tr>
-                  <Th>Device</Th>
-                  <Th>Method</Th>
-                  <Th>IP address</Th>
-                  <Th>Signed in</Th>
-                  <Th>Last active</Th>
+                  <Th>{t('account.device')}</Th>
+                  <Th>{t('account.method')}</Th>
+                  <Th>{t('account.ip')}</Th>
+                  <Th>{t('account.signedIn')}</Th>
+                  <Th>{t('account.lastActive')}</Th>
                   <Th />
                 </Tr>
               </Thead>
@@ -185,13 +186,15 @@ function SessionsCard() {
                 {sessions.data.items.map((session) => (
                   <Tr key={session.id} data-testid="session-row">
                     <Td maxW="xs" whiteSpace="normal">
-                      <Text noOfLines={2}>{session.user_agent ?? 'Unknown device'}</Text>
-                      {session.current && <Badge colorScheme="green">This browser</Badge>}
+                      <Text noOfLines={2}>{session.user_agent ?? t('account.unknownDevice')}</Text>
+                      {session.current && <Badge colorScheme="green">{t('account.thisBrowser')}</Badge>}
                     </Td>
-                    <Td>{session.auth_method === 'oidc' ? 'Identity provider' : 'Password'}</Td>
+                    <Td>
+                      {session.auth_method === 'oidc' ? t('account.methodOidc') : t('account.methodPassword')}
+                    </Td>
                     <Td>{session.ip_address ?? '—'}</Td>
-                    <Td>{formatDate(session.created_at)}</Td>
-                    <Td>{formatDate(session.last_seen_at)}</Td>
+                    <Td>{formatDateTime(session.created_at)}</Td>
+                    <Td>{formatDateTime(session.last_seen_at)}</Td>
                     <Td textAlign="right">
                       <Button
                         size="xs"
@@ -200,7 +203,7 @@ function SessionsCard() {
                         onClick={() => void onRevoke(session)}
                         isLoading={revoking.isLoading && revoking.originalArgs === session.id}
                       >
-                        {session.current ? 'Sign out' : 'End session'}
+                        {session.current ? t('account.signOut') : t('account.endSession')}
                       </Button>
                     </Td>
                   </Tr>
@@ -216,28 +219,44 @@ function SessionsCard() {
 
 /** Password sign-in turned off on the instance (ADR-026): there is no password to change. */
 function PasswordSignInDisabledCard() {
+  const { t } = useI18n();
   return (
     <Card>
       <CardHeader pb={0}>
-        <Heading size="md">Password</Heading>
+        <Heading size="md">{t('account.passwordCard')}</Heading>
       </CardHeader>
       <CardBody>
-        <Text>
-          Password sign-in is turned off on this instance. You sign in through your organization’s identity
-          provider, where your password is managed.
-        </Text>
+        <Text>{t('account.passwordSsoOnly')}</Text>
+      </CardBody>
+    </Card>
+  );
+}
+
+function LanguageCard() {
+  const { t } = useI18n();
+  return (
+    <Card>
+      <CardHeader pb={0}>
+        <Heading size="md">{t('account.language')}</Heading>
+      </CardHeader>
+      <CardBody>
+        <Stack spacing={2} maxW="xs">
+          <Text color="fg.muted">{t('account.languageHint')}</Text>
+          <LanguageSelect />
+        </Stack>
       </CardBody>
     </Card>
   );
 }
 
 export function AccountPage() {
+  const { t } = useI18n();
   const { data: session } = authApi.endpoints.getSession.useQueryState();
   const oidc = useGetOidcConfigQuery();
   return (
     <Stack spacing={6}>
       <Stack spacing={1}>
-        <Heading size="lg">My account</Heading>
+        <Heading size="lg">{t('account.title')}</Heading>
         {session !== undefined && (
           <Text color="gray.500">
             {session.user.display_name} · {session.user.email}
@@ -245,6 +264,7 @@ export function AccountPage() {
         )}
       </Stack>
       {oidc.data?.password_login_enabled === false ? <PasswordSignInDisabledCard /> : <ChangePasswordCard />}
+      <LanguageCard />
       <SessionsCard />
     </Stack>
   );

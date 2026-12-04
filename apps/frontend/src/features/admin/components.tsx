@@ -15,35 +15,36 @@ import {
 } from '@chakra-ui/react';
 import { useState } from 'react';
 
+import { useI18n } from '../../i18n/context';
 import { absoluteLink, type ActivationLink, type Role, type UserStatus } from './adminApi';
+import { useRoleText } from './roleText';
 import type { CursorPager } from './useCursorPager';
 
 const STATUS_COLORS: Record<UserStatus, string> = { active: 'green', invited: 'blue', disabled: 'gray' };
 
 export function StatusBadge({ status }: { status: UserStatus }) {
-  return <Badge colorScheme={STATUS_COLORS[status]}>{status}</Badge>;
+  const { lookup } = useI18n();
+  return <Badge colorScheme={STATUS_COLORS[status]}>{lookup(`userStatus.${status}`) ?? status}</Badge>;
 }
 
 /** The activation link is shown once: it is not stored anywhere in the browser. */
 export function ActivationLinkNotice({ link }: { link: ActivationLink }) {
+  const { t, formatDateTime } = useI18n();
   const url = absoluteLink(link.url);
   const { onCopy, hasCopied } = useClipboard(url);
   return (
     <Alert status="info" borderRadius="md" alignItems="flex-start" data-testid="activation-link">
       <AlertIcon />
       <Box flex="1" minW={0}>
-        <AlertTitle>Activation link</AlertTitle>
+        <AlertTitle>{t('activation.title')}</AlertTitle>
         <AlertDescription>
           <Stack spacing={2}>
-            <Text>
-              Send this link to the user over a trusted channel. It works once and expires{' '}
-              {new Date(link.expires_at).toLocaleString()}. It will not be shown again.
-            </Text>
+            <Text>{t('activation.hint', { expires: formatDateTime(link.expires_at) })}</Text>
             <Code p={2} wordBreak="break-all" whiteSpace="normal">
               {url}
             </Code>
             <Button size="sm" alignSelf="flex-start" onClick={onCopy}>
-              {hasCopied ? 'Copied' : 'Copy link'}
+              {hasCopied ? t('common.copied') : t('activation.copy')}
             </Button>
           </Stack>
         </AlertDescription>
@@ -67,6 +68,7 @@ export function RoleCheckboxes({
   exclude = [],
   isDisabled = false,
 }: RoleCheckboxesProps) {
+  const roleText = useRoleText();
   return (
     <Stack spacing={2}>
       {roles
@@ -81,10 +83,10 @@ export function RoleCheckboxes({
             }}
           >
             <Text as="span" fontWeight="medium">
-              {role.name}
+              {roleText.name(role)}
             </Text>{' '}
             <Text as="span" color="gray.500" fontSize="sm">
-              {role.description}
+              {roleText.description(role)}
             </Text>
           </Checkbox>
         ))}
@@ -104,6 +106,7 @@ export function ConfirmButton({
   onConfirm: () => void;
   isLoading?: boolean;
 }) {
+  const { t } = useI18n();
   const [armed, setArmed] = useState(false);
   if (!armed) {
     return (
@@ -131,20 +134,21 @@ export function ConfirmButton({
           setArmed(false);
         }}
       >
-        Cancel
+        {t('common.cancel')}
       </Button>
     </HStack>
   );
 }
 
 export function Pager({ pager, nextCursor }: { pager: CursorPager; nextCursor: string | null | undefined }) {
+  const { t } = useI18n();
   return (
     <HStack justify="flex-end" spacing={3}>
       <Text fontSize="sm" color="gray.500">
-        Page {pager.page}
+        {t('pager.page', { page: pager.page })}
       </Text>
       <Button size="sm" onClick={pager.previous} isDisabled={pager.page === 1}>
-        Previous
+        {t('pager.previous')}
       </Button>
       <Button
         size="sm"
@@ -153,7 +157,7 @@ export function Pager({ pager, nextCursor }: { pager: CursorPager; nextCursor: s
         }}
         isDisabled={nextCursor === null || nextCursor === undefined}
       >
-        Next
+        {t('pager.next')}
       </Button>
     </HStack>
   );

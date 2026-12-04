@@ -43,7 +43,7 @@ describe('SystemStatusCard', () => {
     expect(screen.getByText(/Cannot reach the server/)).toBeInTheDocument();
   });
 
-  it('shows the backend error message and request id for unexpected errors', async () => {
+  it('shows the message of the error code and the request id for unexpected errors', async () => {
     mockFetch(
       jsonResponse(
         { title: 'Internal Server Error', status: 500, code: 'internal_error', correlation_id: 'abc123' },
@@ -54,7 +54,9 @@ describe('SystemStatusCard', () => {
 
     renderWithProviders(<SystemStatusCard />);
 
-    expect(await screen.findByText('Internal Server Error')).toBeInTheDocument();
+    expect(
+      await screen.findByText('Something went wrong on the server. Try again later.'),
+    ).toBeInTheDocument();
     expect(screen.getByText('abc123')).toBeInTheDocument();
   });
 

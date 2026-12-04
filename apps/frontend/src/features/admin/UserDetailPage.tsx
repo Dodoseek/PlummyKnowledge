@@ -20,8 +20,9 @@ import {
 import { useState, type FormEvent } from 'react';
 import { Link as RouterLink, useNavigate, useParams } from 'react-router';
 
+import { useI18n } from '../../i18n/context';
 import { toApiError, type ApiError } from '../../shared/api/errors';
-import { fieldErrorsByName, messageFor } from '../../shared/api/messages';
+import { fieldErrorsByName } from '../../shared/api/messages';
 import { ApiErrorAlert } from '../../shared/components/ApiErrorAlert';
 import { PageSpinner } from '../../shared/components/PageSpinner';
 import { authApi } from '../auth/authApi';
@@ -43,12 +44,13 @@ import {
 import { ActivationLinkNotice, ConfirmButton, RoleCheckboxes, StatusBadge } from './components';
 
 function ProfileCard({ user }: { user: UserDetails }) {
+  const { t, lookup } = useI18n();
   const toast = useToast();
   const [updateUser, { isLoading, error, reset }] = useUpdateUserMutation();
   const [name, setName] = useState(user.display_name);
   const [email, setEmail] = useState(user.email);
   const apiError = error === undefined ? undefined : toApiError(error);
-  const fields = fieldErrorsByName(apiError);
+  const fields = fieldErrorsByName(apiError, lookup);
   const changes: { display_name?: string; email?: string } = {};
   if (name.trim() !== user.display_name) changes.display_name = name.trim();
   if (email.trim().toLowerCase() !== user.email) changes.email = email.trim();
@@ -57,7 +59,7 @@ function ProfileCard({ user }: { user: UserDetails }) {
     event.preventDefault();
     try {
       await updateUser({ id: user.id, ...changes }).unwrap();
-      toast({ status: 'success', title: 'Profile saved.' });
+      toast({ status: 'success', title: t('user.profileSaved') });
     } catch {
       // Shown in the form.
     }
@@ -66,19 +68,16 @@ function ProfileCard({ user }: { user: UserDetails }) {
   return (
     <Card>
       <CardHeader pb={0}>
-        <Heading size="md">Profile</Heading>
+        <Heading size="md">{t('user.profile')}</Heading>
       </CardHeader>
       <CardBody>
         <form onSubmit={(event) => void onSubmit(event)} noValidate>
           <Stack spacing={4} maxW="md">
             {apiError !== undefined && Object.keys(fields).length === 0 && (
-              <ApiErrorAlert
-                error={{ ...apiError, message: messageFor(apiError) }}
-                title="Profile not saved"
-              />
+              <ApiErrorAlert error={apiError} title={t('user.profileNotSaved')} />
             )}
             <FormControl isRequired isInvalid={fields.display_name !== undefined}>
-              <FormLabel>Name</FormLabel>
+              <FormLabel>{t('common.name')}</FormLabel>
               <Input
                 value={name}
                 onChange={(event) => {
@@ -89,7 +88,7 @@ function ProfileCard({ user }: { user: UserDetails }) {
               <FormErrorMessage>{fields.display_name}</FormErrorMessage>
             </FormControl>
             <FormControl isRequired isInvalid={fields.email !== undefined}>
-              <FormLabel>Email</FormLabel>
+              <FormLabel>{t('common.email')}</FormLabel>
               <Input
                 type="email"
                 value={email}
@@ -99,9 +98,7 @@ function ProfileCard({ user }: { user: UserDetails }) {
                 }}
               />
               {fields.email === undefined ? (
-                <FormHelperText>
-                  The user signs in with the new address. An unused password reset link is cancelled.
-                </FormHelperText>
+                <FormHelperText>{t('user.emailHint')}</FormHelperText>
               ) : (
                 <FormErrorMessage>{fields.email}</FormErrorMessage>
               )}
@@ -113,7 +110,7 @@ function ProfileCard({ user }: { user: UserDetails }) {
               isLoading={isLoading}
               isDisabled={Object.keys(changes).length === 0}
             >
-              Save profile
+              {t('user.saveProfile')}
             </Button>
           </Stack>
         </form>
@@ -123,6 +120,7 @@ function ProfileCard({ user }: { user: UserDetails }) {
 }
 
 function RolesCard({ user }: { user: UserDetails }) {
+  const { t } = useI18n();
   const toast = useToast();
   const roles = useListRolesQuery();
   const [setRoles, { isLoading }] = useSetUserRolesMutation();
@@ -133,7 +131,7 @@ function RolesCard({ user }: { user: UserDetails }) {
     setError(null);
     try {
       await setRoles({ id: user.id, roles: selected }).unwrap();
-      toast({ status: 'success', title: 'Roles saved.' });
+      toast({ status: 'success', title: t('user.rolesSaved') });
     } catch (caught) {
       setError(toApiError(caught as Parameters<typeof toApiError>[0]));
     }
@@ -142,21 +140,19 @@ function RolesCard({ user }: { user: UserDetails }) {
   return (
     <Card>
       <CardHeader pb={0}>
-        <Heading size="md">Roles</Heading>
+        <Heading size="md">{t('users.roles')}</Heading>
         <Text fontSize="sm" color="gray.500">
-          Direct roles. Roles of the user’s groups apply as well.
+          {t('user.rolesHint')}
         </Text>
       </CardHeader>
       <CardBody>
         <Stack spacing={4}>
-          {error !== null && (
-            <ApiErrorAlert error={{ ...error, message: messageFor(error) }} title="Roles not saved" />
-          )}
+          {error !== null && <ApiErrorAlert error={error} title={t('user.rolesNotSaved')} />}
           {roles.data !== undefined && (
             <RoleCheckboxes roles={roles.data.items} value={selected} onChange={setSelected} />
           )}
           <Button size="sm" alignSelf="flex-start" onClick={() => void save()} isLoading={isLoading}>
-            Save roles
+            {t('user.saveRoles')}
           </Button>
         </Stack>
       </CardBody>
@@ -164,10 +160,10 @@ function RolesCard({ user }: { user: UserDetails }) {
   );
 }
 
-const formatDate = (value: string | null) => (value === null ? 'never' : new Date(value).toLocaleString());
-
 /** How the user signs in: a password and the linked identities of the identity provider (ADR-026). */
 function SignInCard({ user, canManage }: { user: UserDetails; canManage: boolean }) {
+  const { t, formatDateTime } = useI18n();
+  const formatDate = (value: string | null) => (value === null ? t('user.never') : formatDateTime(value));
   const toast = useToast();
   const identities = useListUserIdentitiesQuery(user.id);
   const [unlink, unlinking] = useUnlinkUserIdentityMutation();
@@ -177,7 +173,7 @@ function SignInCard({ user, canManage }: { user: UserDetails; canManage: boolean
     setError(null);
     try {
       await unlink({ userId: user.id, identityId }).unwrap();
-      toast({ status: 'success', title: 'Identity unlinked. Sessions opened through it were ended.' });
+      toast({ status: 'success', title: t('user.unlinked') });
     } catch (caught) {
       setError(toApiError(caught as Parameters<typeof toApiError>[0]));
     }
@@ -186,34 +182,34 @@ function SignInCard({ user, canManage }: { user: UserDetails; canManage: boolean
   return (
     <Card>
       <CardHeader pb={0}>
-        <Heading size="md">Sign-in</Heading>
+        <Heading size="md">{t('user.signIn')}</Heading>
         <Text fontSize="sm" color="gray.500">
-          Unlinking corrects a wrong link: the next sign-in through the identity provider links the account
-          again by its verified email. To block the user, disable the account.
+          {t('user.signInHint')}
         </Text>
       </CardHeader>
       <CardBody>
         <Stack spacing={3}>
-          <Text>{user.has_password ? 'Password: set' : 'Password: not set (identity provider only)'}</Text>
-          {error !== null && (
-            <ApiErrorAlert error={{ ...error, message: messageFor(error) }} title="Identity not unlinked" />
-          )}
+          <Text>{user.has_password ? t('user.passwordSet') : t('user.passwordNotSet')}</Text>
+          {error !== null && <ApiErrorAlert error={error} title={t('user.notUnlinked')} />}
           {identities.isError && (
-            <ApiErrorAlert error={toApiError(identities.error)} title="Cannot load identities" />
+            <ApiErrorAlert error={toApiError(identities.error)} title={t('user.identitiesFailed')} />
           )}
-          {identities.data?.items.length === 0 && <Text color="gray.500">No linked identities.</Text>}
+          {identities.data?.items.length === 0 && <Text color="gray.500">{t('user.noIdentities')}</Text>}
           {identities.data?.items.map((identity) => (
             <HStack key={identity.id} data-testid="identity-row" justify="space-between" align="start">
               <Stack spacing={0}>
-                <Text>{identity.email ?? 'No email'}</Text>
+                <Text>{identity.email ?? t('user.noEmail')}</Text>
                 <Text fontSize="sm" color="gray.500" wordBreak="break-all">
-                  {identity.issuer} · last sign-in {formatDate(identity.last_login_at)}
+                  {t('user.lastSignIn', {
+                    issuer: identity.issuer,
+                    time: formatDate(identity.last_login_at),
+                  })}
                 </Text>
               </Stack>
               {canManage && (
                 <ConfirmButton
-                  label="Unlink"
-                  confirmLabel="Confirm unlink"
+                  label={t('user.unlink')}
+                  confirmLabel={t('user.confirmUnlink')}
                   isLoading={unlinking.isLoading && unlinking.originalArgs?.identityId === identity.id}
                   onConfirm={() => void onUnlink(identity.id)}
                 />
@@ -227,6 +223,7 @@ function SignInCard({ user, canManage }: { user: UserDetails; canManage: boolean
 }
 
 function UserDetail({ id }: { id: string }) {
+  const { t } = useI18n();
   const navigate = useNavigate();
   const toast = useToast();
   const { data: session } = authApi.endpoints.getSession.useQueryState();
@@ -242,7 +239,7 @@ function UserDetail({ id }: { id: string }) {
 
   if (user.isLoading) return <PageSpinner />;
   if (user.isError || user.data === undefined) {
-    return <ApiErrorAlert error={toApiError(user.error)} title="Cannot load the user" />;
+    return <ApiErrorAlert error={toApiError(user.error)} title={t('user.loadFailed')} />;
   }
   const details = user.data;
   const isSelf = session?.user.id === details.id;
@@ -260,7 +257,7 @@ function UserDetail({ id }: { id: string }) {
   return (
     <Stack spacing={6}>
       <Link as={RouterLink} to="/admin/users" color="brand.500" fontSize="sm">
-        ← All users
+        {t('user.allUsers')}
       </Link>
       <Stack spacing={1}>
         <HStack>
@@ -269,17 +266,17 @@ function UserDetail({ id }: { id: string }) {
         </HStack>
         <Text color="gray.500">{details.email}</Text>
         <Text fontSize="sm" color="gray.500">
-          Groups: {details.groups.map((group) => group.name).join(', ') || 'none'}
+          {t('user.groups', {
+            groups: details.groups.map((group) => group.name).join(', ') || t('user.noGroups'),
+          })}
         </Text>
       </Stack>
-      {error !== null && (
-        <ApiErrorAlert error={{ ...error, message: messageFor(error) }} title="Action failed" />
-      )}
+      {error !== null && <ApiErrorAlert error={error} title={t('common.actionFailed')} />}
       {link !== null && <ActivationLinkNotice link={link} />}
       {canManage && (
         <Card>
           <CardHeader pb={0}>
-            <Heading size="md">Account</Heading>
+            <Heading size="md">{t('user.account')}</Heading>
           </CardHeader>
           <CardBody>
             <Wrap spacing={3}>
@@ -294,7 +291,7 @@ function UserDetail({ id }: { id: string }) {
                       })
                     }
                   >
-                    New activation link
+                    {t('user.newActivation')}
                   </Button>
                 </WrapItem>
               )}
@@ -306,11 +303,11 @@ function UserDetail({ id }: { id: string }) {
                     onClick={() =>
                       void run(
                         () => updateUser({ id: details.id, status: 'disabled' }).unwrap(),
-                        'User disabled.',
+                        t('user.disabled'),
                       )
                     }
                   >
-                    Disable
+                    {t('user.disable')}
                   </Button>
                 </WrapItem>
               )}
@@ -322,11 +319,11 @@ function UserDetail({ id }: { id: string }) {
                     onClick={() =>
                       void run(
                         () => updateUser({ id: details.id, status: 'active' }).unwrap(),
-                        'User enabled.',
+                        t('user.enabled'),
                       )
                     }
                   >
-                    Enable
+                    {t('user.enable')}
                   </Button>
                 </WrapItem>
               )}
@@ -337,18 +334,18 @@ function UserDetail({ id }: { id: string }) {
                   onClick={() =>
                     void run(async () => {
                       const result = await revokeSessions(details.id).unwrap();
-                      toast({ status: 'success', title: `Ended ${result.revoked} session(s).` });
+                      toast({ status: 'success', title: t('user.sessionsEnded', { count: result.revoked }) });
                     })
                   }
                 >
-                  Sign out everywhere
+                  {t('user.signOutEverywhere')}
                 </Button>
               </WrapItem>
               {!isSelf && (
                 <WrapItem>
                   <ConfirmButton
-                    label="Delete user"
-                    confirmLabel="Confirm delete"
+                    label={t('user.delete')}
+                    confirmLabel={t('common.confirmDelete')}
                     isLoading={deletion.isLoading}
                     onConfirm={() =>
                       void run(async () => {

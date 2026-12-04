@@ -16,6 +16,7 @@ import {
 import { useState, type FormEvent } from 'react';
 import { Link as RouterLink } from 'react-router';
 
+import { useI18n } from '../../i18n/context';
 import { toApiError } from '../../shared/api/errors';
 import { fieldErrorsByName, messageFor } from '../../shared/api/messages';
 import { useRequestPasswordResetMutation } from './authApi';
@@ -25,13 +26,14 @@ import { useRequestPasswordResetMutation } from './authApi';
  * address: the server answers `202` for every address and decides in the background.
  */
 export function ForgotPasswordPage() {
+  const { t, lookup } = useI18n();
   const [email, setEmail] = useState('');
   const [submitted, setSubmitted] = useState(false);
   const [sent, setSent] = useState(false);
   const [requestReset, { isLoading, error }] = useRequestPasswordResetMutation();
 
   const apiError = error === undefined ? undefined : toApiError(error);
-  const fields = fieldErrorsByName(apiError);
+  const fields = fieldErrorsByName(apiError, lookup);
   const missing = submitted && email.trim() === '';
 
   const onSubmit = async (event: FormEvent) => {
@@ -48,36 +50,31 @@ export function ForgotPasswordPage() {
 
   return (
     <Stack maxW="md" mx="auto" spacing={6}>
-      <Heading size="lg">Reset your password</Heading>
+      <Heading size="lg">{t('forgot.title')}</Heading>
       <Card>
         <CardBody>
           {sent ? (
             <Stack spacing={4}>
               <Alert status="success" borderRadius="md" role="status">
                 <AlertIcon />
-                <AlertDescription>
-                  If an account with a password exists for this address, we sent it a link to choose a new
-                  password. The link is valid for 30 minutes.
-                </AlertDescription>
+                <AlertDescription>{t('forgot.sent')}</AlertDescription>
               </Alert>
               <Text>
-                No message? Check the spam folder, or <RouterLink to="/login">go back to sign in</RouterLink>.
+                {t('forgot.noMessage')} <RouterLink to="/login">{t('forgot.goBack')}</RouterLink>.
               </Text>
             </Stack>
           ) : (
             <form onSubmit={(event) => void onSubmit(event)} noValidate>
               <Stack spacing={4}>
-                <Text>
-                  Enter the email of your account. We will send you a link to choose a new password.
-                </Text>
+                <Text>{t('forgot.intro')}</Text>
                 {apiError !== undefined && fields.email === undefined && (
                   <Alert status="error" borderRadius="md" role="alert">
                     <AlertIcon />
-                    <AlertDescription>{messageFor(apiError)}</AlertDescription>
+                    <AlertDescription>{messageFor(apiError, lookup)}</AlertDescription>
                   </Alert>
                 )}
                 <FormControl isRequired isInvalid={missing || fields.email !== undefined}>
-                  <FormLabel>Email</FormLabel>
+                  <FormLabel>{t('common.email')}</FormLabel>
                   <Input
                     type="email"
                     name="email"
@@ -87,13 +84,13 @@ export function ForgotPasswordPage() {
                       setEmail(event.target.value);
                     }}
                   />
-                  <FormErrorMessage>{fields.email ?? 'Enter your email.'}</FormErrorMessage>
+                  <FormErrorMessage>{fields.email ?? t('login.emailMissing')}</FormErrorMessage>
                 </FormControl>
                 <Button type="submit" colorScheme="brand" isLoading={isLoading}>
-                  Send reset link
+                  {t('forgot.submit')}
                 </Button>
                 <Text>
-                  <RouterLink to="/login">Back to sign in</RouterLink>
+                  <RouterLink to="/login">{t('forgot.back')}</RouterLink>
                 </Text>
               </Stack>
             </form>

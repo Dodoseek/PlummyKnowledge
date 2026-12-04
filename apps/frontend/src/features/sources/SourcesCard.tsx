@@ -29,6 +29,8 @@ import { useSearchParams } from 'react-router';
 
 import { useAppDispatch } from '../../app/store/hooks';
 import { baseApi } from '../../shared/api/baseApi';
+import type { MessageKey } from '../../i18n/catalogs';
+import { useI18n } from '../../i18n/context';
 import { toApiError } from '../../shared/api/errors';
 import { ApiErrorAlert } from '../../shared/components/ApiErrorAlert';
 import { PageSpinner } from '../../shared/components/PageSpinner';
@@ -37,12 +39,12 @@ import { PERMISSIONS, useHasPermission } from '../auth/permissions';
 import {
   formatTime,
   intervalLabel,
+  EXTERNAL_TYPES,
   INTERVALS,
   isWebUrl,
   browser,
   oauthFailureMessage,
   providerOf,
-  PROVIDERS,
   sourceApiMessage,
   sourceErrorMessage,
   type ExternalType,
@@ -74,25 +76,35 @@ type RequestError = FetchBaseQueryError | SerializedError | undefined;
 function ErrorNotice({
   error,
   provider,
-  title = 'Not done',
+  title,
 }: {
   error: RequestError;
   provider: Provider;
   title?: string;
 }) {
+  const { t, lookup } = useI18n();
   if (error === undefined) return null;
   const apiError = toApiError(error);
   return (
-    <ApiErrorAlert error={{ ...apiError, message: sourceApiMessage(apiError, provider) }} title={title} />
+    <ApiErrorAlert
+      error={apiError}
+      message={sourceApiMessage(apiError, provider, lookup)}
+      title={title ?? t('common.notDone')}
+    />
   );
 }
 
-const ENTRY_PREFIXES: Record<BrowseEntry['kind'], string> = {
-  folder: '',
-  shared_drive: 'Shared drive: ',
-  site: 'Site: ',
-  drive: 'Library: ',
+const ENTRY_LABELS: Record<Exclude<BrowseEntry['kind'], 'folder'>, MessageKey> = {
+  shared_drive: 'sources.entry.shared_drive',
+  site: 'sources.entry.site',
+  drive: 'sources.entry.drive',
 };
+
+/** A status from the API: translated when the catalog knows it, else as it is. */
+function useStatusLabel() {
+  const { lookup } = useI18n();
+  return (prefix: string, value: string) => lookup(`${prefix}.${value}`) ?? value;
+}
 
 const STATUS_COLORS: Record<SourceStatus, string> = {
   active: 'green',
@@ -111,6 +123,8 @@ const JOB_COLORS: Record<string, string> = {
 };
 
 function OAuthNotice({ sources }: { sources: DataSource[] }) {
+  const i18n = useI18n();
+  const { t } = i18n;
   const [params, setParams] = useSearchParams();
   // Read once: the parameters are removed from the address so a reload does not show the notice again.
   const [notice] = useState(() => ({
@@ -136,8 +150,8 @@ function OAuthNotice({ sources }: { sources: DataSource[] }) {
       <Alert status="success" borderRadius="md" data-testid="oauth-notice">
         <AlertIcon />
         <AlertDescription>
-          {name !== undefined ? `“${name}” is connected.` : 'The source is connected.'} Check the granted
-          access below and choose the folder to sync.
+          {name !== undefined ? t('sources.connectedNamed', { name }) : t('sources.connected')}{' '}
+          {t('sources.connectedNext')}
         </AlertDescription>
       </Alert>
     );
@@ -146,13 +160,18 @@ function OAuthNotice({ sources }: { sources: DataSource[] }) {
     <Alert status="error" borderRadius="md" data-testid="oauth-notice">
       <AlertIcon />
       <AlertDescription>
-        {oauthFailureMessage(notice.reason, source !== undefined ? providerOf(source.type) : undefined)}
+        {oauthFailureMessage(
+          notice.reason,
+          source !== undefined ? providerOf(source.type, t) : undefined,
+          i18n,
+        )}
       </AlertDescription>
     </Alert>
   );
 }
 
 function AddSourceForm({ kbId }: { kbId: string }) {
+  const { t } = useI18n();
   const [createSource, state] = useCreateSourceMutation();
   const [name, setName] = useState('');
   const [type, setType] = useState<ExternalType>('google_drive');
@@ -170,36 +189,36 @@ function AddSourceForm({ kbId }: { kbId: string }) {
       <Stack spacing={3}>
         <HStack align="flex-end" wrap="wrap">
           <FormControl width="auto">
-            <FormLabel>Provider</FormLabel>
+            <FormLabel>{t('sources.provider')}</FormLabel>
             <Select
               value={type}
               onChange={(event) => {
                 setType(event.target.value as ExternalType);
               }}
             >
-              {Object.values(PROVIDERS).map((provider) => (
-                <option key={provider.type} value={provider.type}>
-                  {provider.service}
+              {EXTERNAL_TYPES.map((external) => (
+                <option key={external} value={external}>
+                  {providerOf(external, t).service}
                 </option>
               ))}
             </Select>
           </FormControl>
           <FormControl flex="1" minW="12rem">
-            <FormLabel>Source name</FormLabel>
+            <FormLabel>{t('sources.name')}</FormLabel>
             <Input
               value={name}
               maxLength={200}
-              placeholder="Name, e.g. Sales folder"
+              placeholder={t('sources.namePlaceholder')}
               onChange={(event) => {
                 setName(event.target.value);
               }}
             />
           </FormControl>
           <Button type="submit" isLoading={state.isLoading} isDisabled={name.trim() === ''}>
-            Add source
+            {t('sources.add')}
           </Button>
         </HStack>
-        <ErrorNotice error={state.error} provider={PROVIDERS[type]} title="Source not added" />
+        <ErrorNotice error={state.error} provider={providerOf(type, t)} title={t('sources.notAdded')} />
       </Stack>
     </form>
   );
@@ -224,7 +243,8 @@ function FolderPage({
   onChoose: (entry: BrowseEntry) => void;
   isChoosing: boolean;
 }) {
-  const provider = providerOf(source.type);
+  const { t } = useI18n();
+  const provider = providerOf(source.type, t);
   const page = useBrowseSourceQuery(
     {
       id: source.id,
@@ -234,14 +254,15 @@ function FolderPage({
     { refetchOnMountOrArgChange: true },
   );
   if (page.isFetching && page.data === undefined) return <PageSpinner />;
-  if (page.isError) return <ErrorNotice error={page.error} provider={provider} title="Cannot list folders" />;
+  if (page.isError)
+    return <ErrorNotice error={page.error} provider={provider} title={t('sources.listFailed')} />;
   const items = page.data?.items ?? [];
   const next = page.data?.next_cursor ?? null;
   return (
     <>
       {cursor === undefined && items.length === 0 && (
         <Text color="gray.500" fontSize="sm">
-          No folders here.
+          {t('sources.noFolders')}
         </Text>
       )}
       <List spacing={1}>
@@ -255,20 +276,19 @@ function FolderPage({
                   onOpen(entry);
                 }}
               >
-                {ENTRY_PREFIXES[entry.kind]}
-                {entry.name}
+                {entry.kind === 'folder' ? entry.name : t(ENTRY_LABELS[entry.kind], { name: entry.name })}
               </Button>
               {entry.kind !== 'site' && (
                 <Button
                   size="xs"
                   variant="outline"
-                  aria-label={`Choose ${entry.name}`}
+                  aria-label={t('sources.chooseNamed', { name: entry.name })}
                   isLoading={isChoosing}
                   onClick={() => {
                     onChoose(entry);
                   }}
                 >
-                  Choose
+                  {t('sources.choose')}
                 </Button>
               )}
             </HStack>
@@ -284,7 +304,7 @@ function FolderPage({
             onMore(next);
           }}
         >
-          More
+          {t('common.more')}
         </Button>
       )}
     </>
@@ -292,8 +312,9 @@ function FolderPage({
 }
 
 function FolderPicker({ source, onChosen }: { source: DataSource; onChosen: () => void }) {
+  const { t } = useI18n();
   const [updateSource, updateState] = useUpdateSourceMutation();
-  const provider = providerOf(source.type);
+  const provider = providerOf(source.type, t);
   // The folders opened so far and the extra pages of the open one ("More"): changing folder resets the pages.
   const [path, setPath] = useState<BrowseEntry[]>([]);
   const [cursors, setCursors] = useState<string[]>([]);
@@ -349,10 +370,10 @@ function FolderPicker({ source, onChosen }: { source: DataSource; onChosen: () =
             isLoading={updateState.isLoading}
             onClick={() => void choose(parent)}
           >
-            Sync “{parent.name}”
+            {t('sources.syncFolder', { name: parent.name })}
           </Button>
         )}
-        <ErrorNotice error={updateState.error} provider={provider} title="Folder not saved" />
+        <ErrorNotice error={updateState.error} provider={provider} title={t('sources.folderNotSaved')} />
         {pages.map((cursor, index) => (
           <FolderPage
             key={`${parent?.id ?? 'root'}:${cursor ?? ''}`}
@@ -376,15 +397,25 @@ function FolderPicker({ source, onChosen }: { source: DataSource; onChosen: () =
 }
 
 function JobLine({ job, provider }: { job: SyncJob; provider: Provider }) {
+  const { t, lookup } = useI18n();
+  const status = useStatusLabel();
   const counts = Object.entries(job.stats).filter(([, value]) => value > 0);
   return (
     <HStack spacing={2} fontSize="sm" wrap="wrap" data-testid="latest-sync-job">
-      <Text>Latest sync ({job.mode}):</Text>
-      <Badge colorScheme={JOB_COLORS[job.status] ?? 'gray'}>{job.status}</Badge>
+      <Text>{t('sources.latestJob', { mode: status('sources.mode', job.mode) })}</Text>
+      <Badge colorScheme={JOB_COLORS[job.status] ?? 'gray'}>{status('jobStatus', job.status)}</Badge>
       {counts.length > 0 && (
-        <Text color="gray.600">{counts.map(([key, value]) => `${String(value)} ${key}`).join(', ')}</Text>
+        <Text color="gray.600">
+          {counts
+            .map(
+              ([key, value]) => lookup(`sources.stat.${key}`, { count: value }) ?? `${String(value)} ${key}`,
+            )
+            .join(', ')}
+        </Text>
       )}
-      {job.error !== null && <Text color="red.600">{sourceErrorMessage(job.error.code, provider)}</Text>}
+      {job.error !== null && (
+        <Text color="red.600">{sourceErrorMessage(job.error.code, provider, lookup)}</Text>
+      )}
     </HStack>
   );
 }
@@ -415,14 +446,19 @@ function useLatestJob(source: DataSource, enabled: boolean) {
 }
 
 function ValidationNotice({ result, provider }: { result: Validation; provider: Provider }) {
+  const { t, lookup } = useI18n();
   const ok = result.status === 'ok';
   return (
     <Alert status={ok ? 'success' : 'error'} borderRadius="md" data-testid="validation-result">
       <AlertIcon />
       <AlertDescription>
         {ok
-          ? `Connection works${result.folder_accessible === false ? ', but the folder is not accessible' : ''}.`
-          : `Connection check failed: ${sourceErrorMessage(result.error_code ?? 'connector_error', provider)}`}
+          ? result.folder_accessible === false
+            ? t('sources.validOkNoFolder')
+            : t('sources.validOk')
+          : t('sources.validFailed', {
+              reason: sourceErrorMessage(result.error_code ?? 'connector_error', provider, lookup),
+            })}
       </AlertDescription>
     </Alert>
   );
@@ -439,8 +475,10 @@ function SourceItem({
   canSync: boolean;
   canReadJobs: boolean;
 }) {
+  const { t, lookup, formatDateTime } = useI18n();
+  const status = useStatusLabel();
   const kbId = source.knowledge_base_id;
-  const provider = providerOf(source.type);
+  const provider = providerOf(source.type, t);
   const [startOAuth, oauthState] = useStartOAuthMutation();
   const [syncSource, syncState] = useSyncSourceMutation();
   const [validateSource, validateState] = useValidateSourceMutation();
@@ -475,21 +513,23 @@ function SourceItem({
       <HStack spacing={3} wrap="wrap">
         <Heading size="sm">{source.name}</Heading>
         <Badge>{provider.service}</Badge>
-        <Badge colorScheme={STATUS_COLORS[source.status]}>{source.status}</Badge>
+        <Badge colorScheme={STATUS_COLORS[source.status]}>{status('sourceStatus', source.status)}</Badge>
       </HStack>
 
       {credentials === null ? (
         <Text fontSize="sm" color="gray.600">
-          Not connected to a {provider.account}.
+          {t('sources.notConnected', { account: provider.account })}
         </Text>
       ) : (
         <Stack spacing={2} fontSize="sm">
           <Text>
-            Account: {credentials.account_label ?? 'unknown'}{' '}
-            {credentials.status !== 'valid' && <Badge colorScheme="red">{credentials.status}</Badge>}
+            {t('sources.account', { account: credentials.account_label ?? t('sources.accountUnknown') })}{' '}
+            {credentials.status !== 'valid' && (
+              <Badge colorScheme="red">{status('credentialStatus', credentials.status)}</Badge>
+            )}
           </Text>
           <Box>
-            <Text>Access granted by {provider.company}:</Text>
+            <Text>{t('sources.grantedBy', { company: provider.company })}</Text>
             <List data-testid="granted-scopes">
               {credentials.granted_scopes.map((scope) => (
                 <ListItem key={scope}>
@@ -502,31 +542,36 @@ function SourceItem({
           </Box>
           <Alert status="warning" borderRadius="md" fontSize="sm">
             <AlertIcon />
-            <AlertDescription>
-              Choosing a folder does not limit this access: the server can read {provider.reach}. Connect an
-              account that sees only the folders this knowledge base needs.
-            </AlertDescription>
+            <AlertDescription>{t('sources.reachWarning', { reach: provider.reach })}</AlertDescription>
           </Alert>
         </Stack>
       )}
 
       <Stack spacing={1} fontSize="sm">
         <Text>
-          Folder: {source.folder !== null ? (source.folder.name ?? source.folder.id) : 'not chosen'}
+          {t('sources.folder', {
+            folder:
+              source.folder !== null
+                ? (source.folder.name ?? source.folder.id)
+                : t('sources.folderNotChosen'),
+          })}
         </Text>
         {source.sync !== null && (
           <>
-            <Text>Schedule: {intervalLabel(source.sync.interval_minutes)}</Text>
+            <Text>{t('sources.schedule', { interval: intervalLabel(source.sync.interval_minutes, t) })}</Text>
             <Text>
-              Last sync: {formatTime(source.sync.last_sync_at)}
-              {source.sync.last_status !== null && ` (${source.sync.last_status})`}
+              {t('sources.lastSync', { time: formatTime(source.sync.last_sync_at, formatDateTime) })}
+              {source.sync.last_status !== null &&
+                ` (${status('sources.lastStatus', source.sync.last_status)})`}
             </Text>
             {source.sync.next_sync_at !== null && (
-              <Text>Next sync: {formatTime(source.sync.next_sync_at)}</Text>
+              <Text>
+                {t('sources.nextSync', { time: formatTime(source.sync.next_sync_at, formatDateTime) })}
+              </Text>
             )}
             {source.sync.last_error !== null && (
               <Text color="red.600" data-testid="last-sync-error">
-                {sourceErrorMessage(source.sync.last_error, provider)}
+                {sourceErrorMessage(source.sync.last_error, provider, lookup)}
               </Text>
             )}
           </>
@@ -537,7 +582,9 @@ function SourceItem({
       <Wrap spacing={2}>
         {canManage && (
           <Button size="sm" variant="outline" isLoading={oauthState.isLoading} onClick={() => void connect()}>
-            {credentials === null ? `Connect ${provider.account}` : 'Reconnect'}
+            {credentials === null
+              ? t('sources.connect', { account: provider.account })
+              : t('sources.reconnect')}
           </Button>
         )}
         {canManage && connected && (
@@ -548,7 +595,11 @@ function SourceItem({
               setPicking((value) => !value);
             }}
           >
-            {picking ? 'Close folder list' : source.folder === null ? 'Choose folder' : 'Change folder'}
+            {picking
+              ? t('sources.closeFolders')
+              : source.folder === null
+                ? t('sources.chooseFolder')
+                : t('sources.changeFolder')}
           </Button>
         )}
         {canSync && source.status === 'active' && (
@@ -560,7 +611,7 @@ function SourceItem({
               isDisabled={syncing}
               onClick={() => void sync('incremental')}
             >
-              Sync now
+              {t('sources.syncNow')}
             </Button>
             <Button
               size="sm"
@@ -569,7 +620,7 @@ function SourceItem({
               isDisabled={syncing}
               onClick={() => void sync('reconciliation')}
             >
-              Full check
+              {t('sources.fullCheck')}
             </Button>
           </>
         )}
@@ -580,14 +631,14 @@ function SourceItem({
             isLoading={validateState.isLoading}
             onClick={() => void validateSource(source.id)}
           >
-            Check connection
+            {t('sources.check')}
           </Button>
         )}
         {canManage && (
           <Select
             size="sm"
             width="auto"
-            aria-label="Sync schedule"
+            aria-label={t('sources.schedule.label')}
             value={source.sync?.interval_minutes != null ? String(source.sync.interval_minutes) : ''}
             isDisabled={updateState.isLoading}
             onChange={(event) => {
@@ -601,23 +652,23 @@ function SourceItem({
           >
             {INTERVALS.map((item) => (
               <option key={item.value} value={item.value}>
-                {item.label}
+                {t(item.label)}
               </option>
             ))}
           </Select>
         )}
         {canManage && credentials !== null && (
           <ConfirmButton
-            label="Disconnect"
-            confirmLabel="Disconnect account"
+            label={t('sources.disconnect')}
+            confirmLabel={t('sources.disconnectConfirm')}
             isLoading={disconnectState.isLoading}
             onConfirm={() => void disconnectSource({ kbId, id: source.id })}
           />
         )}
         {canManage && (
           <ConfirmButton
-            label="Delete source"
-            confirmLabel="Delete source and its documents"
+            label={t('sources.delete')}
+            confirmLabel={t('sources.deleteConfirm')}
             isLoading={deleteState.isLoading}
             onConfirm={() => void deleteSource({ kbId, id: source.id })}
           />
@@ -639,15 +690,11 @@ function SourceItem({
       {disconnectState.isSuccess && provider.type === 'microsoft_365' && (
         <Alert status="info" borderRadius="md" fontSize="sm" data-testid="revoke-hint">
           <AlertIcon />
-          <AlertDescription>
-            The stored token was deleted. Microsoft has no way to revoke a single token, so the consent stays
-            until it is removed: in the account’s My Apps page, or by an Entra administrator for the whole
-            organization.
-          </AlertDescription>
+          <AlertDescription>{t('sources.revokeHint')}</AlertDescription>
         </Alert>
       )}
       <ErrorNotice error={oauthState.error} provider={provider} />
-      <ErrorNotice error={syncState.error} provider={provider} title="Sync not started" />
+      <ErrorNotice error={syncState.error} provider={provider} title={t('sources.syncNotStarted')} />
       <ErrorNotice error={validateState.error} provider={provider} />
       <ErrorNotice error={updateState.error} provider={provider} />
       <ErrorNotice error={disconnectState.error} provider={provider} />
@@ -661,6 +708,7 @@ function SourceItem({
  * convenience: the backend checks both on every request.
  */
 export function SourcesCard({ kbId, canManageKb }: { kbId: string; canManageKb: boolean }) {
+  const { t } = useI18n();
   const canManage = useHasPermission(PERMISSIONS.dataSourcesManage) && canManageKb;
   const canSync = useHasPermission(PERMISSIONS.dataSourcesSync) && canManageKb;
   const canReadJobs = useHasPermission(PERMISSIONS.jobsRead);
@@ -670,7 +718,7 @@ export function SourcesCard({ kbId, canManageKb }: { kbId: string; canManageKb: 
   return (
     <Card>
       <CardHeader pb={0}>
-        <Heading size="md">External sources</Heading>
+        <Heading size="md">{t('sources.title')}</Heading>
       </CardHeader>
       <CardBody>
         <Stack spacing={4}>
@@ -680,12 +728,12 @@ export function SourcesCard({ kbId, canManageKb }: { kbId: string; canManageKb: 
           {sources.isError && (
             <ErrorNotice
               error={sources.error}
-              provider={PROVIDERS.google_drive}
-              title="Cannot load sources"
+              provider={providerOf('google_drive', t)}
+              title={t('sources.loadFailed')}
             />
           )}
           {sources.data !== undefined && external.length === 0 && (
-            <Text color="gray.500">No external sources yet.</Text>
+            <Text color="gray.500">{t('sources.empty')}</Text>
           )}
           {external.map((source, index) => (
             <Stack key={source.id} spacing={4}>

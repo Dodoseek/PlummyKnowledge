@@ -71,7 +71,7 @@ describe('ForgotPasswordPage', () => {
     });
     renderAt('/forgot-password');
     await askFor('ada');
-    expect(await screen.findByText('Enter a valid email.')).toBeInTheDocument();
+    expect(await screen.findByText('Enter a valid email address.')).toBeInTheDocument();
   });
 });
 
@@ -143,7 +143,7 @@ describe('ResetPasswordPage', () => {
     });
     renderAt(`/reset-password#token=${TOKEN}`);
     await choose('short');
-    expect(await screen.findByText('Too short.')).toBeInTheDocument();
+    expect(await screen.findByText('Password must be at least 12 characters long.')).toBeInTheDocument();
     expect(screen.getByLabelText(/^New password/)).toBeInTheDocument();
   });
 });

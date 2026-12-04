@@ -20,6 +20,7 @@ import {
 } from '@chakra-ui/react';
 import { useState } from 'react';
 
+import { useI18n, type Translate } from '../../i18n/context';
 import { toApiError } from '../../shared/api/errors';
 import { ApiErrorAlert } from '../../shared/components/ApiErrorAlert';
 import { PageSpinner } from '../../shared/components/PageSpinner';
@@ -40,8 +41,11 @@ const OUTCOMES: AuditOutcome[] = ['success', 'denied', 'failure'];
 const OUTCOME_COLORS: Record<AuditOutcome, string> = { success: 'green', denied: 'orange', failure: 'red' };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-function actor(event: AuditEvent): string {
-  return event.actor_user_id === null ? event.actor_type : `user ${event.actor_user_id.slice(0, 8)}`;
+/** Action, actor and target types and details are identifiers of the API and stay untranslated. */
+function actor(event: AuditEvent, t: Translate): string {
+  return event.actor_user_id === null
+    ? event.actor_type
+    : t('audit.user', { id: event.actor_user_id.slice(0, 8) });
 }
 
 function target(event: AuditEvent): string {
@@ -55,6 +59,7 @@ function details(event: AuditEvent): string {
 }
 
 function AuditList() {
+  const { t, formatDateTime } = useI18n();
   const pager = useCursorPager();
   const [action, setAction] = useState('');
   const [actorId, setActorId] = useState('');
@@ -83,13 +88,13 @@ function AuditList() {
 
   return (
     <Stack spacing={6}>
-      <Heading size="lg">Audit log</Heading>
+      <Heading size="lg">{t('audit.title')}</Heading>
       <Card>
         <CardBody>
           <Stack spacing={4}>
             <HStack align="flex-end" flexWrap="wrap" rowGap={2}>
               <FormControl maxW="56">
-                <FormLabel fontSize="sm">Action</FormLabel>
+                <FormLabel fontSize="sm">{t('audit.action')}</FormLabel>
                 <Input
                   size="sm"
                   placeholder="auth.login.failed"
@@ -100,7 +105,7 @@ function AuditList() {
                 />
               </FormControl>
               <FormControl maxW="72" isInvalid={trimmedActor !== '' && !UUID.test(trimmedActor)}>
-                <FormLabel fontSize="sm">Actor user ID</FormLabel>
+                <FormLabel fontSize="sm">{t('audit.actorId')}</FormLabel>
                 <Input
                   size="sm"
                   value={actorId}
@@ -110,7 +115,7 @@ function AuditList() {
                 />
               </FormControl>
               <FormControl maxW="40">
-                <FormLabel fontSize="sm">Outcome</FormLabel>
+                <FormLabel fontSize="sm">{t('audit.outcome')}</FormLabel>
                 <Select
                   size="sm"
                   value={outcome}
@@ -118,16 +123,16 @@ function AuditList() {
                     filter(setOutcome)(event.target.value as AuditOutcome | '');
                   }}
                 >
-                  <option value="">All outcomes</option>
+                  <option value="">{t('audit.allOutcomes')}</option>
                   {OUTCOMES.map((value) => (
                     <option key={value} value={value}>
-                      {value}
+                      {t(`auditOutcome.${value}`)}
                     </option>
                   ))}
                 </Select>
               </FormControl>
               <FormControl maxW="56">
-                <FormLabel fontSize="sm">From</FormLabel>
+                <FormLabel fontSize="sm">{t('audit.from')}</FormLabel>
                 <Input
                   size="sm"
                   type="datetime-local"
@@ -138,7 +143,7 @@ function AuditList() {
                 />
               </FormControl>
               <FormControl maxW="56">
-                <FormLabel fontSize="sm">To</FormLabel>
+                <FormLabel fontSize="sm">{t('audit.to')}</FormLabel>
                 <Input
                   size="sm"
                   type="datetime-local"
@@ -151,7 +156,7 @@ function AuditList() {
             </HStack>
             {events.isLoading && <PageSpinner />}
             {events.isError && (
-              <ApiErrorAlert error={toApiError(events.error)} title="Cannot load the audit log" />
+              <ApiErrorAlert error={toApiError(events.error)} title={t('audit.loadFailed')} />
             )}
             {events.data !== undefined && (
               <>
@@ -159,28 +164,30 @@ function AuditList() {
                   <Table size="sm">
                     <Thead>
                       <Tr>
-                        <Th>Time</Th>
-                        <Th>Action</Th>
-                        <Th>Outcome</Th>
-                        <Th>Actor</Th>
-                        <Th>Target</Th>
-                        <Th>Details</Th>
-                        <Th>IP address</Th>
+                        <Th>{t('audit.time')}</Th>
+                        <Th>{t('audit.action')}</Th>
+                        <Th>{t('audit.outcome')}</Th>
+                        <Th>{t('audit.actor')}</Th>
+                        <Th>{t('audit.target')}</Th>
+                        <Th>{t('audit.details')}</Th>
+                        <Th>{t('audit.ip')}</Th>
                       </Tr>
                     </Thead>
                     <Tbody>
                       {events.data.items.map((event) => (
                         <Tr key={event.id} data-testid="audit-row">
-                          <Td>{new Date(event.created_at).toLocaleString()}</Td>
+                          <Td>{formatDateTime(event.created_at)}</Td>
                           <Td>
                             <Text as="code" fontSize="xs">
                               {event.action}
                             </Text>
                           </Td>
                           <Td>
-                            <Badge colorScheme={OUTCOME_COLORS[event.outcome]}>{event.outcome}</Badge>
+                            <Badge colorScheme={OUTCOME_COLORS[event.outcome]}>
+                              {t(`auditOutcome.${event.outcome}`)}
+                            </Badge>
                           </Td>
-                          <Td>{actor(event)}</Td>
+                          <Td>{actor(event, t)}</Td>
                           <Td>{target(event)}</Td>
                           <Td whiteSpace="normal" fontSize="xs">
                             {details(event)}
@@ -191,7 +198,7 @@ function AuditList() {
                     </Tbody>
                   </Table>
                 </TableContainer>
-                {events.data.items.length === 0 && <Text color="gray.500">No events match.</Text>}
+                {events.data.items.length === 0 && <Text color="gray.500">{t('audit.noMatch')}</Text>}
                 <Pager pager={pager} nextCursor={events.data.next_cursor} />
               </>
             )}

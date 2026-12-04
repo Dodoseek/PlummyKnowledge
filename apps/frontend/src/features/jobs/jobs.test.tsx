@@ -169,7 +169,7 @@ describe('jobs page', () => {
     await screen.findByText(/Document 0190a000/);
     await user.click(screen.getByRole('tab', { name: 'Sync' }));
     expect(await screen.findByText(/Source 0190a000 · incremental/)).toBeInTheDocument();
-    expect(screen.getByText('added 2')).toBeInTheDocument();
+    expect(screen.getByText('2 added')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Stop' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
     await user.selectOptions(screen.getByRole('combobox', { name: 'Status' }), 'running');

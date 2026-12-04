@@ -1,7 +1,9 @@
+import type { MessageKey } from '../../i18n/catalogs';
 import type { Conversation } from '../chat/chatApi';
 
 export interface ConversationGroup {
-  label: string;
+  /** Catalog key of the section title. */
+  label: MessageKey;
   items: Conversation[];
 }
 
@@ -14,21 +16,27 @@ function startOfDay(date: Date): number {
 /** The sidebar sections by the last message (local time); the list keeps the order of the API (newest first). */
 export function groupConversations(items: Conversation[], now: Date = new Date()): ConversationGroup[] {
   const today = startOfDay(now);
-  const labels = ['Today', 'Yesterday', 'Previous 7 days', 'Previous 30 days', 'Older'] as const;
-  const buckets = new Map<string, Conversation[]>(labels.map((label) => [label, []]));
+  const labels = [
+    'shell.group.today',
+    'shell.group.yesterday',
+    'shell.group.week',
+    'shell.group.month',
+    'shell.group.older',
+  ] as const;
+  const buckets = new Map<MessageKey, Conversation[]>(labels.map((label) => [label, []]));
   for (const conversation of items) {
     const time = new Date(conversation.last_message_at).getTime();
     const label = Number.isNaN(time)
-      ? 'Older'
+      ? 'shell.group.older'
       : time >= today
-        ? 'Today'
+        ? 'shell.group.today'
         : time >= today - DAY
-          ? 'Yesterday'
+          ? 'shell.group.yesterday'
           : time >= today - 7 * DAY
-            ? 'Previous 7 days'
+            ? 'shell.group.week'
             : time >= today - 30 * DAY
-              ? 'Previous 30 days'
-              : 'Older';
+              ? 'shell.group.month'
+              : 'shell.group.older';
     buckets.get(label)?.push(conversation);
   }
   return labels

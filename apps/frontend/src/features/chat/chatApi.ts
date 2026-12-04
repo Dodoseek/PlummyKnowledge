@@ -1,3 +1,4 @@
+import type { Translate } from '../../i18n/context';
 import { baseApi, CONVERSATIONS_TAG, MESSAGES_TAG } from '../../shared/api/baseApi';
 import type { Page } from '../admin/adminApi';
 
@@ -151,12 +152,12 @@ export function sourceAddress(citation: Pick<Citation, 'document_id' | 'document
 }
 
 /** Where a citation points inside its document, for display. */
-export function citationPlace(citation: Citation): string | null {
+export function citationPlace(citation: Citation, t: Translate): string | null {
   const parts = [
     citation.section,
-    citation.page !== null ? `p. ${citation.page}` : null,
-    citation.sheet !== null ? `sheet ${citation.sheet}` : null,
-    citation.row !== null ? `row ${citation.row}` : null,
+    citation.page !== null ? t('place.page', { page: citation.page }) : null,
+    citation.sheet !== null ? t('place.sheet', { sheet: citation.sheet }) : null,
+    citation.row !== null ? t('place.row', { row: citation.row }) : null,
   ].filter((part): part is string => part !== null && part !== '');
   return parts.length > 0 ? parts.join(' · ') : null;
 }

@@ -1,5 +1,6 @@
 import { Navigate, Outlet, useLocation } from 'react-router';
 
+import { useI18n } from '../../i18n/context';
 import { toApiError } from '../../shared/api/errors';
 import { ErrorWithRetry } from '../../shared/components/ErrorWithRetry';
 import { PageSpinner } from '../../shared/components/PageSpinner';
@@ -11,6 +12,7 @@ import { useGetSessionQuery } from './authApi';
  * session and permissions on every request and is the security boundary, not this component.
  */
 export function RequireAuth() {
+  const { t } = useI18n();
   const location = useLocation();
   const setup = useGetSetupStatusQuery();
   const initialized = setup.data?.status === 'initialized';
@@ -23,7 +25,7 @@ export function RequireAuth() {
     return (
       <ErrorWithRetry
         error={toApiError(setup.error)}
-        title="Cannot load the application state"
+        title={t('guard.stateFailed')}
         onRetry={() => void setup.refetch()}
       />
     );
@@ -39,11 +41,7 @@ export function RequireAuth() {
       return <Navigate to={target} replace />;
     }
     return (
-      <ErrorWithRetry
-        error={error}
-        title="Cannot check your session"
-        onRetry={() => void session.refetch()}
-      />
+      <ErrorWithRetry error={error} title={t('guard.sessionFailed')} onRetry={() => void session.refetch()} />
     );
   }
   if (session.data === undefined) {

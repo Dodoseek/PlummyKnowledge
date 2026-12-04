@@ -33,8 +33,9 @@ import type { FetchBaseQueryError } from '@reduxjs/toolkit/query';
 import { useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router';
 
-import { toApiError, type ApiError } from '../../shared/api/errors';
-import { fieldErrorsByName, messageFor } from '../../shared/api/messages';
+import { useI18n, type Lookup } from '../../i18n/context';
+import { toApiError } from '../../shared/api/errors';
+import { fieldErrorMessage, fieldErrorsByName, messageFor } from '../../shared/api/messages';
 import { ApiErrorAlert } from '../../shared/components/ApiErrorAlert';
 import { PageSpinner } from '../../shared/components/PageSpinner';
 import { useListGroupsQuery, useListUsersQuery } from '../admin/adminApi';
@@ -55,17 +56,15 @@ import {
 const SEARCH_LIMIT = 10;
 
 /** A rejected field carries the precise reason; other errors map by code. */
-function errorMessage(error: FetchBaseQueryError | SerializedError): string {
+function errorMessage(error: FetchBaseQueryError | SerializedError, lookup: Lookup): string {
   const apiError = toApiError(error);
-  return apiError.fieldErrors?.[0]?.message ?? messageFor(apiError);
-}
-
-function withMessage(apiError: ApiError): ApiError {
-  return { ...apiError, message: messageFor(apiError) };
+  const field = apiError.fieldErrors?.[0];
+  return field !== undefined ? fieldErrorMessage(field, lookup) : messageFor(apiError, lookup);
 }
 
 /** Name and description, reindexing of every document and deletion. Shown to managers of the knowledge base. */
 export function KnowledgeBaseSettingsCard({ kb }: { kb: KnowledgeBase }) {
+  const { t, lookup } = useI18n();
   const navigate = useNavigate();
   // Deleting a knowledge base needs the permission, not only `manage` on it; the backend checks it again.
   const canDelete = useHasPermission(PERMISSIONS.knowledgeBasesManage);
@@ -76,7 +75,7 @@ export function KnowledgeBaseSettingsCard({ kb }: { kb: KnowledgeBase }) {
   const [description, setDescription] = useState(kb.description ?? '');
   const [saved, setSaved] = useState(false);
   const updateError = update.error === undefined ? undefined : toApiError(update.error);
-  const fields = fieldErrorsByName(updateError);
+  const fields = fieldErrorsByName(updateError, lookup);
   const otherError = updateError !== undefined && Object.keys(fields).length === 0 ? updateError : undefined;
   const actionError = reindex.error ?? remove.error;
   const dirty = name.trim() !== kb.name || description.trim() !== (kb.description ?? '');
@@ -109,14 +108,14 @@ export function KnowledgeBaseSettingsCard({ kb }: { kb: KnowledgeBase }) {
   return (
     <Card>
       <CardHeader pb={0}>
-        <Heading size="md">Settings</Heading>
+        <Heading size="md">{t('kbSettings.title')}</Heading>
       </CardHeader>
       <CardBody>
         <Stack spacing={6}>
           <form onSubmit={(event) => void onSubmit(event)} noValidate>
             <Stack spacing={4}>
               <FormControl isRequired isInvalid={fields.name !== undefined}>
-                <FormLabel>Name</FormLabel>
+                <FormLabel>{t('common.name')}</FormLabel>
                 <Input
                   value={name}
                   onChange={(event) => {
@@ -126,7 +125,7 @@ export function KnowledgeBaseSettingsCard({ kb }: { kb: KnowledgeBase }) {
                 <FormErrorMessage>{fields.name}</FormErrorMessage>
               </FormControl>
               <FormControl isInvalid={fields.description !== undefined}>
-                <FormLabel>Description</FormLabel>
+                <FormLabel>{t('common.description')}</FormLabel>
                 <Textarea
                   value={description}
                   onChange={(event) => {
@@ -134,17 +133,13 @@ export function KnowledgeBaseSettingsCard({ kb }: { kb: KnowledgeBase }) {
                   }}
                 />
                 <FormErrorMessage>{fields.description}</FormErrorMessage>
-                <FormHelperText>
-                  The embedding profile cannot change: another profile needs a new knowledge base.
-                </FormHelperText>
+                <FormHelperText>{t('kbSettings.profileFixed')}</FormHelperText>
               </FormControl>
-              {otherError !== undefined && (
-                <ApiErrorAlert error={withMessage(otherError)} title="Not saved" />
-              )}
+              {otherError !== undefined && <ApiErrorAlert error={otherError} title={t('common.notSaved')} />}
               {saved && !dirty && (
                 <Alert status="success" borderRadius="md">
                   <AlertIcon />
-                  <AlertDescription>Saved.</AlertDescription>
+                  <AlertDescription>{t('common.saved')}</AlertDescription>
                 </Alert>
               )}
               <Button
@@ -154,15 +149,14 @@ export function KnowledgeBaseSettingsCard({ kb }: { kb: KnowledgeBase }) {
                 isLoading={update.isLoading}
                 isDisabled={!dirty || name.trim() === ''}
               >
-                Save
+                {t('common.save')}
               </Button>
             </Stack>
           </form>
           <Stack spacing={2}>
-            <Text fontWeight="medium">Reindex</Text>
+            <Text fontWeight="medium">{t('kbSettings.reindex')}</Text>
             <Text fontSize="sm" color="gray.500">
-              Processes every document again from its stored file. Documents already in the queue keep their
-              job.
+              {t('kbSettings.reindexHint')}
             </Text>
             <Button
               size="sm"
@@ -171,25 +165,28 @@ export function KnowledgeBaseSettingsCard({ kb }: { kb: KnowledgeBase }) {
               isLoading={reindex.isLoading}
               onClick={() => void reindexKnowledgeBase(kb.id)}
             >
-              Reindex all documents
+              {t('kbSettings.reindexAll')}
             </Button>
             {reindex.data !== undefined && (
               <Text fontSize="sm" data-testid="reindex-result">
-                {reindex.data.jobs_created} queued, {reindex.data.already_queued} already in the queue,{' '}
-                {reindex.data.without_version} without a file.
+                {t('kbSettings.reindexResult', {
+                  queued: reindex.data.jobs_created,
+                  already: reindex.data.already_queued,
+                  withoutFile: reindex.data.without_version,
+                })}
               </Text>
             )}
           </Stack>
           {canDelete && (
             <Stack spacing={2}>
-              <Text fontWeight="medium">Delete</Text>
+              <Text fontWeight="medium">{t('kbSettings.delete')}</Text>
               <Text fontSize="sm" color="gray.500">
-                Removes the knowledge base, its documents and its search index. Assistants lose it at once.
+                {t('kbSettings.deleteHint')}
               </Text>
               <HStack>
                 <ConfirmButton
-                  label="Delete knowledge base"
-                  confirmLabel="Delete for good"
+                  label={t('kbSettings.deleteButton')}
+                  confirmLabel={t('common.deleteForGood')}
                   isLoading={remove.isLoading}
                   onConfirm={() => void onDelete()}
                 />
@@ -197,7 +194,7 @@ export function KnowledgeBaseSettingsCard({ kb }: { kb: KnowledgeBase }) {
             </Stack>
           )}
           {actionError !== undefined && (
-            <ApiErrorAlert error={withMessage(toApiError(actionError))} title="Not done" />
+            <ApiErrorAlert error={toApiError(actionError)} title={t('common.notDone')} />
           )}
         </Stack>
       </CardBody>
@@ -220,6 +217,7 @@ function PrincipalSearch({
   onAdd: (candidate: Candidate) => void;
   taken: (id: string) => boolean;
 }) {
+  const { t } = useI18n();
   const [q, setQ] = useState('');
   const term = q.trim();
   const users = useListUsersQuery({ q: term, limit: SEARCH_LIMIT }, { skip: type !== 'user' });
@@ -235,17 +233,19 @@ function PrincipalSearch({
   return (
     <Stack spacing={2}>
       <Input
-        aria-label={type === 'user' ? 'Find a user' : 'Find a group'}
-        placeholder={type === 'user' ? 'Name or email' : 'Group name'}
+        aria-label={type === 'user' ? t('kbAccess.findUser') : t('kbAccess.findGroup')}
+        placeholder={type === 'user' ? t('kbAccess.userPlaceholder') : t('kbAccess.groupPlaceholder')}
         value={q}
         onChange={(event) => {
           setQ(event.target.value);
         }}
       />
-      {result.isError && <ApiErrorAlert error={toApiError(result.error)} title="Cannot search" />}
+      {result.isError && (
+        <ApiErrorAlert error={toApiError(result.error)} title={t('kbAccess.searchFailed')} />
+      )}
       {result.data !== undefined && candidates.length === 0 && (
         <Text fontSize="sm" color="gray.500">
-          Nothing found.
+          {t('search.nothing')}
         </Text>
       )}
       <List spacing={1} data-testid="principal-candidates">
@@ -263,13 +263,13 @@ function PrincipalSearch({
               </Text>
               <Button
                 size="xs"
-                aria-label={`Add ${candidate.name}`}
+                aria-label={t('kbAccess.addNamed', { name: candidate.name })}
                 isDisabled={taken(candidate.id)}
                 onClick={() => {
                   onAdd(candidate);
                 }}
               >
-                {taken(candidate.id) ? 'Added' : 'Add'}
+                {taken(candidate.id) ? t('kbAccess.added') : t('common.add')}
               </Button>
             </HStack>
           </ListItem>
@@ -284,6 +284,7 @@ const grantKey = (grant: { principal_type: PrincipalType; principal_id: string }
 
 /** Who can read or manage the knowledge base, edited as a whole list and saved in one request. */
 export function KnowledgeBaseAccessCard({ kbId }: { kbId: string }) {
+  const { t, lookup } = useI18n();
   const access = useGetKnowledgeBaseAccessQuery(kbId);
   const [replaceAccess, replace] = useReplaceKnowledgeBaseAccessMutation();
   const canFindUsers = useHasPermission(PERMISSIONS.usersRead);
@@ -320,22 +321,19 @@ export function KnowledgeBaseAccessCard({ kbId }: { kbId: string }) {
   if (access.isLoading) {
     body = <PageSpinner />;
   } else if (access.isError) {
-    body = <ApiErrorAlert error={toApiError(access.error)} title="Cannot load access" />;
+    body = <ApiErrorAlert error={toApiError(access.error)} title={t('kbAccess.loadFailed')} />;
   } else {
     body = (
       <Stack spacing={4}>
         {grants.length === 0 ? (
-          <Text color="gray.500">
-            Nobody has access through this list. Users with the knowledge_bases.manage permission still manage
-            it.
-          </Text>
+          <Text color="gray.500">{t('kbAccess.empty')}</Text>
         ) : (
           <TableContainer>
             <Table size="sm">
               <Thead>
                 <Tr>
-                  <Th>Who</Th>
-                  <Th>Access</Th>
+                  <Th>{t('kbAccess.who')}</Th>
+                  <Th>{t('kb.access')}</Th>
                   <Th />
                 </Tr>
               </Thead>
@@ -344,7 +342,11 @@ export function KnowledgeBaseAccessCard({ kbId }: { kbId: string }) {
                   <Tr key={grantKey(grant)}>
                     <Td whiteSpace="normal">
                       <HStack>
-                        <Badge>{grant.principal_type}</Badge>
+                        <Badge>
+                          {grant.principal_type === 'user'
+                            ? t('kbAccess.principal.user')
+                            : t('kbAccess.principal.group')}
+                        </Badge>
                         <Text as="span">{grant.name}</Text>
                         {grant.email !== null && (
                           <Text as="span" color="gray.500" fontSize="sm">
@@ -356,7 +358,7 @@ export function KnowledgeBaseAccessCard({ kbId }: { kbId: string }) {
                     <Td>
                       <Select
                         size="sm"
-                        aria-label={`Access of ${grant.name}`}
+                        aria-label={t('kbAccess.accessOf', { name: grant.name })}
                         value={grant.access_level}
                         onChange={(event) => {
                           const level = event.target.value as AccessLevel;
@@ -367,8 +369,8 @@ export function KnowledgeBaseAccessCard({ kbId }: { kbId: string }) {
                           );
                         }}
                       >
-                        <option value="read">read</option>
-                        <option value="manage">manage</option>
+                        <option value="read">{t('access.read')}</option>
+                        <option value="manage">{t('access.manage')}</option>
                       </Select>
                     </Td>
                     <Td>
@@ -376,12 +378,12 @@ export function KnowledgeBaseAccessCard({ kbId }: { kbId: string }) {
                         size="sm"
                         variant="ghost"
                         colorScheme="red"
-                        aria-label={`Remove ${grant.name}`}
+                        aria-label={t('kbAccess.removeNamed', { name: grant.name })}
                         onClick={() => {
                           edit(grants.filter((item) => grantKey(item) !== grantKey(grant)));
                         }}
                       >
-                        Remove
+                        {t('common.remove')}
                       </Button>
                     </Td>
                   </Tr>
@@ -393,16 +395,16 @@ export function KnowledgeBaseAccessCard({ kbId }: { kbId: string }) {
         {canFindUsers || canFindGroups ? (
           <Stack spacing={2}>
             <FormControl>
-              <FormLabel>Add</FormLabel>
+              <FormLabel>{t('common.add')}</FormLabel>
               <Select
-                aria-label="Principal type"
+                aria-label={t('kbAccess.principalType')}
                 value={type}
                 onChange={(event) => {
                   setType(event.target.value as PrincipalType);
                 }}
               >
-                {canFindUsers && <option value="user">User</option>}
-                {canFindGroups && <option value="group">Group</option>}
+                {canFindUsers && <option value="user">{t('kbAccess.user')}</option>}
+                {canFindGroups && <option value="group">{t('kbAccess.group')}</option>}
               </Select>
             </FormControl>
             <PrincipalSearch
@@ -426,19 +428,19 @@ export function KnowledgeBaseAccessCard({ kbId }: { kbId: string }) {
           </Stack>
         ) : (
           <Text fontSize="sm" color="gray.500">
-            Adding people needs the users.read or groups.read permission.
+            {t('kbAccess.needPermission')}
           </Text>
         )}
         {replace.error !== undefined && (
           <Alert status="error" borderRadius="md" role="alert">
             <AlertIcon />
-            <AlertDescription>{errorMessage(replace.error)}</AlertDescription>
+            <AlertDescription>{errorMessage(replace.error, lookup)}</AlertDescription>
           </Alert>
         )}
         {saved && draft === null && (
           <Alert status="success" borderRadius="md">
             <AlertIcon />
-            <AlertDescription>Access saved.</AlertDescription>
+            <AlertDescription>{t('kbAccess.saved')}</AlertDescription>
           </Alert>
         )}
         <HStack>
@@ -448,7 +450,7 @@ export function KnowledgeBaseAccessCard({ kbId }: { kbId: string }) {
             isLoading={replace.isLoading}
             onClick={() => void onSave()}
           >
-            Save access
+            {t('kbAccess.save')}
           </Button>
           <Button
             variant="ghost"
@@ -458,7 +460,7 @@ export function KnowledgeBaseAccessCard({ kbId }: { kbId: string }) {
               setDraft(null);
             }}
           >
-            Discard changes
+            {t('common.discard')}
           </Button>
         </HStack>
       </Stack>
@@ -468,7 +470,7 @@ export function KnowledgeBaseAccessCard({ kbId }: { kbId: string }) {
   return (
     <Card>
       <CardHeader pb={0}>
-        <Heading size="md">Access</Heading>
+        <Heading size="md">{t('kb.access')}</Heading>
       </CardHeader>
       <CardBody>{body}</CardBody>
     </Card>

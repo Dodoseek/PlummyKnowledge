@@ -29,8 +29,10 @@ import {
 import { useState, type FormEvent } from 'react';
 import { Link as RouterLink } from 'react-router';
 
+import type { MessageKey } from '../../i18n/catalogs';
+import { useI18n } from '../../i18n/context';
 import { toApiError } from '../../shared/api/errors';
-import { fieldErrorsByName, messageFor } from '../../shared/api/messages';
+import { fieldErrorsByName } from '../../shared/api/messages';
 import { ApiErrorAlert } from '../../shared/components/ApiErrorAlert';
 import { PageSpinner } from '../../shared/components/PageSpinner';
 import { Pager } from '../admin/components';
@@ -51,15 +53,16 @@ import {
   type ProfileStatus,
 } from './providersApi';
 
-const METRICS: { value: DistanceMetric; label: string }[] = [
-  { value: 'cosine', label: 'Cosine' },
-  { value: 'inner_product', label: 'Inner product' },
-  { value: 'l2', label: 'Euclidean (L2)' },
+const METRICS: { value: DistanceMetric; label: MessageKey }[] = [
+  { value: 'cosine', label: 'metric.cosine' },
+  { value: 'inner_product', label: 'metric.inner_product' },
+  { value: 'l2', label: 'metric.l2' },
 ];
 
 const STATUSES: ProfileStatus[] = ['active', 'deprecated', 'retired'];
 
 function CreateProfileForm({ providers }: { providers: Provider[] }) {
+  const { t, lookup } = useI18n();
   const [createProfile, { isLoading, error }] = useCreateEmbeddingProfileMutation();
   const candidates = providers.filter((provider) =>
     EMBEDDING_PROVIDER_TYPES.includes(provider.provider_type),
@@ -71,7 +74,7 @@ function CreateProfileForm({ providers }: { providers: Provider[] }) {
   const [metric, setMetric] = useState<DistanceMetric>('cosine');
   const [normalize, setNormalize] = useState(false);
   const apiError = error === undefined ? undefined : toApiError(error);
-  const fields = fieldErrorsByName(apiError);
+  const fields = fieldErrorsByName(apiError, lookup);
   const selectedProvider = providerId !== '' ? providerId : (candidates[0]?.id ?? '');
 
   const onSubmit = async (event: FormEvent) => {
@@ -96,17 +99,17 @@ function CreateProfileForm({ providers }: { providers: Provider[] }) {
   return (
     <Card>
       <CardHeader pb={0}>
-        <Heading size="md">Add embedding profile</Heading>
+        <Heading size="md">{t('profiles.add')}</Heading>
       </CardHeader>
       <CardBody>
         {candidates.length === 0 ? (
-          <Text color="gray.500">Add an OpenAI, Ollama or OpenAI-compatible provider first.</Text>
+          <Text color="gray.500">{t('profiles.needProvider')}</Text>
         ) : (
           <form onSubmit={(event) => void onSubmit(event)} noValidate>
             <Stack spacing={4}>
               <SimpleGrid columns={{ base: 1, md: 2 }} spacing={4}>
                 <FormControl isRequired isInvalid={fields.name !== undefined}>
-                  <FormLabel>Name</FormLabel>
+                  <FormLabel>{t('common.name')}</FormLabel>
                   <Input
                     value={name}
                     onChange={(event) => {
@@ -116,7 +119,7 @@ function CreateProfileForm({ providers }: { providers: Provider[] }) {
                   <FormErrorMessage>{fields.name}</FormErrorMessage>
                 </FormControl>
                 <FormControl isRequired isInvalid={fields.provider_id !== undefined}>
-                  <FormLabel>Provider</FormLabel>
+                  <FormLabel>{t('sources.provider')}</FormLabel>
                   <Select
                     value={selectedProvider}
                     onChange={(event) => {
@@ -132,7 +135,7 @@ function CreateProfileForm({ providers }: { providers: Provider[] }) {
                   <FormErrorMessage>{fields.provider_id}</FormErrorMessage>
                 </FormControl>
                 <FormControl isRequired isInvalid={fields.model_id !== undefined}>
-                  <FormLabel>Model ID</FormLabel>
+                  <FormLabel>{t('provider.modelId')}</FormLabel>
                   <Input
                     value={modelId}
                     placeholder="text-embedding-3-small"
@@ -143,7 +146,7 @@ function CreateProfileForm({ providers }: { providers: Provider[] }) {
                   <FormErrorMessage>{fields.model_id}</FormErrorMessage>
                 </FormControl>
                 <FormControl isRequired isInvalid={fields.dimensions !== undefined}>
-                  <FormLabel>Dimensions</FormLabel>
+                  <FormLabel>{t('profiles.dimensions')}</FormLabel>
                   <NumberInput
                     min={1}
                     max={4000}
@@ -155,10 +158,10 @@ function CreateProfileForm({ providers }: { providers: Provider[] }) {
                     <NumberInputField />
                   </NumberInput>
                   <FormErrorMessage>{fields.dimensions}</FormErrorMessage>
-                  <FormHelperText>Use “Test” after creating to check it against the model.</FormHelperText>
+                  <FormHelperText>{t('profiles.dimensionsHint')}</FormHelperText>
                 </FormControl>
                 <FormControl>
-                  <FormLabel>Distance metric</FormLabel>
+                  <FormLabel>{t('profiles.metric')}</FormLabel>
                   <Select
                     value={metric}
                     onChange={(event) => {
@@ -167,7 +170,7 @@ function CreateProfileForm({ providers }: { providers: Provider[] }) {
                   >
                     {METRICS.map((item) => (
                       <option key={item.value} value={item.value}>
-                        {item.label}
+                        {t(item.label)}
                       </option>
                     ))}
                   </Select>
@@ -179,21 +182,17 @@ function CreateProfileForm({ providers }: { providers: Provider[] }) {
                     setNormalize(event.target.checked);
                   }}
                 >
-                  Normalize vectors
+                  {t('profiles.normalize')}
                 </Checkbox>
               </SimpleGrid>
               <Text fontSize="sm" color="gray.500">
-                Model, dimensions and metric cannot change later: a different model needs a new profile and a
-                reindex.
+                {t('profiles.immutableHint')}
               </Text>
               {apiError !== undefined && Object.keys(fields).length === 0 && (
-                <ApiErrorAlert
-                  error={{ ...apiError, message: messageFor(apiError) }}
-                  title="Profile not added"
-                />
+                <ApiErrorAlert error={apiError} title={t('profiles.notAdded')} />
               )}
               <Button type="submit" colorScheme="brand" alignSelf="flex-start" isLoading={isLoading}>
-                Add profile
+                {t('profiles.addShort')}
               </Button>
             </Stack>
           </form>
@@ -212,6 +211,7 @@ function ProfileRow({
   providerName: string;
   canManage: boolean;
 }) {
+  const { t, lookup } = useI18n();
   const [updateProfile, updateState] = useUpdateEmbeddingProfileMutation();
   const [testProfile, testState] = useTestEmbeddingProfileMutation();
   const updateError = updateState.error === undefined ? undefined : toApiError(updateState.error);
@@ -225,11 +225,11 @@ function ProfileRow({
         <Td>{providerName}</Td>
         <Td fontFamily="mono">{profile.model_id}</Td>
         <Td isNumeric>{profile.dimensions}</Td>
-        <Td>{profile.distance_metric}</Td>
+        <Td>{lookup(`metric.${profile.distance_metric}`) ?? profile.distance_metric}</Td>
         <Td>
           <Select
             size="sm"
-            aria-label={`Status of ${profile.name}`}
+            aria-label={t('profiles.statusOf', { name: profile.name })}
             value={profile.status}
             isDisabled={!canManage || profile.status === 'retired'}
             onChange={(event) => {
@@ -238,7 +238,7 @@ function ProfileRow({
           >
             {STATUSES.map((status) => (
               <option key={status} value={status}>
-                {status}
+                {t(`profileStatus.${status}`)}
               </option>
             ))}
           </Select>
@@ -246,7 +246,7 @@ function ProfileRow({
         {canManage && (
           <Td>
             <Button size="sm" isLoading={testState.isLoading} onClick={() => void testProfile(profile.id)}>
-              Test
+              {t('profiles.test')}
             </Button>
           </Td>
         )}
@@ -259,23 +259,22 @@ function ProfileRow({
                 ok={result.status === 'ok'}
                 title={
                   result.status === 'ok'
-                    ? `Vectors of ${String(result.actual_dimensions)} dimensions, as expected`
-                    : 'Embedding test failed'
+                    ? t('profiles.testOk', { dimensions: result.actual_dimensions ?? '' })
+                    : t('profiles.testFailed')
                 }
                 details={
                   result.actual_dimensions !== null && result.status !== 'ok'
-                    ? `Expected ${String(result.expected_dimensions)}, got ${String(result.actual_dimensions)}.`
+                    ? t('profiles.dimensionsMismatch', {
+                        expected: result.expected_dimensions,
+                        actual: result.actual_dimensions,
+                      })
                     : undefined
                 }
                 error={result.error}
               />
             )}
-            {testError !== undefined && (
-              <ApiErrorAlert error={{ ...testError, message: messageFor(testError) }} title="Test not run" />
-            )}
-            {updateError !== undefined && (
-              <ApiErrorAlert error={{ ...updateError, message: messageFor(updateError) }} title="Not saved" />
-            )}
+            {testError !== undefined && <ApiErrorAlert error={testError} title={t('provider.testNotRun')} />}
+            {updateError !== undefined && <ApiErrorAlert error={updateError} title={t('common.notSaved')} />}
           </Td>
         </Tr>
       )}
@@ -284,6 +283,7 @@ function ProfileRow({
 }
 
 function ProfilesList() {
+  const { t } = useI18n();
   const canManage = useHasPermission(PERMISSIONS.providersManage);
   const pager = useCursorPager();
   const profiles = useListEmbeddingProfilesQuery(pager.cursor !== undefined ? { cursor: pager.cursor } : {});
@@ -294,14 +294,14 @@ function ProfilesList() {
   return (
     <Stack spacing={6}>
       <Link as={RouterLink} to="/admin/providers" color="brand.500" fontSize="sm">
-        ← AI providers
+        {t('provider.back')}
       </Link>
-      <Heading size="lg">Embedding profiles</Heading>
+      <Heading size="lg">{t('profiles.title')}</Heading>
       <Card>
         <CardBody>
           {profiles.isLoading && <PageSpinner />}
           {profiles.isError && (
-            <ApiErrorAlert error={toApiError(profiles.error)} title="Cannot load profiles" />
+            <ApiErrorAlert error={toApiError(profiles.error)} title={t('profiles.loadFailed')} />
           )}
           {profiles.data !== undefined && (
             <Stack spacing={4}>
@@ -309,12 +309,12 @@ function ProfilesList() {
                 <Table size="sm">
                   <Thead>
                     <Tr>
-                      <Th>Name</Th>
-                      <Th>Provider</Th>
-                      <Th>Model</Th>
-                      <Th isNumeric>Dimensions</Th>
-                      <Th>Metric</Th>
-                      <Th>Status</Th>
+                      <Th>{t('common.name')}</Th>
+                      <Th>{t('sources.provider')}</Th>
+                      <Th>{t('profiles.model')}</Th>
+                      <Th isNumeric>{t('profiles.dimensions')}</Th>
+                      <Th>{t('profiles.metricShort')}</Th>
+                      <Th>{t('common.status')}</Th>
                       {canManage && <Th />}
                     </Tr>
                   </Thead>
@@ -330,7 +330,7 @@ function ProfilesList() {
                   </Tbody>
                 </Table>
               </TableContainer>
-              {profiles.data.items.length === 0 && <Text color="gray.500">No embedding profiles yet.</Text>}
+              {profiles.data.items.length === 0 && <Text color="gray.500">{t('profiles.empty')}</Text>}
               <Pager pager={pager} nextCursor={profiles.data.next_cursor} />
             </Stack>
           )}

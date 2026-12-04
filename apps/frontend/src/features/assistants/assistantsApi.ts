@@ -1,5 +1,7 @@
 import type { FetchBaseQueryError } from '@reduxjs/toolkit/query';
 
+import type { MessageKey } from '../../i18n/catalogs';
+import type { Translate } from '../../i18n/context';
 import {
   ASSISTANTS_TAG,
   baseApi,
@@ -162,19 +164,21 @@ export const {
   useListAllKnowledgeBasesQuery,
 } = assistantsApi;
 
-export function modelLabel(option: ChatModelOption): string {
-  const name = option.model.display_name ?? option.model.model_id;
-  const off = !option.model.enabled || !option.provider.enabled ? ' (disabled)' : '';
-  return `${option.provider.name} / ${name}${off}`;
+export function modelLabel(option: ChatModelOption, t: Translate): string {
+  const params = {
+    provider: option.provider.name,
+    model: option.model.display_name ?? option.model.model_id,
+  };
+  const off = !option.model.enabled || !option.provider.enabled;
+  return t(off ? 'assistantForm.modelDisabled' : 'assistantForm.model', params);
 }
 
-export function unavailabilityLabel(reason: Unavailability): string {
-  switch (reason) {
-    case 'disabled':
-      return 'Disabled';
-    case 'no_knowledge_bases':
-      return 'No knowledge bases';
-    case 'missing_kb_access':
-      return 'Not available to you: no access to all its knowledge bases';
-  }
+const UNAVAILABILITY: Record<Unavailability, MessageKey> = {
+  disabled: 'assistant.unavailable.disabled',
+  no_knowledge_bases: 'assistant.unavailable.no_knowledge_bases',
+  missing_kb_access: 'assistant.unavailable.missing_kb_access',
+};
+
+export function unavailabilityLabel(reason: Unavailability, t: Translate): string {
+  return t(UNAVAILABILITY[reason]);
 }

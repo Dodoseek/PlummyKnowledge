@@ -28,8 +28,9 @@ import {
 import { useState, type FormEvent } from 'react';
 import { Link as RouterLink, useNavigate, useParams } from 'react-router';
 
+import { useI18n } from '../../i18n/context';
 import { toApiError, type ApiError } from '../../shared/api/errors';
-import { fieldErrorsByName, messageFor } from '../../shared/api/messages';
+import { fieldErrorMessage, fieldErrorsByName, messageFor } from '../../shared/api/messages';
 import { ApiErrorAlert } from '../../shared/components/ApiErrorAlert';
 import { PageSpinner } from '../../shared/components/PageSpinner';
 import { ConfirmButton } from '../admin/components';
@@ -52,13 +53,14 @@ import {
 } from './providersApi';
 
 function DetailsCard({ provider, canManage }: { provider: Provider; canManage: boolean }) {
+  const { t, lookup } = useI18n();
   const toast = useToast();
   const [updateProvider, { isLoading, error }] = useUpdateProviderMutation();
   const [name, setName] = useState(provider.name);
   const [baseUrl, setBaseUrl] = useState(provider.base_url);
   const [timeout, setTimeoutSeconds] = useState(String(provider.settings.timeout_seconds));
   const apiError = error === undefined ? undefined : toApiError(error);
-  const fields = fieldErrorsByName(apiError);
+  const fields = fieldErrorsByName(apiError, lookup);
 
   const onSave = async (event: FormEvent) => {
     event.preventDefault();
@@ -69,7 +71,7 @@ function DetailsCard({ provider, canManage }: { provider: Provider; canManage: b
         base_url: baseUrl.trim(),
         settings: { timeout_seconds: Number(timeout) },
       }).unwrap();
-      toast({ status: 'success', title: 'Provider saved' });
+      toast({ status: 'success', title: t('provider.saved') });
     } catch {
       // Shown below.
     }
@@ -78,14 +80,14 @@ function DetailsCard({ provider, canManage }: { provider: Provider; canManage: b
   return (
     <Card>
       <CardHeader pb={0}>
-        <Heading size="md">Settings</Heading>
+        <Heading size="md">{t('provider.settings')}</Heading>
       </CardHeader>
       <CardBody>
         <form onSubmit={(event) => void onSave(event)} noValidate>
           <Stack spacing={4}>
             <SimpleGrid columns={{ base: 1, md: 2 }} spacing={4}>
               <FormControl isInvalid={fields.name !== undefined} isReadOnly={!canManage}>
-                <FormLabel>Name</FormLabel>
+                <FormLabel>{t('common.name')}</FormLabel>
                 <Input
                   value={name}
                   onChange={(event) => {
@@ -95,7 +97,7 @@ function DetailsCard({ provider, canManage }: { provider: Provider; canManage: b
                 <FormErrorMessage>{fields.name}</FormErrorMessage>
               </FormControl>
               <FormControl isInvalid={fields.timeout_seconds !== undefined} isReadOnly={!canManage}>
-                <FormLabel>Timeout, seconds</FormLabel>
+                <FormLabel>{t('provider.timeout')}</FormLabel>
                 <NumberInput
                   min={1}
                   max={600}
@@ -113,7 +115,7 @@ function DetailsCard({ provider, canManage }: { provider: Provider; canManage: b
                 isReadOnly={!canManage}
                 gridColumn="1 / -1"
               >
-                <FormLabel>Base URL</FormLabel>
+                <FormLabel>{t('providers.baseUrl')}</FormLabel>
                 <Input
                   value={baseUrl}
                   onChange={(event) => {
@@ -121,17 +123,17 @@ function DetailsCard({ provider, canManage }: { provider: Provider; canManage: b
                   }}
                 />
                 <FormErrorMessage>
-                  {apiError?.code === 'endpoint_not_allowed' ? messageFor(apiError) : fields.base_url}
+                  {apiError?.code === 'endpoint_not_allowed' ? messageFor(apiError, lookup) : fields.base_url}
                 </FormErrorMessage>
               </FormControl>
             </SimpleGrid>
             {apiError !== undefined && Object.keys(fields).length === 0 && (
-              <ApiErrorAlert error={{ ...apiError, message: messageFor(apiError) }} title="Not saved" />
+              <ApiErrorAlert error={apiError} title={t('common.notSaved')} />
             )}
             {canManage && (
               <HStack>
                 <Button type="submit" colorScheme="brand" isLoading={isLoading}>
-                  Save
+                  {t('common.save')}
                 </Button>
                 <Switch
                   isChecked={provider.enabled}
@@ -139,7 +141,7 @@ function DetailsCard({ provider, canManage }: { provider: Provider; canManage: b
                     void updateProvider({ id: provider.id, enabled: event.target.checked });
                   }}
                 >
-                  Enabled
+                  {t('provider.enabledSwitch')}
                 </Switch>
               </HStack>
             )}
@@ -151,6 +153,7 @@ function DetailsCard({ provider, canManage }: { provider: Provider; canManage: b
 }
 
 function KeyCard({ provider }: { provider: Provider }) {
+  const { t, lookup } = useI18n();
   const toast = useToast();
   const [updateProvider, { isLoading, reset }] = useUpdateProviderMutation();
   // Write-only: kept in this component only and cleared after saving.
@@ -163,7 +166,10 @@ function KeyCard({ provider }: { provider: Provider }) {
     try {
       await updateProvider({ id: provider.id, api_key: value }).unwrap();
       setApiKey('');
-      toast({ status: 'success', title: value === null ? 'Key removed' : 'Key replaced' });
+      toast({
+        status: 'success',
+        title: value === null ? t('provider.keyRemoved') : t('provider.keyReplaced'),
+      });
     } catch (caught) {
       setError(toApiError(caught as Parameters<typeof toApiError>[0]));
     } finally {
@@ -174,12 +180,12 @@ function KeyCard({ provider }: { provider: Provider }) {
   return (
     <Card>
       <CardHeader pb={0}>
-        <Heading size="md">API key</Heading>
+        <Heading size="md">{t('providers.apiKey')}</Heading>
       </CardHeader>
       <CardBody>
         <Stack spacing={4}>
           <HStack>
-            <Text>Current key:</Text>
+            <Text>{t('provider.currentKey')}</Text>
             <KeySummary provider={provider} />
           </HStack>
           <form
@@ -193,8 +199,8 @@ function KeyCard({ provider }: { provider: Provider }) {
               <FormControl isInvalid={(error?.fieldErrors ?? []).length > 0}>
                 <Input
                   type="password"
-                  aria-label="New API key"
-                  placeholder={provider.has_secret ? 'Enter a new key to replace it' : 'Enter a key'}
+                  aria-label={t('provider.newKey')}
+                  placeholder={provider.has_secret ? t('provider.newKeyReplace') : t('provider.enterKey')}
                   autoComplete="off"
                   spellCheck={false}
                   value={apiKey}
@@ -202,23 +208,25 @@ function KeyCard({ provider }: { provider: Provider }) {
                     setApiKey(event.target.value);
                   }}
                 />
-                <FormErrorMessage>{error?.fieldErrors?.[0]?.message}</FormErrorMessage>
+                <FormErrorMessage>
+                  {error?.fieldErrors?.[0] !== undefined && fieldErrorMessage(error.fieldErrors[0], lookup)}
+                </FormErrorMessage>
               </FormControl>
               <Button type="submit" isLoading={isLoading} isDisabled={apiKey === ''} flexShrink={0}>
-                {provider.has_secret ? 'Replace key' : 'Set key'}
+                {provider.has_secret ? t('provider.replaceKey') : t('provider.setKey')}
               </Button>
             </HStack>
           </form>
           {provider.has_secret && !keyRequired && (
             <ConfirmButton
-              label="Remove key"
-              confirmLabel="Remove the key"
+              label={t('provider.removeKey')}
+              confirmLabel={t('provider.removeKeyConfirm')}
               onConfirm={() => void save(null)}
               isLoading={isLoading}
             />
           )}
           {error !== undefined && (error.fieldErrors ?? []).length === 0 && (
-            <ApiErrorAlert error={{ ...error, message: messageFor(error) }} title="Key not changed" />
+            <ApiErrorAlert error={error} title={t('provider.keyNotChanged')} />
           )}
         </Stack>
       </CardBody>
@@ -235,22 +243,23 @@ function ConnectionCard({
   canManage: boolean;
   onResult: (result: ConnectionTestResult) => void;
 }) {
+  const { t, formatDateTime } = useI18n();
   const [testProvider, { data, isLoading, error }] = useTestProviderMutation();
   const apiError = error === undefined ? undefined : toApiError(error);
 
   return (
     <Card>
       <CardHeader pb={0}>
-        <Heading size="md">Connection</Heading>
+        <Heading size="md">{t('provider.connection')}</Heading>
       </CardHeader>
       <CardBody>
         <Stack spacing={4}>
           <HStack>
-            <Text>Last test:</Text>
+            <Text>{t('provider.lastTest')}</Text>
             <LastTestBadge lastTest={provider.last_test} />
             {provider.last_test !== null && (
               <Text color="gray.500" fontSize="sm">
-                {new Date(provider.last_test.tested_at).toLocaleString()}
+                {formatDateTime(provider.last_test.tested_at)}
                 {provider.last_test.error_code !== null && ` · ${provider.last_test.error_code}`}
               </Text>
             )}
@@ -266,22 +275,26 @@ function ConnectionCard({
                   .catch(() => undefined);
               }}
             >
-              Test connection
+              {t('provider.test')}
             </Button>
           )}
           {data !== undefined && (
             <TestOutcome
               ok={data.status === 'ok'}
               title={
-                data.status === 'ok' ? `Connected in ${String(data.latency_ms)} ms` : 'Connection failed'
+                data.status === 'ok'
+                  ? t('provider.connectedIn', { ms: data.latency_ms })
+                  : t('provider.connectionFailed')
               }
-              details={data.status === 'ok' ? `${String(data.models.length)} models available.` : undefined}
+              details={
+                data.status === 'ok'
+                  ? t('provider.modelsAvailable', { count: data.models.length })
+                  : undefined
+              }
               error={data.error}
             />
           )}
-          {apiError !== undefined && (
-            <ApiErrorAlert error={{ ...apiError, message: messageFor(apiError) }} title="Test not run" />
-          )}
+          {apiError !== undefined && <ApiErrorAlert error={apiError} title={t('provider.testNotRun')} />}
         </Stack>
       </CardBody>
     </Card>
@@ -297,6 +310,7 @@ function ModelsCard({
   canManage: boolean;
   suggestions: string[];
 }) {
+  const { t, lookup } = useI18n();
   const models = useListModelsQuery(provider.id);
   const [createModel, createState] = useCreateModelMutation();
   const [updateModel] = useUpdateModelMutation();
@@ -304,7 +318,7 @@ function ModelsCard({
   const [modelId, setModelId] = useState('');
   const [displayName, setDisplayName] = useState('');
   const createError = createState.error === undefined ? undefined : toApiError(createState.error);
-  const fields = fieldErrorsByName(createError);
+  const fields = fieldErrorsByName(createError, lookup);
 
   const onAdd = async (event: FormEvent) => {
     event.preventDefault();
@@ -325,21 +339,23 @@ function ModelsCard({
   return (
     <Card>
       <CardHeader pb={0}>
-        <Heading size="md">Chat models</Heading>
+        <Heading size="md">{t('provider.chatModels')}</Heading>
       </CardHeader>
       <CardBody>
         <Stack spacing={4}>
           {models.isLoading && <PageSpinner />}
-          {models.isError && <ApiErrorAlert error={toApiError(models.error)} title="Cannot load models" />}
-          {models.data?.items.length === 0 && <Text color="gray.500">No models configured.</Text>}
+          {models.isError && (
+            <ApiErrorAlert error={toApiError(models.error)} title={t('provider.modelsFailed')} />
+          )}
+          {models.data?.items.length === 0 && <Text color="gray.500">{t('provider.noModels')}</Text>}
           {models.data !== undefined && models.data.items.length > 0 && (
             <TableContainer>
               <Table size="sm">
                 <Thead>
                   <Tr>
-                    <Th>Model ID</Th>
-                    <Th>Display name</Th>
-                    <Th>Enabled</Th>
+                    <Th>{t('provider.modelId')}</Th>
+                    <Th>{t('provider.displayName')}</Th>
+                    <Th>{t('provider.enabledSwitch')}</Th>
                     {canManage && <Th />}
                   </Tr>
                 </Thead>
@@ -350,7 +366,7 @@ function ModelsCard({
                       <Td>{model.display_name ?? '—'}</Td>
                       <Td>
                         <Switch
-                          aria-label={`Enable ${model.model_id}`}
+                          aria-label={t('provider.enableModel', { model: model.model_id })}
                           isChecked={model.enabled}
                           isDisabled={!canManage}
                           onChange={(event) => {
@@ -365,8 +381,8 @@ function ModelsCard({
                       {canManage && (
                         <Td>
                           <ConfirmButton
-                            label="Remove"
-                            confirmLabel="Remove model"
+                            label={t('common.remove')}
+                            confirmLabel={t('provider.removeModel')}
                             onConfirm={() => void deleteModel({ providerId: provider.id, id: model.id })}
                           />
                         </Td>
@@ -383,8 +399,8 @@ function ModelsCard({
                 <HStack align="flex-start">
                   <FormControl isInvalid={fields.model_id !== undefined}>
                     <Input
-                      aria-label="Model ID"
-                      placeholder="Model ID"
+                      aria-label={t('provider.modelId')}
+                      placeholder={t('provider.modelId')}
                       list="provider-model-suggestions"
                       value={modelId}
                       onChange={(event) => {
@@ -394,15 +410,15 @@ function ModelsCard({
                     <FormErrorMessage>{fields.model_id}</FormErrorMessage>
                   </FormControl>
                   <Input
-                    aria-label="Display name"
-                    placeholder="Display name (optional)"
+                    aria-label={t('provider.displayName')}
+                    placeholder={t('provider.displayNameOptional')}
                     value={displayName}
                     onChange={(event) => {
                       setDisplayName(event.target.value);
                     }}
                   />
                   <Button type="submit" colorScheme="brand" isLoading={createState.isLoading} flexShrink={0}>
-                    Add model
+                    {t('provider.addModel')}
                   </Button>
                 </HStack>
                 <datalist id="provider-model-suggestions">
@@ -411,10 +427,7 @@ function ModelsCard({
                   ))}
                 </datalist>
                 {createError !== undefined && Object.keys(fields).length === 0 && (
-                  <ApiErrorAlert
-                    error={{ ...createError, message: messageFor(createError) }}
-                    title="Model not added"
-                  />
+                  <ApiErrorAlert error={createError} title={t('provider.modelNotAdded')} />
                 )}
               </Stack>
             </form>
@@ -426,6 +439,7 @@ function ModelsCard({
 }
 
 function ProviderDetail({ providerId }: { providerId: string }) {
+  const { t, lookup } = useI18n();
   const navigate = useNavigate();
   const canManage = useHasPermission(PERMISSIONS.providersManage);
   const provider = useGetProviderQuery(providerId);
@@ -435,27 +449,27 @@ function ProviderDetail({ providerId }: { providerId: string }) {
 
   if (provider.isLoading) return <PageSpinner />;
   if (provider.isError || provider.data === undefined) {
-    return <ApiErrorAlert error={toApiError(provider.error)} title="Cannot load the provider" />;
+    return <ApiErrorAlert error={toApiError(provider.error)} title={t('provider.loadFailed')} />;
   }
   const data = provider.data;
 
   return (
     <Stack spacing={6}>
       <Link as={RouterLink} to="/admin/providers" color="brand.500" fontSize="sm">
-        ← AI providers
+        {t('provider.back')}
       </Link>
       <HStack justify="space-between" align="flex-start">
         <Stack spacing={1}>
           <Heading size="lg">{data.name}</Heading>
           <HStack>
-            <Text color="gray.500">{providerTypeLabel(data.provider_type)}</Text>
+            <Text color="gray.500">{providerTypeLabel(data.provider_type, lookup)}</Text>
             <EnabledBadge enabled={data.enabled} />
           </HStack>
         </Stack>
         {canManage && (
           <ConfirmButton
-            label="Delete provider"
-            confirmLabel="Delete provider"
+            label={t('provider.delete')}
+            confirmLabel={t('provider.delete')}
             isLoading={deleteState.isLoading}
             onConfirm={() => {
               void deleteProvider(data.id)
@@ -466,9 +480,7 @@ function ProviderDetail({ providerId }: { providerId: string }) {
           />
         )}
       </HStack>
-      {deleteError !== undefined && (
-        <ApiErrorAlert error={{ ...deleteError, message: messageFor(deleteError) }} title="Not deleted" />
-      )}
+      {deleteError !== undefined && <ApiErrorAlert error={deleteError} title={t('common.notDeleted')} />}
       <DetailsCard key={data.updated_at} provider={data} canManage={canManage} />
       {canManage && <KeyCard provider={data} />}
       <ConnectionCard

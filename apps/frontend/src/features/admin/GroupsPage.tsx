@@ -21,8 +21,9 @@ import {
 import { useState, type FormEvent } from 'react';
 import { Link as RouterLink, useNavigate } from 'react-router';
 
+import { useI18n } from '../../i18n/context';
 import { toApiError } from '../../shared/api/errors';
-import { fieldErrorsByName, messageFor } from '../../shared/api/messages';
+import { fieldErrorsByName } from '../../shared/api/messages';
 import { ApiErrorAlert } from '../../shared/components/ApiErrorAlert';
 import { PageSpinner } from '../../shared/components/PageSpinner';
 import { PERMISSIONS, useHasPermission } from '../auth/permissions';
@@ -32,11 +33,12 @@ import { Pager } from './components';
 import { useCursorPager } from './useCursorPager';
 
 function CreateGroupForm() {
+  const { t, lookup } = useI18n();
   const navigate = useNavigate();
   const [createGroup, { isLoading, error }] = useCreateGroupMutation();
   const [name, setName] = useState('');
   const apiError = error === undefined ? undefined : toApiError(error);
-  const fields = fieldErrorsByName(apiError);
+  const fields = fieldErrorsByName(apiError, lookup);
 
   const onSubmit = async (event: FormEvent) => {
     event.preventDefault();
@@ -55,8 +57,8 @@ function CreateGroupForm() {
         <HStack align="flex-start">
           <FormControl isInvalid={fields.name !== undefined}>
             <Input
-              aria-label="New group name"
-              placeholder="New group name"
+              aria-label={t('groups.newName')}
+              placeholder={t('groups.newName')}
               value={name}
               onChange={(event) => {
                 setName(event.target.value);
@@ -65,11 +67,11 @@ function CreateGroupForm() {
             <FormErrorMessage>{fields.name}</FormErrorMessage>
           </FormControl>
           <Button type="submit" colorScheme="brand" isLoading={isLoading} flexShrink={0}>
-            Create group
+            {t('groups.create')}
           </Button>
         </HStack>
         {apiError !== undefined && fields.name === undefined && (
-          <ApiErrorAlert error={{ ...apiError, message: messageFor(apiError) }} title="Group not created" />
+          <ApiErrorAlert error={apiError} title={t('groups.notCreated')} />
         )}
       </Stack>
     </form>
@@ -77,6 +79,7 @@ function CreateGroupForm() {
 }
 
 function GroupsList() {
+  const { t } = useI18n();
   const canManage = useHasPermission(PERMISSIONS.groupsManage);
   const pager = useCursorPager();
   const [search, setSearch] = useState('');
@@ -85,7 +88,7 @@ function GroupsList() {
 
   return (
     <Stack spacing={6}>
-      <Heading size="lg">Groups</Heading>
+      <Heading size="lg">{t('groups.title')}</Heading>
       {canManage && <CreateGroupForm />}
       <Card>
         <CardBody>
@@ -99,27 +102,29 @@ function GroupsList() {
             >
               <HStack>
                 <Input
-                  aria-label="Search groups"
-                  placeholder="Search by name"
+                  aria-label={t('groups.searchLabel')}
+                  placeholder={t('groups.searchPlaceholder')}
                   value={search}
                   onChange={(event) => {
                     setSearch(event.target.value);
                   }}
                 />
-                <Button type="submit">Search</Button>
+                <Button type="submit">{t('common.search')}</Button>
               </HStack>
             </form>
             {groups.isLoading && <PageSpinner />}
-            {groups.isError && <ApiErrorAlert error={toApiError(groups.error)} title="Cannot load groups" />}
+            {groups.isError && (
+              <ApiErrorAlert error={toApiError(groups.error)} title={t('groups.loadFailed')} />
+            )}
             {groups.data !== undefined && (
               <>
                 <TableContainer>
                   <Table size="sm">
                     <Thead>
                       <Tr>
-                        <Th>Name</Th>
-                        <Th>Description</Th>
-                        <Th isNumeric>Members</Th>
+                        <Th>{t('common.name')}</Th>
+                        <Th>{t('common.description')}</Th>
+                        <Th isNumeric>{t('groups.members')}</Th>
                       </Tr>
                     </Thead>
                     <Tbody>
@@ -139,7 +144,7 @@ function GroupsList() {
                     </Tbody>
                   </Table>
                 </TableContainer>
-                {groups.data.items.length === 0 && <Text color="gray.500">No groups yet.</Text>}
+                {groups.data.items.length === 0 && <Text color="gray.500">{t('groups.empty')}</Text>}
                 <Pager pager={pager} nextCursor={groups.data.next_cursor} />
               </>
             )}

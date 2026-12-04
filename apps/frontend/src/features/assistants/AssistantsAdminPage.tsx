@@ -16,6 +16,7 @@ import {
 } from '@chakra-ui/react';
 import { Link as RouterLink, useNavigate } from 'react-router';
 
+import { useI18n } from '../../i18n/context';
 import { toApiError } from '../../shared/api/errors';
 import { ApiErrorAlert } from '../../shared/components/ApiErrorAlert';
 import { PageSpinner } from '../../shared/components/PageSpinner';
@@ -28,16 +29,17 @@ import { useCreateAssistantMutation, useListAssistantsQuery } from './assistants
 import { AvailabilityBadge } from './components';
 
 function CreateAssistantCard() {
+  const { t } = useI18n();
   const navigate = useNavigate();
   const [createAssistant, { isLoading, error }] = useCreateAssistantMutation();
   return (
     <Card>
       <CardHeader pb={0}>
-        <Heading size="md">New assistant</Heading>
+        <Heading size="md">{t('assistants.new')}</Heading>
       </CardHeader>
       <CardBody>
         <AssistantForm
-          submitLabel="Create assistant"
+          submitLabel={t('assistants.create')}
           isLoading={isLoading}
           error={error}
           onSubmit={(body) => {
@@ -55,25 +57,26 @@ function CreateAssistantCard() {
 }
 
 function AssistantsTable() {
+  const { t, lookup } = useI18n();
   const pager = useCursorPager();
   const list = useListAssistantsQuery(pager.cursor !== undefined ? { cursor: pager.cursor } : {});
   if (list.isLoading) return <PageSpinner />;
   if (list.isError || list.data === undefined) {
-    return <ApiErrorAlert error={toApiError(list.error)} title="Cannot load assistants" />;
+    return <ApiErrorAlert error={toApiError(list.error)} title={t('assistants.loadFailed')} />;
   }
   return (
     <Stack spacing={4}>
       {list.data.items.length === 0 ? (
-        <Text color="gray.500">No assistants yet.</Text>
+        <Text color="gray.500">{t('assistants.empty')}</Text>
       ) : (
         <TableContainer>
           <Table size="sm">
             <Thead>
               <Tr>
-                <Th>Name</Th>
-                <Th>Status</Th>
-                <Th isNumeric>Knowledge bases</Th>
-                <Th>For you</Th>
+                <Th>{t('common.name')}</Th>
+                <Th>{t('common.status')}</Th>
+                <Th isNumeric>{t('assistants.knowledgeBases')}</Th>
+                <Th>{t('assistants.forYou')}</Th>
               </Tr>
             </Thead>
             <Tbody>
@@ -88,7 +91,7 @@ function AssistantsTable() {
                       {assistant.name}
                     </Link>
                   </Td>
-                  <Td>{assistant.status}</Td>
+                  <Td>{lookup(`assistantStatus.${assistant.status}`) ?? assistant.status}</Td>
                   <Td isNumeric>{assistant.knowledge_base_ids.length}</Td>
                   <Td whiteSpace="normal">
                     <AvailabilityBadge assistant={assistant} />
@@ -105,15 +108,13 @@ function AssistantsTable() {
 }
 
 export function AssistantsAdminPage() {
+  const { t } = useI18n();
   return (
     <RequirePermission permission={PERMISSIONS.assistantsManage}>
       <Stack spacing={6}>
         <Stack spacing={2}>
-          <Heading size="lg">Assistants</Heading>
-          <Text color="gray.500">
-            Who can use an assistant follows from access to all of its knowledge bases; it is checked on every
-            request.
-          </Text>
+          <Heading size="lg">{t('assistants.title')}</Heading>
+          <Text color="gray.500">{t('assistants.adminSubtitle')}</Text>
         </Stack>
         <Card>
           <CardBody>

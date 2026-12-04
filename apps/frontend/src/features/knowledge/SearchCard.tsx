@@ -20,20 +20,23 @@ import {
 } from '@chakra-ui/react';
 import { useState, type FormEvent } from 'react';
 
+import type { MessageKey } from '../../i18n/catalogs';
+import { useI18n } from '../../i18n/context';
 import { toApiError } from '../../shared/api/errors';
-import { fieldErrorsByName, messageFor } from '../../shared/api/messages';
+import { fieldErrorsByName } from '../../shared/api/messages';
 import { ApiErrorAlert } from '../../shared/components/ApiErrorAlert';
 import { hitLocation } from './format';
 import { useSearchKnowledgeBaseMutation, type SearchHit, type SearchMode } from './knowledgeApi';
 
-const MODES: { value: SearchMode; label: string }[] = [
-  { value: 'hybrid', label: 'Hybrid' },
-  { value: 'keyword', label: 'Keywords' },
-  { value: 'vector', label: 'Meaning' },
+const MODES: { value: SearchMode; label: MessageKey }[] = [
+  { value: 'hybrid', label: 'search.mode.hybrid' },
+  { value: 'keyword', label: 'search.mode.keyword' },
+  { value: 'vector', label: 'search.mode.vector' },
 ];
 
 function Hit({ hit }: { hit: SearchHit }) {
-  const location = hitLocation(hit);
+  const { t } = useI18n();
+  const location = hitLocation(hit, t);
   return (
     <Box borderWidth="1px" borderRadius="md" p={3} data-testid="search-hit">
       <HStack justify="space-between" align="flex-start" spacing={3}>
@@ -48,8 +51,12 @@ function Hit({ hit }: { hit: SearchHit }) {
           )}
         </Stack>
         <HStack spacing={1} flexShrink={0}>
-          {hit.keyword_rank !== null && <Badge colorScheme="purple">keywords #{hit.keyword_rank}</Badge>}
-          {hit.vector_rank !== null && <Badge colorScheme="blue">meaning #{hit.vector_rank}</Badge>}
+          {hit.keyword_rank !== null && (
+            <Badge colorScheme="purple">{t('search.keywordRank', { rank: hit.keyword_rank })}</Badge>
+          )}
+          {hit.vector_rank !== null && (
+            <Badge colorScheme="blue">{t('search.vectorRank', { rank: hit.vector_rank })}</Badge>
+          )}
         </HStack>
       </HStack>
       {/* Document text is untrusted: plain text only, never HTML or Markdown. */}
@@ -61,11 +68,12 @@ function Hit({ hit }: { hit: SearchHit }) {
 }
 
 export function SearchCard({ kbId }: { kbId: string }) {
+  const { t, lookup } = useI18n();
   const [search, state] = useSearchKnowledgeBaseMutation();
   const [query, setQuery] = useState('');
   const [mode, setMode] = useState<SearchMode>('hybrid');
   const apiError = state.error === undefined ? undefined : toApiError(state.error);
-  const queryError = fieldErrorsByName(apiError).query;
+  const queryError = fieldErrorsByName(apiError, lookup).query;
 
   const onSubmit = (event: FormEvent) => {
     event.preventDefault();
@@ -76,18 +84,18 @@ export function SearchCard({ kbId }: { kbId: string }) {
   return (
     <Card>
       <CardHeader pb={0}>
-        <Heading size="md">Search</Heading>
+        <Heading size="md">{t('search.title')}</Heading>
       </CardHeader>
       <CardBody>
         <Stack spacing={4}>
           <form onSubmit={onSubmit} noValidate role="search">
             <HStack align="flex-end" spacing={3} flexWrap="wrap">
               <FormControl flex="1" minW="16rem" isInvalid={queryError !== undefined}>
-                <FormLabel>Query</FormLabel>
+                <FormLabel>{t('search.query')}</FormLabel>
                 <Input
                   value={query}
                   maxLength={1000}
-                  placeholder="What do the documents say about…"
+                  placeholder={t('search.placeholder')}
                   onChange={(event) => {
                     setQuery(event.target.value);
                   }}
@@ -95,7 +103,7 @@ export function SearchCard({ kbId }: { kbId: string }) {
                 {queryError !== undefined && <FormErrorMessage>{queryError}</FormErrorMessage>}
               </FormControl>
               <FormControl w="auto">
-                <FormLabel>Mode</FormLabel>
+                <FormLabel>{t('search.mode')}</FormLabel>
                 <Select
                   value={mode}
                   onChange={(event) => {
@@ -104,7 +112,7 @@ export function SearchCard({ kbId }: { kbId: string }) {
                 >
                   {MODES.map((item) => (
                     <option key={item.value} value={item.value}>
-                      {item.label}
+                      {t(item.label)}
                     </option>
                   ))}
                 </Select>
@@ -115,25 +123,23 @@ export function SearchCard({ kbId }: { kbId: string }) {
                 isLoading={state.isLoading}
                 isDisabled={query.trim() === ''}
               >
-                Search
+                {t('search.submit')}
               </Button>
             </HStack>
           </form>
           {apiError !== undefined && queryError === undefined && (
-            <ApiErrorAlert error={{ ...apiError, message: messageFor(apiError) }} title="Search failed" />
+            <ApiErrorAlert error={apiError} title={t('search.failed')} />
           )}
           {state.data !== undefined && (
             <Stack spacing={3}>
               {state.data.keyword_query_empty && state.data.mode !== 'vector' && (
                 <Alert status="info" borderRadius="md">
                   <AlertIcon />
-                  <AlertDescription>
-                    The query has only common words, so no keyword matches were looked for.
-                  </AlertDescription>
+                  <AlertDescription>{t('search.commonWords')}</AlertDescription>
                 </Alert>
               )}
               {state.data.items.length === 0 ? (
-                <Text color="gray.500">Nothing found.</Text>
+                <Text color="gray.500">{t('search.nothing')}</Text>
               ) : (
                 state.data.items.map((hit) => <Hit key={hit.chunk_id} hit={hit} />)
               )}

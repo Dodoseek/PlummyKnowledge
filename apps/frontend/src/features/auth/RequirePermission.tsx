@@ -1,6 +1,7 @@
 import { Alert, AlertDescription, AlertIcon } from '@chakra-ui/react';
 import type { ReactNode } from 'react';
 
+import { useI18n } from '../../i18n/context';
 import { useHasPermission } from './permissions';
 
 /**
@@ -8,11 +9,12 @@ import { useHasPermission } from './permissions';
  * backend rejects the requests anyway (`403 permission_denied`).
  */
 export function RequirePermission({ permission, children }: { permission: string; children: ReactNode }) {
+  const { t } = useI18n();
   if (!useHasPermission(permission)) {
     return (
       <Alert status="warning" borderRadius="md" role="alert">
         <AlertIcon />
-        <AlertDescription>You do not have permission to view this page.</AlertDescription>
+        <AlertDescription>{t('guard.noPermission')}</AlertDescription>
       </Alert>
     );
   }

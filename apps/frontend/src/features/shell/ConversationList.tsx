@@ -32,11 +32,13 @@ import {
   type Conversation,
 } from '../chat/chatApi';
 import { groupConversations } from './conversationGroups';
+import { useI18n } from '../../i18n/context';
 
 /** The backend limit for a title (API_CONTRACTS.md §2.13). */
 const TITLE_MAX = 200;
 
 function RenameInput({ conversation, onDone }: { conversation: Conversation; onDone: () => void }) {
+  const { t } = useI18n();
   const [rename, renaming] = useRenameConversationMutation();
   const [title, setTitle] = useState(conversation.title);
   const done = useRef(false);
@@ -67,7 +69,7 @@ function RenameInput({ conversation, onDone }: { conversation: Conversation; onD
     <Input
       size="sm"
       autoFocus
-      aria-label="Chat title"
+      aria-label={t('chats.titleInput')}
       value={title}
       maxLength={TITLE_MAX}
       isDisabled={renaming.isLoading}
@@ -95,6 +97,7 @@ function ConversationRow({
   onRename: () => void;
   onDelete: () => void;
 }) {
+  const { t } = useI18n();
   return (
     <Flex
       role="group"
@@ -127,7 +130,7 @@ function ConversationRow({
         <MenuButton
           as={IconButton}
           icon={<MoreIcon />}
-          aria-label={`Options for ${conversation.title}`}
+          aria-label={t('chats.options', { title: conversation.title })}
           size="xs"
           variant="ghost"
           mr={1}
@@ -137,9 +140,9 @@ function ConversationRow({
           _expanded={{ opacity: 1 }}
         />
         <MenuList minW="160px">
-          <MenuItem onClick={onRename}>Rename</MenuItem>
+          <MenuItem onClick={onRename}>{t('common.rename')}</MenuItem>
           <MenuItem onClick={onDelete} color="red.500">
-            Delete
+            {t('common.delete')}
           </MenuItem>
         </MenuList>
       </Menu>
@@ -156,6 +159,7 @@ function DeleteDialog({
   onClose: () => void;
   onDeleted: (id: string) => void;
 }) {
+  const { t } = useI18n();
   const cancel = useRef<HTMLButtonElement>(null);
   const [remove, removal] = useDeleteConversationMutation();
   const close = () => {
@@ -166,16 +170,18 @@ function DeleteDialog({
     <AlertDialog isOpen={conversation !== null} leastDestructiveRef={cancel} onClose={close} isCentered>
       <AlertDialogOverlay>
         <AlertDialogContent borderRadius="2xl" mx={4}>
-          <AlertDialogHeader fontSize="lg">Delete chat?</AlertDialogHeader>
+          <AlertDialogHeader fontSize="lg">{t('chats.deleteTitle')}</AlertDialogHeader>
           <AlertDialogBody>
             <Stack spacing={3}>
-              <Text>“{conversation?.title}” will be deleted for good. This cannot be undone.</Text>
-              {removal.isError && <ApiErrorAlert error={toApiError(removal.error)} title="Cannot delete" />}
+              <Text>{t('chats.deleteText', { title: conversation?.title ?? '' })}</Text>
+              {removal.isError && (
+                <ApiErrorAlert error={toApiError(removal.error)} title={t('chats.deleteFailed')} />
+              )}
             </Stack>
           </AlertDialogBody>
           <AlertDialogFooter gap={3}>
             <Button ref={cancel} variant="ghost" onClick={close}>
-              Cancel
+              {t('common.cancel')}
             </Button>
             <Button
               colorScheme="red"
@@ -191,7 +197,7 @@ function DeleteDialog({
                   .catch(() => undefined);
               }}
             >
-              Delete
+              {t('common.delete')}
             </Button>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -211,6 +217,7 @@ export function ConversationList({
   activeId: string | undefined;
   onNavigate: () => void;
 }) {
+  const { t } = useI18n();
   const navigate = useNavigate();
   const list = useListConversationsQuery({});
   const [editing, setEditing] = useState<string | null>(null);
@@ -225,22 +232,22 @@ export function ConversationList({
     );
   }
   if (list.isError) {
-    return <ApiErrorAlert error={toApiError(list.error)} title="Cannot load chats" />;
+    return <ApiErrorAlert error={toApiError(list.error)} title={t('chats.loadFailed')} />;
   }
   if (groups.length === 0) {
     return (
       <Text fontSize="sm" color="fg.subtle" px={3} py={2}>
-        No previous chats yet.
+        {t('chats.empty')}
       </Text>
     );
   }
   return (
-    <Box as="nav" aria-label="Chats">
+    <Box as="nav" aria-label={t('chats.nav')}>
       <Stack spacing={4}>
         {groups.map((group) => (
           <Stack key={group.label} spacing={0.5}>
             <Text fontSize="xs" fontWeight={700} color="fg.subtle" px={3} pb={1}>
-              {group.label}
+              {t(group.label)}
             </Text>
             {group.items.map((conversation) =>
               editing === conversation.id ? (

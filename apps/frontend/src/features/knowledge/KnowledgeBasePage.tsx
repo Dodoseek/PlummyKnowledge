@@ -31,13 +31,14 @@ import { useRef, useState, type FormEvent } from 'react';
 import { Link as RouterLink, useParams } from 'react-router';
 
 import { toApiError } from '../../shared/api/errors';
-import { messageFor } from '../../shared/api/messages';
+import { fieldErrorMessage, messageFor } from '../../shared/api/messages';
 import { ApiErrorAlert } from '../../shared/components/ApiErrorAlert';
 import { PageSpinner } from '../../shared/components/PageSpinner';
 import { ConfirmButton, Pager } from '../admin/components';
 import { PERMISSIONS, useHasPermission } from '../auth/permissions';
 import { SourcesCard } from '../sources/SourcesCard';
 import { useCursorPager, type CursorPager } from '../admin/useCursorPager';
+import { useI18n } from '../../i18n/context';
 import { AccessBadge, DocumentStatusBadge, IndexingSummary } from './components';
 import { formatBytes, ingestionErrorMessage } from './format';
 import { KnowledgeBaseAccessCard, KnowledgeBaseSettingsCard } from './KnowledgeBaseSettings';
@@ -63,6 +64,7 @@ interface UploadFailure {
 }
 
 function UploadCard({ kbId }: { kbId: string }) {
+  const { t, lookup } = useI18n();
   const [uploadDocument] = useUploadDocumentMutation();
   const input = useRef<HTMLInputElement>(null);
   const [files, setFiles] = useState<File[]>([]);
@@ -83,7 +85,8 @@ function UploadCard({ kbId }: { kbId: string }) {
       } catch (error) {
         const apiError = toApiError(error as FetchBaseQueryError | SerializedError);
         // A field error (empty file) carries the precise reason; other errors map by code.
-        const message = apiError.fieldErrors?.[0]?.message ?? messageFor(apiError);
+        const field = apiError.fieldErrors?.[0];
+        const message = field !== undefined ? fieldErrorMessage(field, lookup) : messageFor(apiError, lookup);
         setFailures((list) => [...list, { filename: file.name, message }]);
       }
     }
@@ -95,13 +98,13 @@ function UploadCard({ kbId }: { kbId: string }) {
   return (
     <Card>
       <CardHeader pb={0}>
-        <Heading size="md">Upload documents</Heading>
+        <Heading size="md">{t('upload.title')}</Heading>
       </CardHeader>
       <CardBody>
         <form onSubmit={(event) => void onSubmit(event)} noValidate>
           <Stack spacing={4}>
             <FormControl>
-              <FormLabel>Files</FormLabel>
+              <FormLabel>{t('upload.files')}</FormLabel>
               <Input
                 ref={input}
                 type="file"
@@ -112,16 +115,12 @@ function UploadCard({ kbId }: { kbId: string }) {
                   setFiles(Array.from(event.target.files ?? []));
                 }}
               />
-              <FormHelperText>
-                PDF, DOCX, XLSX, TXT, CSV or Markdown. The type is checked by the server from the content.
-              </FormHelperText>
+              <FormHelperText>{t('upload.hint')}</FormHelperText>
             </FormControl>
             {uploaded > 0 && !busy && (
               <Alert status="success" borderRadius="md">
                 <AlertIcon />
-                <AlertDescription>
-                  {uploaded === 1 ? '1 file queued' : `${String(uploaded)} files queued`} for processing.
-                </AlertDescription>
+                <AlertDescription>{t('upload.queued', { count: uploaded })}</AlertDescription>
               </Alert>
             )}
             {failures.length > 0 && (
@@ -146,7 +145,7 @@ function UploadCard({ kbId }: { kbId: string }) {
               isLoading={busy}
               isDisabled={files.length === 0}
             >
-              Upload
+              {t('upload.submit')}
             </Button>
           </Stack>
         </form>
@@ -164,6 +163,8 @@ function DocumentRow({
   kbId: string;
   canManage: boolean;
 }) {
+  const i18n = useI18n();
+  const { t, lookup, formatDateTime } = i18n;
   const [deleteDocument, deleteState] = useDeleteDocumentMutation();
   const [reindexDocument, reindexState] = useReindexDocumentMutation();
   const version = document.latest_version;
@@ -181,12 +182,12 @@ function DocumentRow({
           <DocumentStatusBadge status={document.processing_status} />
           {errorCode != null && (
             <Text fontSize="sm" color="red.600" whiteSpace="normal">
-              {ingestionErrorMessage(errorCode)}
+              {ingestionErrorMessage(errorCode, lookup)}
             </Text>
           )}
         </Td>
-        <Td isNumeric>{version !== null ? formatBytes(version.size_bytes) : '—'}</Td>
-        <Td>{new Date(document.created_at).toLocaleString()}</Td>
+        <Td isNumeric>{version !== null ? formatBytes(version.size_bytes, i18n) : '—'}</Td>
+        <Td>{formatDateTime(document.created_at)}</Td>
         {canManage && (
           <Td>
             <HStack>
@@ -197,12 +198,12 @@ function DocumentRow({
                   isLoading={reindexState.isLoading}
                   onClick={() => void reindexDocument({ kbId, id: document.id })}
                 >
-                  Reindex
+                  {t('docs.reindex')}
                 </Button>
               )}
               <ConfirmButton
-                label="Delete"
-                confirmLabel="Delete document"
+                label={t('common.delete')}
+                confirmLabel={t('docs.deleteConfirm')}
                 isLoading={deleteState.isLoading}
                 onConfirm={() => void deleteDocument({ kbId, id: document.id })}
               />
@@ -213,7 +214,7 @@ function DocumentRow({
       {apiError !== undefined && (
         <Tr>
           <Td colSpan={canManage ? 5 : 4} whiteSpace="normal">
-            <ApiErrorAlert error={{ ...apiError, message: messageFor(apiError) }} title="Not done" />
+            <ApiErrorAlert error={apiError} title={t('common.notDone')} />
           </Td>
         </Tr>
       )}
@@ -237,31 +238,32 @@ function DocumentsCard({
     error?: FetchBaseQueryError | SerializedError | undefined;
   };
 }) {
+  const { t } = useI18n();
   const items = documents.data?.items ?? [];
 
   return (
     <Card>
       <CardHeader pb={0}>
-        <Heading size="md">Documents</Heading>
+        <Heading size="md">{t('docs.title')}</Heading>
       </CardHeader>
       <CardBody>
         {documents.isLoading && <PageSpinner />}
         {documents.isError && (
-          <ApiErrorAlert error={toApiError(documents.error)} title="Cannot load documents" />
+          <ApiErrorAlert error={toApiError(documents.error)} title={t('docs.loadFailed')} />
         )}
         {documents.data !== undefined && (
           <Stack spacing={4}>
             {items.length === 0 ? (
-              <Text color="gray.500">No documents yet.</Text>
+              <Text color="gray.500">{t('docs.empty')}</Text>
             ) : (
               <TableContainer>
                 <Table size="sm">
                   <Thead>
                     <Tr>
-                      <Th>File</Th>
-                      <Th>Status</Th>
-                      <Th isNumeric>Size</Th>
-                      <Th>Uploaded</Th>
+                      <Th>{t('docs.file')}</Th>
+                      <Th>{t('docs.status')}</Th>
+                      <Th isNumeric>{t('docs.size')}</Th>
+                      <Th>{t('docs.uploaded')}</Th>
                       {canManage && <Th />}
                     </Tr>
                   </Thead>
@@ -282,6 +284,7 @@ function DocumentsCard({
 }
 
 export function KnowledgeBasePage() {
+  const { t } = useI18n();
   const { kbId = '' } = useParams();
   const pager = useCursorPager();
   const canReadSources = useHasPermission(PERMISSIONS.dataSourcesRead);
@@ -303,9 +306,9 @@ export function KnowledgeBasePage() {
     return (
       <Stack spacing={4}>
         <Link as={RouterLink} to="/knowledge-bases" color="brand.500" fontSize="sm">
-          ← Knowledge bases
+          {t('kb.back')}
         </Link>
-        <ApiErrorAlert error={toApiError(kb.error)} title="Knowledge base not available" />
+        <ApiErrorAlert error={toApiError(kb.error)} title={t('kb.unavailable')} />
       </Stack>
     );
   }
@@ -315,7 +318,7 @@ export function KnowledgeBasePage() {
   return (
     <Stack spacing={6}>
       <Link as={RouterLink} to="/knowledge-bases" color="brand.500" fontSize="sm">
-        ← Knowledge bases
+        {t('kb.back')}
       </Link>
       <Stack spacing={2}>
         <HStack spacing={3}>

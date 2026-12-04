@@ -1,6 +1,7 @@
 import { Button, Card, CardBody, Heading, SimpleGrid, Stack, Text } from '@chakra-ui/react';
 import { Link as RouterLink } from 'react-router';
 
+import { useI18n } from '../../i18n/context';
 import { toApiError } from '../../shared/api/errors';
 import { ApiErrorAlert } from '../../shared/components/ApiErrorAlert';
 import { PageSpinner } from '../../shared/components/PageSpinner';
@@ -13,6 +14,7 @@ import { useListAssistantsQuery } from './assistantsApi';
  * assistants.manage; managers also get the others, which are configured on the admin page.
  */
 export function AssistantsPage() {
+  const { t } = useI18n();
   const pager = useCursorPager();
   const list = useListAssistantsQuery(pager.cursor !== undefined ? { cursor: pager.cursor } : {});
 
@@ -20,16 +22,13 @@ export function AssistantsPage() {
   if (list.isLoading) {
     body = <PageSpinner />;
   } else if (list.isError || list.data === undefined) {
-    body = <ApiErrorAlert error={toApiError(list.error)} title="Cannot load assistants" />;
+    body = <ApiErrorAlert error={toApiError(list.error)} title={t('assistants.loadFailed')} />;
   } else {
     const available = list.data.items.filter((assistant) => assistant.availability.available);
     body = (
       <Stack spacing={4}>
         {available.length === 0 ? (
-          <Text color="gray.500">
-            No assistant is available to you. An assistant appears here once you have access to all of its
-            knowledge bases.
-          </Text>
+          <Text color="gray.500">{t('assistants.noneAvailable')}</Text>
         ) : (
           <SimpleGrid columns={{ base: 1, md: 2 }} spacing={4}>
             {available.map((assistant) => (
@@ -50,7 +49,7 @@ export function AssistantsPage() {
                       alignSelf="flex-start"
                       mt={2}
                     >
-                      Start chat
+                      {t('assistants.startChat')}
                     </Button>
                   </Stack>
                 </CardBody>
@@ -66,8 +65,8 @@ export function AssistantsPage() {
   return (
     <Stack spacing={6}>
       <Stack spacing={2}>
-        <Heading size="lg">Assistants</Heading>
-        <Text color="gray.500">Assistants answer from the knowledge bases you have access to.</Text>
+        <Heading size="lg">{t('assistants.title')}</Heading>
+        <Text color="gray.500">{t('assistants.subtitle')}</Text>
       </Stack>
       {body}
     </Stack>

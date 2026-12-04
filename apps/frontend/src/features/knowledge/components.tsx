@@ -1,31 +1,42 @@
 import { Badge, HStack, Text } from '@chakra-ui/react';
 
+import type { MessageKey } from '../../i18n/catalogs';
+import { useI18n } from '../../i18n/context';
 import type { AccessLevel, DocumentStatus, KnowledgeBase } from './knowledgeApi';
 
-const STATUS: Record<DocumentStatus, { label: string; color: string }> = {
-  pending: { label: 'queued', color: 'gray' },
-  processing: { label: 'processing', color: 'blue' },
-  indexed: { label: 'indexed', color: 'green' },
-  failed: { label: 'failed', color: 'red' },
-  skipped: { label: 'skipped', color: 'yellow' },
+const STATUS: Record<DocumentStatus, { label: MessageKey; color: string }> = {
+  pending: { label: 'docStatus.pending', color: 'gray' },
+  processing: { label: 'docStatus.processing', color: 'blue' },
+  indexed: { label: 'docStatus.indexed', color: 'green' },
+  failed: { label: 'docStatus.failed', color: 'red' },
+  skipped: { label: 'docStatus.skipped', color: 'yellow' },
 };
 
 export function DocumentStatusBadge({ status }: { status: DocumentStatus }) {
+  const { t } = useI18n();
   const { label, color } = STATUS[status];
-  return <Badge colorScheme={color}>{label}</Badge>;
+  return <Badge colorScheme={color}>{t(label)}</Badge>;
 }
 
 export function AccessBadge({ level }: { level: AccessLevel }) {
-  return <Badge colorScheme={level === 'manage' ? 'purple' : 'gray'}>{level}</Badge>;
+  const { t } = useI18n();
+  return (
+    <Badge colorScheme={level === 'manage' ? 'purple' : 'gray'}>
+      {level === 'manage' ? t('access.manage') : t('access.read')}
+    </Badge>
+  );
 }
 
 export function IndexingSummary({ indexing }: { indexing: KnowledgeBase['indexing'] }) {
+  const { t } = useI18n();
   return (
     <HStack spacing={3} fontSize="sm">
-      <Text>{indexing.documents_total} total</Text>
-      <Text color="green.600">{indexing.indexed} indexed</Text>
-      {indexing.processing > 0 && <Text color="blue.600">{indexing.processing} in progress</Text>}
-      {indexing.failed > 0 && <Text color="red.600">{indexing.failed} failed</Text>}
+      <Text>{t('indexing.total', { count: indexing.documents_total })}</Text>
+      <Text color="green.600">{t('indexing.indexed', { count: indexing.indexed })}</Text>
+      {indexing.processing > 0 && (
+        <Text color="blue.600">{t('indexing.processing', { count: indexing.processing })}</Text>
+      )}
+      {indexing.failed > 0 && <Text color="red.600">{t('indexing.failed', { count: indexing.failed })}</Text>}
     </HStack>
   );
 }

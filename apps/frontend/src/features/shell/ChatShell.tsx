@@ -11,6 +11,7 @@ import {
 import { useState } from 'react';
 import { Link as RouterLink, Outlet } from 'react-router';
 
+import { useI18n } from '../../i18n/context';
 import { EditIcon, MenuIcon } from '../../shared/components/icons';
 import { Logo } from '../../shared/components/Logo';
 import { PERMISSIONS, useHasPermission } from '../auth/permissions';
@@ -22,6 +23,7 @@ import { Sidebar } from './Sidebar';
  * narrow screen the sidebar slides in over the page.
  */
 export function ChatShell() {
+  const { t } = useI18n();
   const narrow = useBreakpointValue({ base: true, md: false }, { fallback: 'md' }) ?? false;
   const [collapsed, setCollapsed] = useState(readSidebarCollapsed);
   const drawer = useDisclosure();
@@ -39,7 +41,7 @@ export function ChatShell() {
       {!narrow && (
         <Box
           as="aside"
-          aria-label="Sidebar"
+          aria-label={t('shell.sidebar')}
           w={collapsed ? '64px' : '260px'}
           flexShrink={0}
           bg="bg.sidebar"
@@ -53,7 +55,7 @@ export function ChatShell() {
       {narrow && (
         <Drawer isOpen={drawer.isOpen} onClose={drawer.onClose} placement="left">
           <DrawerOverlay />
-          <DrawerContent maxW="300px" bg="bg.sidebar" aria-label="Sidebar">
+          <DrawerContent maxW="300px" bg="bg.sidebar" aria-label={t('shell.sidebar')}>
             <Sidebar collapsed={false} drawer onToggle={drawer.onClose} onNavigate={drawer.onClose} />
           </DrawerContent>
         </Drawer>
@@ -70,13 +72,18 @@ export function ChatShell() {
             borderColor="border.subtle"
             flexShrink={0}
           >
-            <IconButton aria-label="Open menu" icon={<MenuIcon />} variant="ghost" onClick={drawer.onOpen} />
+            <IconButton
+              aria-label={t('shell.openMenu')}
+              icon={<MenuIcon />}
+              variant="ghost"
+              onClick={drawer.onOpen}
+            />
             <Logo />
             {canChat ? (
               <IconButton
                 as={RouterLink}
                 to="/chat"
-                aria-label="New chat"
+                aria-label={t('shell.newChat')}
                 icon={<EditIcon />}
                 variant="ghost"
               />

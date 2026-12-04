@@ -242,6 +242,7 @@ apps/backend/
 apps/frontend/src/
 ├── main.tsx
 ├── app/                          # providers (Redux, Chakra), store, routes, theme
+├── i18n/                         # I18nProvider, useI18n, каталоги locales/<tag>.json, переключатель языка
 ├── shared/                       # api (baseApi RTK Query, нормализация ошибок), config (env), components
 ├── features/health/              # healthApi (readiness), SystemStatusCard (на странице /admin)
 ├── features/shell/               # ChatShell: боковая панель (новый чат, диалоги, меню аккаунта), SecondaryLayout
@@ -652,6 +653,13 @@ sequenceDiagram
   `/viewer/documents/{id}/versions/{vid}?chunk={cid}`, а не внешнюю ссылку Drive/SharePoint (§5); маршрут строится
   из проверенных UUID, текст документа показывается только как текст, backend проверяет доступ на каждом открытии.
 - Loading/error/empty states и accessibility обязательны (§13 Фаза 8).
+- Локализация ([ADR-029](adr/0029-interface-localization.md)): собственный слой `src/i18n/` на `Intl` без
+  зависимостей — `I18nProvider`, `useI18n()` (`t`, `lookup`, форматирование дат и чисел), каталоги
+  `i18n/locales/<tag>.json` находятся при сборке (новый язык — новый файл), ключи типизированы по `en.json`.
+  Язык: `Session.user.locale` → `localStorage` (`plummy.locale`) → `navigator.languages` → английский; выбор
+  после входа сохраняется `PATCH /auth/me`. Ошибки API переводятся по `code` (`error.*`, `fieldError.*`),
+  английский `detail` сервера — запасной текст. Тест `i18n/catalogs.test.ts` сверяет ключи, плейсхолдеры и
+  плюральные формы всех каталогов.
 - Frontend **не является security boundary** (§5): скрытие кнопок — UX, не защита.
 - **[Proposed]** Типы DTO генерируются из OpenAPI-схемы FastAPI, чтобы контракт не расходился.
 

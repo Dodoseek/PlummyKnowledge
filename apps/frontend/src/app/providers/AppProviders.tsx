@@ -2,6 +2,7 @@ import { ChakraProvider } from '@chakra-ui/react';
 import { useState, type ReactNode } from 'react';
 import { Provider as ReduxProvider } from 'react-redux';
 
+import { I18nProvider } from '../../i18n/I18nProvider';
 import { makeStore, type AppStore } from '../store/store';
 import { theme } from '../theme';
 
@@ -15,7 +16,9 @@ export function AppProviders({ children, store }: AppProvidersProps) {
   const [appStore] = useState(() => store ?? makeStore());
   return (
     <ReduxProvider store={appStore}>
-      <ChakraProvider theme={theme}>{children}</ChakraProvider>
+      <I18nProvider>
+        <ChakraProvider theme={theme}>{children}</ChakraProvider>
+      </I18nProvider>
     </ReduxProvider>
   );
 }

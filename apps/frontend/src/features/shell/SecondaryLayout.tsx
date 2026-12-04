@@ -1,11 +1,13 @@
 import { Box, Container, Link } from '@chakra-ui/react';
 import { Link as RouterLink, Outlet } from 'react-router';
 
+import { useI18n } from '../../i18n/context';
 import { ArrowBackIcon } from '../../shared/components/icons';
 import { PERMISSIONS, useHasPermission } from '../auth/permissions';
 
 /** Pages opened from the account menu (account, documents, administration): scrollable, with a way back. */
 export function SecondaryLayout() {
+  const { t } = useI18n();
   const canChat = useHasPermission(PERMISSIONS.chatUse);
   return (
     <Box flex="1" overflowY="auto">
@@ -22,7 +24,7 @@ export function SecondaryLayout() {
             mb={6}
           >
             <ArrowBackIcon boxSize={4} />
-            Back to chat
+            {t('shell.backToChat')}
           </Link>
         )}
         <Outlet />

@@ -89,7 +89,14 @@ export async function* streamChat(
   });
   if (!response.ok) throw await problemOf(response);
   if (response.body === null || !response.headers.get('Content-Type')?.startsWith('text/event-stream')) {
-    throw new ChatRequestError({ kind: 'parse', message: 'The server sent an unexpected response.' }, {});
+    throw new ChatRequestError(
+      {
+        kind: 'parse',
+        message: 'The server sent an unexpected response.',
+        messageKey: 'error.unexpectedResponse',
+      },
+      {},
+    );
   }
   for await (const event of readSse(response.body)) {
     if (!KNOWN.has(event.event)) continue;

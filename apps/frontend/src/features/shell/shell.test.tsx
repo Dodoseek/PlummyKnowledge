@@ -100,11 +100,11 @@ describe('conversation groups', () => {
       at,
     );
     expect(groups.map((group) => [group.label, group.items.map((item) => item.id)])).toEqual([
-      ['Today', ['a', 'b']],
-      ['Yesterday', ['c']],
-      ['Previous 7 days', ['d']],
-      ['Previous 30 days', ['e']],
-      ['Older', ['f', 'g']],
+      ['shell.group.today', ['a', 'b']],
+      ['shell.group.yesterday', ['c']],
+      ['shell.group.week', ['d']],
+      ['shell.group.month', ['e']],
+      ['shell.group.older', ['f', 'g']],
     ]);
   });
 

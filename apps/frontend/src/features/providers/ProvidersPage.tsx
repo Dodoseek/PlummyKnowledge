@@ -26,6 +26,7 @@ import {
 import { useState, type FormEvent } from 'react';
 import { Link as RouterLink, useNavigate } from 'react-router';
 
+import { useI18n } from '../../i18n/context';
 import { toApiError, type ApiError } from '../../shared/api/errors';
 import { fieldErrorsByName, messageFor } from '../../shared/api/messages';
 import { ApiErrorAlert } from '../../shared/components/ApiErrorAlert';
@@ -45,6 +46,7 @@ import {
 } from './providersApi';
 
 function CreateProviderForm() {
+  const { t, lookup } = useI18n();
   const navigate = useNavigate();
   const [createProvider, { isLoading, reset }] = useCreateProviderMutation();
   const [name, setName] = useState('');
@@ -53,7 +55,7 @@ function CreateProviderForm() {
   // Write-only: lives in this component only, never in the store, storage or the URL.
   const [apiKey, setApiKey] = useState('');
   const [error, setError] = useState<ApiError>();
-  const fields = fieldErrorsByName(error);
+  const fields = fieldErrorsByName(error, lookup);
   const meta = PROVIDER_TYPES.find((item) => item.value === type);
 
   const onSubmit = async (event: FormEvent) => {
@@ -76,14 +78,14 @@ function CreateProviderForm() {
   return (
     <Card>
       <CardHeader pb={0}>
-        <Heading size="md">Add provider</Heading>
+        <Heading size="md">{t('providers.add')}</Heading>
       </CardHeader>
       <CardBody>
         <form onSubmit={(event) => void onSubmit(event)} noValidate autoComplete="off">
           <Stack spacing={4}>
             <SimpleGrid columns={{ base: 1, md: 2 }} spacing={4}>
               <FormControl isRequired isInvalid={fields.name !== undefined}>
-                <FormLabel>Name</FormLabel>
+                <FormLabel>{t('common.name')}</FormLabel>
                 <Input
                   value={name}
                   onChange={(event) => {
@@ -93,7 +95,7 @@ function CreateProviderForm() {
                 <FormErrorMessage>{fields.name}</FormErrorMessage>
               </FormControl>
               <FormControl isRequired>
-                <FormLabel>Type</FormLabel>
+                <FormLabel>{t('providers.type')}</FormLabel>
                 <Select
                   value={type}
                   onChange={(event) => {
@@ -102,7 +104,7 @@ function CreateProviderForm() {
                 >
                   {PROVIDER_TYPES.map((item) => (
                     <option key={item.value} value={item.value}>
-                      {item.label}
+                      {providerTypeLabel(item.value, lookup)}
                     </option>
                   ))}
                 </Select>
@@ -111,7 +113,7 @@ function CreateProviderForm() {
                 isRequired={meta?.defaultUrl === undefined}
                 isInvalid={fields.base_url !== undefined}
               >
-                <FormLabel>Base URL</FormLabel>
+                <FormLabel>{t('providers.baseUrl')}</FormLabel>
                 <Input
                   value={baseUrl}
                   placeholder={meta?.defaultUrl ?? 'http://ollama.internal:11434'}
@@ -120,12 +122,10 @@ function CreateProviderForm() {
                   }}
                 />
                 <FormErrorMessage>{fields.base_url}</FormErrorMessage>
-                <FormHelperText>
-                  Internal addresses work only if the server operator allowlisted them.
-                </FormHelperText>
+                <FormHelperText>{t('providers.baseUrlHint')}</FormHelperText>
               </FormControl>
               <FormControl isRequired={meta?.keyRequired ?? false} isInvalid={fields.api_key !== undefined}>
-                <FormLabel>API key</FormLabel>
+                <FormLabel>{t('providers.apiKey')}</FormLabel>
                 <Input
                   type="password"
                   autoComplete="off"
@@ -136,19 +136,19 @@ function CreateProviderForm() {
                   }}
                 />
                 <FormErrorMessage>{fields.api_key}</FormErrorMessage>
-                <FormHelperText>Stored encrypted. It is never shown again.</FormHelperText>
+                <FormHelperText>{t('providers.apiKeyHint')}</FormHelperText>
               </FormControl>
             </SimpleGrid>
             {error !== undefined && Object.keys(fields).length === 0 && (
-              <ApiErrorAlert error={{ ...error, message: messageFor(error) }} title="Provider not added" />
+              <ApiErrorAlert error={error} title={t('providers.notAdded')} />
             )}
             {error?.code === 'endpoint_not_allowed' && (
               <Text fontSize="sm" color="red.500">
-                {messageFor(error)}
+                {messageFor(error, lookup)}
               </Text>
             )}
             <Button type="submit" colorScheme="brand" alignSelf="flex-start" isLoading={isLoading}>
-              Add provider
+              {t('providers.add')}
             </Button>
           </Stack>
         </form>
@@ -158,6 +158,7 @@ function CreateProviderForm() {
 }
 
 function ProvidersList() {
+  const { t, lookup } = useI18n();
   const canManage = useHasPermission(PERMISSIONS.providersManage);
   const pager = useCursorPager();
   const providers = useListProvidersQuery(pager.cursor !== undefined ? { cursor: pager.cursor } : {});
@@ -165,16 +166,16 @@ function ProvidersList() {
   return (
     <Stack spacing={6}>
       <HStack justify="space-between">
-        <Heading size="lg">AI providers</Heading>
+        <Heading size="lg">{t('providers.title')}</Heading>
         <Link as={RouterLink} to="/admin/embedding-profiles" color="brand.500">
-          Embedding profiles
+          {t('providers.embeddingProfiles')}
         </Link>
       </HStack>
       <Card>
         <CardBody>
           {providers.isLoading && <PageSpinner />}
           {providers.isError && (
-            <ApiErrorAlert error={toApiError(providers.error)} title="Cannot load providers" />
+            <ApiErrorAlert error={toApiError(providers.error)} title={t('providers.loadFailed')} />
           )}
           {providers.data !== undefined && (
             <Stack spacing={4}>
@@ -182,11 +183,11 @@ function ProvidersList() {
                 <Table size="sm">
                   <Thead>
                     <Tr>
-                      <Th>Name</Th>
-                      <Th>Type</Th>
-                      <Th>Base URL</Th>
-                      <Th>Key</Th>
-                      <Th>Status</Th>
+                      <Th>{t('common.name')}</Th>
+                      <Th>{t('providers.type')}</Th>
+                      <Th>{t('providers.baseUrl')}</Th>
+                      <Th>{t('providers.key')}</Th>
+                      <Th>{t('common.status')}</Th>
                     </Tr>
                   </Thead>
                   <Tbody>
@@ -197,7 +198,7 @@ function ProvidersList() {
                             {provider.name}
                           </Link>
                         </Td>
-                        <Td>{providerTypeLabel(provider.provider_type)}</Td>
+                        <Td>{providerTypeLabel(provider.provider_type, lookup)}</Td>
                         <Td maxW="xs" whiteSpace="normal" wordBreak="break-all">
                           {provider.base_url}
                         </Td>
@@ -215,7 +216,7 @@ function ProvidersList() {
                   </Tbody>
                 </Table>
               </TableContainer>
-              {providers.data.items.length === 0 && <Text color="gray.500">No providers yet.</Text>}
+              {providers.data.items.length === 0 && <Text color="gray.500">{t('providers.empty')}</Text>}
               <Pager pager={pager} nextCursor={providers.data.next_cursor} />
             </Stack>
           )}

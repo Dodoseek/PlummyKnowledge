@@ -1,6 +1,8 @@
 import { Avatar, HStack, Menu, MenuButton, MenuDivider, MenuItem, MenuList, Text } from '@chakra-ui/react';
 import { Link as RouterLink, useNavigate } from 'react-router';
 
+import { LanguageMenuGroup } from '../../i18n/LanguageSwitcher';
+import { useI18n } from '../../i18n/context';
 import { config } from '../../shared/config/env';
 import { FolderIcon, LogoutIcon, PersonIcon, ShieldIcon } from '../../shared/components/icons';
 import { allowedAdminSections } from '../admin/adminSections';
@@ -12,6 +14,7 @@ import { authApi, useLogoutMutation } from './authApi';
  * check it again.
  */
 export function UserMenu({ compact = false, onNavigate }: { compact?: boolean; onNavigate?: () => void }) {
+  const { t } = useI18n();
   const navigate = useNavigate();
   const { data: session, isError } = authApi.endpoints.getSession.useQueryState();
   const [logout, { isLoading }] = useLogoutMutation();
@@ -39,7 +42,7 @@ export function UserMenu({ compact = false, onNavigate }: { compact?: boolean; o
         borderRadius="xl"
         _hover={{ bg: 'bg.hover' }}
         _expanded={{ bg: 'bg.hover' }}
-        aria-label={compact ? `Account menu: ${name}` : undefined}
+        aria-label={compact ? t('menu.accountOf', { name }) : undefined}
         data-testid="current-user"
       >
         <HStack spacing={3} minW={0}>
@@ -53,7 +56,7 @@ export function UserMenu({ compact = false, onNavigate }: { compact?: boolean; o
       </MenuButton>
       <MenuList minW="220px">
         <MenuItem as={RouterLink} to="/account" icon={<PersonIcon boxSize={4} />} onClick={onNavigate}>
-          My account
+          {t('menu.account')}
         </MenuItem>
         <MenuItem
           as={RouterLink}
@@ -61,16 +64,18 @@ export function UserMenu({ compact = false, onNavigate }: { compact?: boolean; o
           icon={<FolderIcon boxSize={4} />}
           onClick={onNavigate}
         >
-          Documents
+          {t('menu.documents')}
         </MenuItem>
         {admin && (
           <MenuItem as={RouterLink} to="/admin" icon={<ShieldIcon boxSize={4} />} onClick={onNavigate}>
-            Administration
+            {t('menu.administration')}
           </MenuItem>
         )}
         <MenuDivider />
+        <LanguageMenuGroup />
+        <MenuDivider />
         <MenuItem icon={<LogoutIcon boxSize={4} />} onClick={() => void onLogout()} isDisabled={isLoading}>
-          Sign out
+          {t('menu.signOut')}
         </MenuItem>
         <Text px={3} pt={2} fontSize="xs" color="fg.subtle" data-testid="app-version">
           v{config.appVersion}

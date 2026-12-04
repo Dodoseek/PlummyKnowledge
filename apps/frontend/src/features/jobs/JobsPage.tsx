@@ -21,6 +21,7 @@ import {
 } from '@chakra-ui/react';
 import { useState } from 'react';
 
+import { useI18n, type I18n } from '../../i18n/context';
 import { toApiError } from '../../shared/api/errors';
 import { messageFor } from '../../shared/api/messages';
 import { ApiErrorAlert } from '../../shared/components/ApiErrorAlert';
@@ -55,11 +56,8 @@ const STATUS_COLORS: Record<JobStatus, string> = {
 // Refresh while something is queued or running.
 const POLL_INTERVAL_MS = 5000;
 
-function formatTime(value: string | null): string {
-  return value === null ? '—' : new Date(value).toLocaleString();
-}
-
 function JobActions({ job }: { job: AnyJob }) {
+  const { t, lookup } = useI18n();
   const [retry, retrying] = useRetryJobMutation();
   const [cancel, cancelling] = useCancelJobMutation();
   const error = retrying.error ?? cancelling.error;
@@ -76,13 +74,13 @@ function JobActions({ job }: { job: AnyJob }) {
               void retry({ type: job.type, id: job.id });
             }}
           >
-            Retry
+            {t('jobs.retry')}
           </Button>
         )}
         {canCancel(job) && (
           <ConfirmButton
-            label="Stop"
-            confirmLabel="Stop job"
+            label={t('jobs.stop')}
+            confirmLabel={t('jobs.stopConfirm')}
             isLoading={cancelling.isLoading}
             onConfirm={() => {
               retrying.reset();
@@ -93,30 +91,37 @@ function JobActions({ job }: { job: AnyJob }) {
       </HStack>
       {error !== undefined && (
         <Text fontSize="xs" color="red.500" role="alert">
-          {messageFor(toApiError(error))}
+          {messageFor(toApiError(error), lookup)}
         </Text>
       )}
     </Stack>
   );
 }
 
-function subject(job: AnyJob): string {
+function subject(job: AnyJob, { t, lookup }: I18n): string {
   return job.type === 'sync'
-    ? `Source ${job.data_source_id.slice(0, 8)} · ${job.mode}`
-    : `Document ${job.document_id.slice(0, 8)} · ${job.kind}`;
+    ? t('jobs.sourceSubject', {
+        id: job.data_source_id.slice(0, 8),
+        mode: lookup(`sources.mode.${job.mode}`) ?? job.mode,
+      })
+    : t('jobs.documentSubject', { id: job.document_id.slice(0, 8), kind: job.kind });
 }
 
-function progress(job: AnyJob): string {
+/** Stage and result names of ingestion are internal identifiers and stay as they are. */
+function progress(job: AnyJob, { lookup }: I18n): string {
   if (job.type === 'sync') {
     const parts = Object.entries(job.stats)
       .filter(([, count]) => count > 0)
-      .map(([name, count]) => `${name} ${String(count)}`);
+      .map(([name, count]) => lookup(`sources.stat.${name}`, { count }) ?? `${name} ${String(count)}`);
     return parts.length > 0 ? parts.join(', ') : '—';
   }
   return job.result ?? job.stage;
 }
 
 function JobsList() {
+  const i18n = useI18n();
+  const { t, lookup, formatDateTime } = i18n;
+  const formatTime = (value: string | null) => (value === null ? '—' : formatDateTime(value));
   const canManage = useHasPermission(PERMISSIONS.jobsManage);
   const pager = useCursorPager();
   const [type, setType] = useState<JobType>('ingestion');
@@ -134,7 +139,7 @@ function JobsList() {
 
   return (
     <Stack spacing={6}>
-      <Heading size="lg">Jobs</Heading>
+      <Heading size="lg">{t('jobs.title')}</Heading>
       <Card>
         <CardBody>
           <Stack spacing={4}>
@@ -149,12 +154,12 @@ function JobsList() {
                 }}
               >
                 <TabList>
-                  <Tab>Ingestion</Tab>
-                  <Tab>Sync</Tab>
+                  <Tab>{t('jobs.ingestion')}</Tab>
+                  <Tab>{t('jobs.sync')}</Tab>
                 </TabList>
               </Tabs>
               <Select
-                aria-label="Status"
+                aria-label={t('common.status')}
                 maxW="44"
                 value={status}
                 onChange={(event) => {
@@ -162,40 +167,42 @@ function JobsList() {
                   pager.reset();
                 }}
               >
-                <option value="">All statuses</option>
+                <option value="">{t('users.allStatuses')}</option>
                 {STATUSES.map((value) => (
                   <option key={value} value={value}>
-                    {value}
+                    {t(`jobStatus.${value}`)}
                   </option>
                 ))}
               </Select>
             </HStack>
             {jobs.isLoading && <PageSpinner />}
-            {jobs.isError && <ApiErrorAlert error={toApiError(jobs.error)} title="Cannot load jobs" />}
+            {jobs.isError && <ApiErrorAlert error={toApiError(jobs.error)} title={t('jobs.loadFailed')} />}
             {jobs.data !== undefined && (
               <>
                 <TableContainer>
                   <Table size="sm">
                     <Thead>
                       <Tr>
-                        <Th>Job</Th>
-                        <Th>Status</Th>
-                        <Th>Progress</Th>
-                        <Th>Attempts</Th>
-                        <Th>Error</Th>
-                        <Th>Queued</Th>
-                        <Th>Finished</Th>
-                        {canManage && <Th>Actions</Th>}
+                        <Th>{t('jobs.job')}</Th>
+                        <Th>{t('common.status')}</Th>
+                        <Th>{t('jobs.progress')}</Th>
+                        <Th>{t('jobs.attempts')}</Th>
+                        <Th>{t('jobs.error')}</Th>
+                        <Th>{t('jobs.queued')}</Th>
+                        <Th>{t('jobs.finished')}</Th>
+                        {canManage && <Th>{t('jobs.actions')}</Th>}
                       </Tr>
                     </Thead>
                     <Tbody>
                       {jobs.data.items.map((job) => (
                         <Tr key={job.id} data-testid="job-row">
-                          <Td>{subject(job)}</Td>
+                          <Td>{subject(job, i18n)}</Td>
                           <Td>
-                            <Badge colorScheme={STATUS_COLORS[job.status]}>{job.status}</Badge>
+                            <Badge colorScheme={STATUS_COLORS[job.status]}>
+                              {lookup(`jobStatus.${job.status}`) ?? job.status}
+                            </Badge>
                           </Td>
-                          <Td>{progress(job)}</Td>
+                          <Td>{progress(job, i18n)}</Td>
                           <Td>
                             {job.attempt}/{job.max_attempts}
                           </Td>
@@ -220,7 +227,7 @@ function JobsList() {
                     </Tbody>
                   </Table>
                 </TableContainer>
-                {jobs.data.items.length === 0 && <Text color="gray.500">No jobs match.</Text>}
+                {jobs.data.items.length === 0 && <Text color="gray.500">{t('jobs.noMatch')}</Text>}
                 <Pager pager={pager} nextCursor={jobs.data.next_cursor} />
               </>
             )}

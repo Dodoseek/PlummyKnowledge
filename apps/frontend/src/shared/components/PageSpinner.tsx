@@ -1,9 +1,12 @@
 import { Center, Spinner } from '@chakra-ui/react';
 
-export function PageSpinner({ label = 'Loading' }: { label?: string }) {
+import { useI18n } from '../../i18n/context';
+
+export function PageSpinner({ label }: { label?: string }) {
+  const { t } = useI18n();
   return (
     <Center py={16}>
-      <Spinner size="lg" color="brand.500" label={label} data-testid="page-spinner" />
+      <Spinner size="lg" color="brand.500" label={label ?? t('common.loading')} data-testid="page-spinner" />
     </Center>
   );
 }

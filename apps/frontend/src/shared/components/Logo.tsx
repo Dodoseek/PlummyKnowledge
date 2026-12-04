@@ -1,16 +1,18 @@
 import { Box, HStack, Text } from '@chakra-ui/react';
 import { Link as RouterLink } from 'react-router';
 
+import { useI18n } from '../../i18n/context';
 import { SparkleIcon } from './icons';
 
 /** The product mark; links to the start page (the chat for users who can chat). */
 export function Logo({ compact = false }: { compact?: boolean }) {
+  const { t } = useI18n();
   return (
     <HStack
       as={RouterLink}
       to="/"
       spacing={2}
-      aria-label="PlummyKnowledge home"
+      aria-label={t('common.homeLink')}
       _hover={{ textDecoration: 'none' }}
       minW={0}
     >

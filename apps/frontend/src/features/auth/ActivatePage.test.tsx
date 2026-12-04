@@ -101,6 +101,6 @@ describe('ActivatePage', () => {
     });
     renderAt(`/activate#token=${TOKEN}`);
     await submit('short');
-    expect(await screen.findByText('Too short.')).toBeInTheDocument();
+    expect(await screen.findByText('Password must be at least 12 characters long.')).toBeInTheDocument();
   });
 });

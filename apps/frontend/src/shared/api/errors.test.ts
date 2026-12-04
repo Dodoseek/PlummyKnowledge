@@ -31,16 +31,34 @@ describe('toApiError', () => {
     ).toMatchObject({ kind: 'http', status: 500, code: 'internal_error', message: 'Internal Server Error' });
   });
 
-  it.each([
-    [500, 'The server failed to process the request.'],
-    [418, 'Request failed with status 418.'],
-  ])('uses a generic message for status %i without a usable body', (status, message) => {
-    expect(toApiError({ status, data: 'plain text body' })).toEqual({ kind: 'http', status, message });
+  it('uses a generic message for status 500 without a usable body', () => {
+    expect(toApiError({ status: 500, data: 'plain text body' })).toEqual({
+      kind: 'http',
+      status: 500,
+      message: 'The server failed to process the request.',
+      messageKey: 'error.serverFailed',
+    });
+  });
+
+  it('uses a generic message with the status for other statuses without a usable body', () => {
+    expect(toApiError({ status: 418, data: 'plain text body' })).toEqual({
+      kind: 'http',
+      status: 418,
+      message: 'Request failed with status 418.',
+      messageKey: 'error.requestFailedStatus',
+      messageParams: { status: 418 },
+    });
   });
 
   it('ignores non-string and empty fields in the body', () => {
     const error = toApiError({ status: 400, data: { detail: '  ', code: 42, correlation_id: null } });
-    expect(error).toEqual({ kind: 'http', status: 400, message: 'Request failed with status 400.' });
+    expect(error).toEqual({
+      kind: 'http',
+      status: 400,
+      message: 'Request failed with status 400.',
+      messageKey: 'error.requestFailedStatus',
+      messageParams: { status: 400 },
+    });
   });
 
   it('maps network failures', () => {
@@ -64,6 +82,7 @@ describe('toApiError', () => {
       kind: 'http',
       status: 502,
       message: 'The server failed to process the request.',
+      messageKey: 'error.serverFailed',
     });
     expect(JSON.stringify(error)).not.toContain('10.0.0.5');
   });
@@ -74,10 +93,18 @@ describe('toApiError', () => {
       message: 'Custom failure',
     });
     expect(toApiError({ name: 'Error', message: 'boom' })).toEqual({ kind: 'unknown', message: 'boom' });
-    expect(toApiError({})).toEqual({ kind: 'unknown', message: 'Unexpected application error.' });
+    expect(toApiError({})).toEqual({
+      kind: 'unknown',
+      message: 'Unexpected application error.',
+      messageKey: 'error.unexpected',
+    });
   });
 
   it('handles a missing error', () => {
-    expect(toApiError(undefined)).toEqual({ kind: 'unknown', message: 'Unknown error.' });
+    expect(toApiError(undefined)).toEqual({
+      kind: 'unknown',
+      message: 'Unknown error.',
+      messageKey: 'error.unknown',
+    });
   });
 });

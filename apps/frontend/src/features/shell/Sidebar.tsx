@@ -1,6 +1,7 @@
 import { Box, Button, Flex, IconButton, Stack, Tooltip } from '@chakra-ui/react';
 import { Link as RouterLink, useParams } from 'react-router';
 
+import { useI18n } from '../../i18n/context';
 import { AddIcon, CloseIcon, SidebarIcon } from '../../shared/components/icons';
 import { Logo } from '../../shared/components/Logo';
 import { UserMenu } from '../auth/UserMenu';
@@ -20,21 +21,27 @@ interface SidebarProps {
 
 /** New chat, the user's chats and the account menu. Chats are shown only with `chat.use`. */
 export function Sidebar({ collapsed, onToggle, onNavigate, drawer = false }: SidebarProps) {
+  const { t } = useI18n();
   const { conversationId } = useParams();
   const canChat = useHasPermission(PERMISSIONS.chatUse);
 
   if (collapsed) {
     return (
       <Flex direction="column" align="center" h="full" py={3} gap={3}>
-        <Tooltip label="Expand sidebar" placement="right">
-          <IconButton aria-label="Expand sidebar" icon={<SidebarIcon />} variant="ghost" onClick={onToggle} />
+        <Tooltip label={t('shell.expandSidebar')} placement="right">
+          <IconButton
+            aria-label={t('shell.expandSidebar')}
+            icon={<SidebarIcon />}
+            variant="ghost"
+            onClick={onToggle}
+          />
         </Tooltip>
         {canChat && (
-          <Tooltip label="New chat" placement="right">
+          <Tooltip label={t('shell.newChat')} placement="right">
             <IconButton
               as={RouterLink}
               to="/chat"
-              aria-label="New chat"
+              aria-label={t('shell.newChat')}
               icon={<AddIcon />}
               variant="primary"
               borderRadius="full"
@@ -52,7 +59,7 @@ export function Sidebar({ collapsed, onToggle, onNavigate, drawer = false }: Sid
       <Flex align="center" justify="space-between" pl={4} pr={2} pt={4} pb={3} gap={1}>
         <Logo />
         <IconButton
-          aria-label={drawer ? 'Close menu' : 'Collapse sidebar'}
+          aria-label={drawer ? t('shell.closeMenu') : t('shell.collapseSidebar')}
           icon={drawer ? <CloseIcon /> : <SidebarIcon />}
           variant="ghost"
           size="sm"
@@ -70,7 +77,7 @@ export function Sidebar({ collapsed, onToggle, onNavigate, drawer = false }: Sid
             w="full"
             justifyContent="flex-start"
           >
-            New chat
+            {t('shell.newChat')}
           </Button>
         </Box>
       )}

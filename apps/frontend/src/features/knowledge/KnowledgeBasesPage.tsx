@@ -26,8 +26,9 @@ import {
 import { useState, type FormEvent } from 'react';
 import { Link as RouterLink, useNavigate } from 'react-router';
 
+import { useI18n } from '../../i18n/context';
 import { toApiError } from '../../shared/api/errors';
-import { fieldErrorsByName, messageFor } from '../../shared/api/messages';
+import { fieldErrorsByName } from '../../shared/api/messages';
 import { ApiErrorAlert } from '../../shared/components/ApiErrorAlert';
 import { PageSpinner } from '../../shared/components/PageSpinner';
 import { Pager } from '../admin/components';
@@ -38,6 +39,7 @@ import { AccessBadge, IndexingSummary } from './components';
 import { useCreateKnowledgeBaseMutation, useListKnowledgeBasesQuery } from './knowledgeApi';
 
 function CreateKnowledgeBaseForm() {
+  const { t, lookup } = useI18n();
   const navigate = useNavigate();
   const canReadProfiles = useHasPermission(PERMISSIONS.providersRead);
   const profiles = useListEmbeddingProfilesQuery({}, { skip: !canReadProfiles });
@@ -47,7 +49,7 @@ function CreateKnowledgeBaseForm() {
   const [description, setDescription] = useState('');
   const [profileId, setProfileId] = useState('');
   const apiError = error === undefined ? undefined : toApiError(error);
-  const fields = fieldErrorsByName(apiError);
+  const fields = fieldErrorsByName(apiError, lookup);
   const selectedProfile = profileId !== '' ? profileId : (active[0]?.id ?? '');
 
   const onSubmit = async (event: FormEvent) => {
@@ -66,19 +68,19 @@ function CreateKnowledgeBaseForm() {
 
   let body;
   if (!canReadProfiles) {
-    body = <Text color="gray.500">Choosing an embedding profile needs the providers.read permission.</Text>;
+    body = <Text color="gray.500">{t('kb.profilesNeedPermission')}</Text>;
   } else if (profiles.isLoading) {
     body = <PageSpinner />;
   } else if (profiles.isError) {
-    body = <ApiErrorAlert error={toApiError(profiles.error)} title="Cannot load embedding profiles" />;
+    body = <ApiErrorAlert error={toApiError(profiles.error)} title={t('kb.profilesFailed')} />;
   } else if (active.length === 0) {
     body = (
       <Text color="gray.500">
-        Add an active{' '}
+        {t('kb.addProfileBefore')}{' '}
         <Link as={RouterLink} to="/admin/embedding-profiles" color="brand.500">
-          embedding profile
-        </Link>{' '}
-        first.
+          {t('kb.addProfileLink')}
+        </Link>
+        {t('kb.addProfileAfter')}
       </Text>
     );
   } else {
@@ -87,7 +89,7 @@ function CreateKnowledgeBaseForm() {
         <Stack spacing={4}>
           <SimpleGrid columns={{ base: 1, md: 2 }} spacing={4}>
             <FormControl isRequired isInvalid={fields.name !== undefined}>
-              <FormLabel>Name</FormLabel>
+              <FormLabel>{t('common.name')}</FormLabel>
               <Input
                 value={name}
                 onChange={(event) => {
@@ -97,7 +99,7 @@ function CreateKnowledgeBaseForm() {
               <FormErrorMessage>{fields.name}</FormErrorMessage>
             </FormControl>
             <FormControl isRequired isInvalid={fields.embedding_profile_id !== undefined}>
-              <FormLabel>Embedding profile</FormLabel>
+              <FormLabel>{t('kb.embeddingProfile')}</FormLabel>
               <Select
                 value={selectedProfile}
                 onChange={(event) => {
@@ -111,13 +113,11 @@ function CreateKnowledgeBaseForm() {
                 ))}
               </Select>
               <FormErrorMessage>{fields.embedding_profile_id}</FormErrorMessage>
-              <FormHelperText>
-                Cannot change later: another profile needs a new knowledge base.
-              </FormHelperText>
+              <FormHelperText>{t('kb.profileFixed')}</FormHelperText>
             </FormControl>
           </SimpleGrid>
           <FormControl isInvalid={fields.description !== undefined}>
-            <FormLabel>Description</FormLabel>
+            <FormLabel>{t('common.description')}</FormLabel>
             <Textarea
               value={description}
               rows={2}
@@ -128,13 +128,10 @@ function CreateKnowledgeBaseForm() {
             <FormErrorMessage>{fields.description}</FormErrorMessage>
           </FormControl>
           {apiError !== undefined && Object.keys(fields).length === 0 && (
-            <ApiErrorAlert
-              error={{ ...apiError, message: messageFor(apiError) }}
-              title="Knowledge base not created"
-            />
+            <ApiErrorAlert error={apiError} title={t('kb.notCreated')} />
           )}
           <Button type="submit" colorScheme="brand" alignSelf="flex-start" isLoading={isLoading}>
-            Create knowledge base
+            {t('kb.create')}
           </Button>
         </Stack>
       </form>
@@ -144,7 +141,7 @@ function CreateKnowledgeBaseForm() {
   return (
     <Card>
       <CardHeader pb={0}>
-        <Heading size="md">New knowledge base</Heading>
+        <Heading size="md">{t('kb.new')}</Heading>
       </CardHeader>
       <CardBody>{body}</CardBody>
     </Card>
@@ -153,35 +150,30 @@ function CreateKnowledgeBaseForm() {
 
 /** Knowledge bases the user can read; the backend filters the list by access. */
 export function KnowledgeBasesPage() {
+  const { t } = useI18n();
   const canManage = useHasPermission(PERMISSIONS.knowledgeBasesManage);
   const pager = useCursorPager();
   const list = useListKnowledgeBasesQuery(pager.cursor !== undefined ? { cursor: pager.cursor } : {});
 
   return (
     <Stack spacing={6}>
-      <Heading size="lg">Knowledge bases</Heading>
+      <Heading size="lg">{t('kb.title')}</Heading>
       <Card>
         <CardBody>
           {list.isLoading && <PageSpinner />}
-          {list.isError && (
-            <ApiErrorAlert error={toApiError(list.error)} title="Cannot load knowledge bases" />
-          )}
+          {list.isError && <ApiErrorAlert error={toApiError(list.error)} title={t('kb.loadFailed')} />}
           {list.data !== undefined && (
             <Stack spacing={4}>
               {list.data.items.length === 0 ? (
-                <Text color="gray.500">
-                  {canManage
-                    ? 'No knowledge bases yet.'
-                    : 'You do not have access to any knowledge base yet.'}
-                </Text>
+                <Text color="gray.500">{canManage ? t('kb.emptyManage') : t('kb.emptyRead')}</Text>
               ) : (
                 <TableContainer>
                   <Table size="sm">
                     <Thead>
                       <Tr>
-                        <Th>Name</Th>
-                        <Th>Documents</Th>
-                        <Th>Access</Th>
+                        <Th>{t('common.name')}</Th>
+                        <Th>{t('kb.documents')}</Th>
+                        <Th>{t('kb.access')}</Th>
                       </Tr>
                     </Thead>
                     <Tbody>

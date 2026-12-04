@@ -3,7 +3,8 @@ import { csrfTokenCleared, csrfTokenReceived } from '../../shared/auth/csrfSlice
 
 /** `Session` DTO — API_CONTRACTS.md §2.2. */
 export interface Session {
-  user: { id: string; email: string; display_name: string };
+  /** `locale`: the interface language the user chose, null when not chosen (ADR-029). */
+  user: { id: string; email: string; display_name: string; locale?: string | null };
   roles: string[];
   permissions: string[];
   session: { expires_at: string; idle_expires_at: string };
@@ -35,6 +36,11 @@ export interface OidcConfig {
   password_login_enabled: boolean;
   /** Mail is configured and password sign-in is on: "Forgot password?" is offered (ADR-027). */
   password_reset_enabled: boolean;
+}
+
+/** `PATCH /auth/me`: only the sent fields change. */
+export interface UpdateMyProfileRequest {
+  locale: string | null;
 }
 
 export interface ChangePasswordRequest {
@@ -103,6 +109,23 @@ export const authApi = baseApi.injectEndpoints({
         }
       },
     }),
+    // The language switches at once; a refusal puts the previous one back.
+    updateMyProfile: build.mutation<Session, UpdateMyProfileRequest>({
+      query: (body) => ({ url: '/auth/me', method: 'PATCH', body }),
+      async onQueryStarted({ locale }, { dispatch, queryFulfilled }) {
+        const patch = dispatch(
+          authApi.util.updateQueryData('getSession', undefined, (draft) => {
+            draft.user.locale = locale;
+          }),
+        );
+        try {
+          const { data } = await queryFulfilled;
+          void dispatch(authApi.util.upsertQueryData('getSession', undefined, data));
+        } catch {
+          patch.undo();
+        }
+      },
+    }),
     changePassword: build.mutation<Session, ChangePasswordRequest>({
       query: (body) => ({ url: '/auth/password/change', method: 'POST', body }),
       // Every session is revoked and this browser gets a new cookie and CSRF token.
@@ -161,6 +184,7 @@ export const {
   useLoginMutation,
   useLogoutMutation,
   useChangePasswordMutation,
+  useUpdateMyProfileMutation,
   useActivateMutation,
   useRequestPasswordResetMutation,
   useCompletePasswordResetMutation,

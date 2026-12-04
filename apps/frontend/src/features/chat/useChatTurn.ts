@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { useAppDispatch, useAppSelector } from '../../app/store/hooks';
 import { CONVERSATIONS_TAG, MESSAGES_TAG, baseApi } from '../../shared/api/baseApi';
+import { useI18n, type Lookup } from '../../i18n/context';
 import { messageFor } from '../../shared/api/messages';
 import { selectCsrfToken } from '../../shared/auth/csrfSlice';
 import { useStopGenerationMutation, type Citation } from './chatApi';
@@ -30,11 +31,10 @@ interface SendArgs {
   onStarted?: (start: MessageStart) => void;
 }
 
-const STREAM_MESSAGES: Record<string, string> = {
-  provider_timeout: 'The answer took too long and was stopped. The partial answer is kept.',
-  client_disconnected: 'The connection was lost. The partial answer is kept.',
-  internal_error: 'The answer could not be completed.',
-};
+/** Codes of a failure inside the stream with a message of their own (`chat.stream.<code>`). */
+function streamMessage(code: string, lookup: Lookup): string | undefined {
+  return lookup(`chat.stream.${code}`);
+}
 
 function newId(): string {
   return crypto.randomUUID();
@@ -45,6 +45,7 @@ function newId(): string {
  * the server then stops the generation and keeps the partial answer (ADR-019 §4).
  */
 export function useChatTurn() {
+  const { lookup } = useI18n();
   const dispatch = useAppDispatch();
   const csrfToken = useAppSelector(selectCsrfToken);
   const [stopGeneration] = useStopGenerationMutation();
@@ -132,7 +133,9 @@ export function useChatTurn() {
                 ...current,
                 status: 'failed',
                 error: {
-                  message: STREAM_MESSAGES[event.data.code] ?? messageFor({ kind: 'http', ...event.data }),
+                  message:
+                    streamMessage(event.data.code, lookup) ??
+                    messageFor({ kind: 'http', ...event.data }, lookup),
                   ...(event.data.correlation_id !== null && { correlationId: event.data.correlation_id }),
                 },
               }));
@@ -141,7 +144,11 @@ export function useChatTurn() {
         }
         update((current) =>
           current.status === 'streaming' || current.status === 'sending'
-            ? { ...current, status: 'failed', error: { message: STREAM_MESSAGES.client_disconnected ?? '' } }
+            ? {
+                ...current,
+                status: 'failed',
+                error: { message: streamMessage('client_disconnected', lookup) ?? '' },
+              }
             : current,
         );
       } catch (error) {
@@ -154,7 +161,7 @@ export function useChatTurn() {
             error: already
               ? null
               : {
-                  message: messageFor(error.error),
+                  message: messageFor(error.error, lookup),
                   ...(error.error.correlationId !== undefined && {
                     correlationId: error.error.correlationId,
                   }),
@@ -165,7 +172,7 @@ export function useChatTurn() {
           update((current) => ({
             ...current,
             status: 'failed',
-            error: { message: STREAM_MESSAGES.client_disconnected ?? '' },
+            error: { message: streamMessage('client_disconnected', lookup) ?? '' },
           }));
         }
       } finally {
@@ -173,7 +180,7 @@ export function useChatTurn() {
         refresh(saved);
       }
     },
-    [csrfToken, refresh],
+    [csrfToken, refresh, lookup],
   );
 
   const stop = useCallback(async () => {

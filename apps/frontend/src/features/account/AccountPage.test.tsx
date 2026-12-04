@@ -91,7 +91,7 @@ describe('AccountPage', () => {
       }),
     });
     await changePassword('wrong one entirely', 'brand new passphrase');
-    expect(await screen.findByText('Incorrect.')).toBeInTheDocument();
+    expect(await screen.findByText('The current password is incorrect.')).toBeInTheDocument();
   });
 
   it('lists own sessions and ends another one with the CSRF token', async () => {

@@ -1,11 +1,14 @@
 import { Button, Container, Heading, Stack, Text } from '@chakra-ui/react';
 import { isRouteErrorResponse, useRouteError } from 'react-router';
 
+import { useI18n } from '../i18n/context';
+
 /**
  * Fallback for errors thrown while rendering a route. Shows a generic message only: stack traces and error
  * texts are written to the browser console, never rendered.
  */
 export function RouteErrorPage() {
+  const { t } = useI18n();
   const error = useRouteError();
   console.error(error);
   const status = isRouteErrorResponse(error) ? error.status : undefined;
@@ -13,10 +16,10 @@ export function RouteErrorPage() {
   return (
     <Container maxW="container.md" py={16}>
       <Stack spacing={4} align="flex-start">
-        <Heading size="lg">Something went wrong</Heading>
+        <Heading size="lg">{t('routeError.title')}</Heading>
         <Text color="gray.500">
-          {status !== undefined ? `Error ${status}. ` : ''}
-          The page could not be displayed. Reload the page or try again later.
+          {status !== undefined ? `${t('routeError.status', { status })} ` : ''}
+          {t('routeError.text')}
         </Text>
         <Button
           colorScheme="brand"
@@ -24,7 +27,7 @@ export function RouteErrorPage() {
             window.location.assign('/');
           }}
         >
-          Go to home page
+          {t('common.goHome')}
         </Button>
       </Stack>
     </Container>

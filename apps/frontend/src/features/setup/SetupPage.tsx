@@ -19,6 +19,7 @@ import {
 import { useState, type FormEvent } from 'react';
 import { Navigate, Link as RouterLink, useNavigate } from 'react-router';
 
+import { useI18n, type Translate } from '../../i18n/context';
 import { toApiError } from '../../shared/api/errors';
 import { fieldErrorsByName, messageFor } from '../../shared/api/messages';
 import { ErrorWithRetry } from '../../shared/components/ErrorWithRetry';
@@ -45,21 +46,22 @@ const EMPTY: FormValues = {
 };
 
 /** Client-side hints only; the backend enforces every rule (SECURITY_MODEL.md §4.1). */
-function validate(values: FormValues): Partial<Record<keyof FormValues, string>> {
+function validate(values: FormValues, t: Translate): Partial<Record<keyof FormValues, string>> {
   const errors: Partial<Record<keyof FormValues, string>> = {};
-  if (values.bootstrapToken.trim() === '') errors.bootstrapToken = 'Enter the setup token from the server.';
-  if (values.email.trim() === '') errors.email = 'Enter an email.';
-  if (values.displayName.trim() === '') errors.displayName = 'Enter a name.';
+  if (values.bootstrapToken.trim() === '') errors.bootstrapToken = t('setup.tokenMissing');
+  if (values.email.trim() === '') errors.email = t('setup.emailMissing');
+  if (values.displayName.trim() === '') errors.displayName = t('setup.nameMissing');
   if (values.password.length < MIN_PASSWORD_LENGTH) {
-    errors.password = `Use at least ${MIN_PASSWORD_LENGTH} characters.`;
+    errors.password = t('setup.passwordShort', { min: MIN_PASSWORD_LENGTH });
   } else if (values.password.length > MAX_PASSWORD_LENGTH) {
-    errors.password = `Use at most ${MAX_PASSWORD_LENGTH} characters.`;
+    errors.password = t('setup.passwordLong', { max: MAX_PASSWORD_LENGTH });
   }
-  if (values.confirmPassword !== values.password) errors.confirmPassword = 'Passwords do not match.';
+  if (values.confirmPassword !== values.password) errors.confirmPassword = t('setup.passwordMismatch');
   return errors;
 }
 
 export function SetupPage() {
+  const { t, lookup } = useI18n();
   const navigate = useNavigate();
   const status = useGetSetupStatusQuery();
   const [initialize, { isLoading, error }] = useInitializeSetupMutation();
@@ -73,7 +75,7 @@ export function SetupPage() {
     return (
       <ErrorWithRetry
         error={toApiError(status.error)}
-        title="Cannot load the setup state"
+        title={t('setup.stateFailed')}
         onRetry={() => void status.refetch()}
       />
     );
@@ -84,18 +86,17 @@ export function SetupPage() {
   if (!status.data.web_setup_enabled) {
     return (
       <Stack maxW="lg" mx="auto" spacing={4}>
-        <Heading size="lg">Initial setup</Heading>
+        <Heading size="lg">{t('setup.title')}</Heading>
         <Text>
-          Web setup is disabled on this server. The server operator creates the first administrator with{' '}
-          <Code>python -m plummy.cli admin create</Code>.
+          {t('setup.webDisabled')} <Code>python -m plummy.cli admin create</Code>.
         </Text>
       </Stack>
     );
   }
 
-  const clientErrors = submitted ? validate(values) : {};
+  const clientErrors = submitted ? validate(values, t) : {};
   const apiError = error !== undefined ? toApiError(error) : undefined;
-  const serverErrors = fieldErrorsByName(apiError);
+  const serverErrors = fieldErrorsByName(apiError, lookup);
   const fieldError = (name: keyof FormValues, serverName?: string): string | undefined =>
     clientErrors[name] ?? (serverName !== undefined ? serverErrors[serverName] : undefined);
   const generalError = apiError !== undefined && apiError.fieldErrors === undefined ? apiError : undefined;
@@ -107,7 +108,7 @@ export function SetupPage() {
   const onSubmit = async (event: FormEvent) => {
     event.preventDefault();
     setSubmitted(true);
-    if (Object.keys(validate(values)).length > 0) return;
+    if (Object.keys(validate(values, t)).length > 0) return;
     try {
       await initialize({
         bootstrap_token: values.bootstrapToken.trim(),
@@ -126,10 +127,9 @@ export function SetupPage() {
   return (
     <Stack maxW="lg" mx="auto" spacing={6}>
       <Stack spacing={2}>
-        <Heading size="lg">Initial setup</Heading>
+        <Heading size="lg">{t('setup.title')}</Heading>
         <Text color="gray.500">
-          Create the first administrator. The one-time setup token is on the server in{' '}
-          <Code>BOOTSTRAP_DIR/setup-token</Code> (see docs/DEPLOYMENT.md).
+          {t('setup.intro')} <Code>BOOTSTRAP_DIR/setup-token</Code> {t('setup.introDocs')}
         </Text>
       </Stack>
       <Card>
@@ -140,10 +140,10 @@ export function SetupPage() {
                 <Alert status="error" borderRadius="md" role="alert">
                   <AlertIcon />
                   <AlertDescription>
-                    {messageFor(generalError)}{' '}
+                    {messageFor(generalError, lookup)}{' '}
                     {generalError.code === 'setup_already_completed' && (
                       <Link as={RouterLink} to="/login" color="brand.500">
-                        Go to sign in
+                        {t('setup.goSignIn')}
                       </Link>
                     )}
                   </AlertDescription>
@@ -153,7 +153,7 @@ export function SetupPage() {
                 isRequired
                 isInvalid={fieldError('bootstrapToken', 'bootstrap_token') !== undefined}
               >
-                <FormLabel>Setup token</FormLabel>
+                <FormLabel>{t('setup.token')}</FormLabel>
                 <Input
                   type="password"
                   name="bootstrap_token"
@@ -164,7 +164,7 @@ export function SetupPage() {
                 <FormErrorMessage>{fieldError('bootstrapToken', 'bootstrap_token')}</FormErrorMessage>
               </FormControl>
               <FormControl isRequired isInvalid={fieldError('email', 'email') !== undefined}>
-                <FormLabel>Administrator email</FormLabel>
+                <FormLabel>{t('setup.adminEmail')}</FormLabel>
                 <Input
                   type="email"
                   name="email"
@@ -175,12 +175,12 @@ export function SetupPage() {
                 <FormErrorMessage>{fieldError('email', 'email')}</FormErrorMessage>
               </FormControl>
               <FormControl isRequired isInvalid={fieldError('displayName', 'display_name') !== undefined}>
-                <FormLabel>Name</FormLabel>
+                <FormLabel>{t('common.name')}</FormLabel>
                 <Input name="display_name" value={values.displayName} onChange={set('displayName')} />
                 <FormErrorMessage>{fieldError('displayName', 'display_name')}</FormErrorMessage>
               </FormControl>
               <FormControl isRequired isInvalid={fieldError('password', 'password') !== undefined}>
-                <FormLabel>Password</FormLabel>
+                <FormLabel>{t('common.password')}</FormLabel>
                 <Input
                   type="password"
                   name="password"
@@ -189,12 +189,12 @@ export function SetupPage() {
                   onChange={set('password')}
                 />
                 <FormHelperText>
-                  {MIN_PASSWORD_LENGTH}–{MAX_PASSWORD_LENGTH} characters, not your email.
+                  {t('setup.passwordHint', { min: MIN_PASSWORD_LENGTH, max: MAX_PASSWORD_LENGTH })}
                 </FormHelperText>
                 <FormErrorMessage>{fieldError('password', 'password')}</FormErrorMessage>
               </FormControl>
               <FormControl isRequired isInvalid={fieldError('confirmPassword') !== undefined}>
-                <FormLabel>Repeat password</FormLabel>
+                <FormLabel>{t('password.repeat')}</FormLabel>
                 <Input
                   type="password"
                   name="confirm_password"
@@ -205,7 +205,7 @@ export function SetupPage() {
                 <FormErrorMessage>{fieldError('confirmPassword')}</FormErrorMessage>
               </FormControl>
               <Button type="submit" colorScheme="brand" isLoading={isLoading}>
-                Create administrator
+                {t('setup.submit')}
               </Button>
             </Stack>
           </form>

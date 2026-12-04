@@ -21,6 +21,8 @@ import { keyframes } from '@emotion/react';
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 
+import type { MessageKey } from '../../i18n/catalogs';
+import { useI18n } from '../../i18n/context';
 import { toApiError } from '../../shared/api/errors';
 import { ApiErrorAlert } from '../../shared/components/ApiErrorAlert';
 import { ArrowUpIcon, ChatBubbleIcon, CopyIcon, RefreshIcon, StopIcon } from '../../shared/components/icons';
@@ -44,10 +46,15 @@ const MAX_LENGTH = 8000;
 const COLUMN = '760px';
 const MARKER = /\s?\[c\d{1,4}\]/g;
 
-const STATUS_NOTES: Partial<Record<ChatMessage['status'], { label: string; color: string }>> = {
-  stopped: { label: 'Stopped', color: 'yellow' },
-  failed: { label: 'Failed', color: 'red' },
-  streaming: { label: 'Being written', color: 'blue' },
+interface Note {
+  label: MessageKey;
+  color: string;
+}
+
+const STATUS_NOTES: Partial<Record<ChatMessage['status'], Note>> = {
+  stopped: { label: 'chat.status.stopped', color: 'yellow' },
+  failed: { label: 'chat.status.failed', color: 'red' },
+  streaming: { label: 'chat.status.streaming', color: 'blue' },
 };
 
 const blink = keyframes`
@@ -56,9 +63,10 @@ const blink = keyframes`
 `;
 
 function Disclaimer() {
+  const { t } = useI18n();
   return (
     <Text fontSize="xs" color="fg.subtle" textAlign="center" mt={2}>
-      Answers are based on your company&apos;s documents. Check the sources.
+      {t('chat.disclaimer')}
     </Text>
   );
 }
@@ -83,6 +91,7 @@ function UserBubble({ text }: { text: string }) {
 }
 
 function CopyButton({ text }: { text: string }) {
+  const { t } = useI18n();
   const toast = useToast();
   // The clipboard API exists only on secure origins (HTTPS or localhost).
   const clipboard = (navigator as Partial<Navigator>).clipboard;
@@ -90,12 +99,12 @@ function CopyButton({ text }: { text: string }) {
   const copy = () => {
     clipboard
       .writeText(text.replace(MARKER, ''))
-      .then(() => toast({ title: 'Copied', status: 'success', duration: 1500, position: 'bottom' }))
-      .catch(() => toast({ title: 'Cannot copy the answer', status: 'error', duration: 3000 }));
+      .then(() => toast({ title: t('chat.copied'), status: 'success', duration: 1500, position: 'bottom' }))
+      .catch(() => toast({ title: t('chat.copyFailed'), status: 'error', duration: 3000 }));
   };
   return (
     <Button size="xs" variant="ghost" color="fg.subtle" leftIcon={<CopyIcon boxSize={3.5} />} onClick={copy}>
-      Copy
+      {t('chat.copy')}
     </Button>
   );
 }
@@ -110,11 +119,12 @@ function AnswerBlock({
 }: {
   text: string;
   citations: Citation[];
-  note?: { label: string; color: string } | undefined;
+  note?: Note | undefined;
   streaming?: boolean;
   done?: boolean;
   children?: ReactNode;
 }) {
+  const { t } = useI18n();
   return (
     <Box
       alignSelf="stretch"
@@ -135,7 +145,7 @@ function AnswerBlock({
       {text !== '' && <AnswerMarkdown text={text} citations={citations} />}
       {note !== undefined && (
         <Badge colorScheme={note.color} mt={1} borderRadius="full" px={2}>
-          {note.label}
+          {t(note.label)}
         </Badge>
       )}
       {children}
@@ -150,12 +160,13 @@ function AnswerBlock({
 }
 
 function PendingTurn({ turn, onRetry }: { turn: Turn; onRetry: () => void }) {
+  const { t } = useI18n();
   const running = turn.status === 'sending' || turn.status === 'streaming';
   const note =
     turn.status === 'stopped'
       ? STATUS_NOTES.stopped
       : running && turn.answer === ''
-        ? { label: 'Looking through your documents…', color: 'purple' }
+        ? ({ label: 'chat.status.searching', color: 'purple' } as const)
         : undefined;
   return (
     <>
@@ -175,13 +186,13 @@ function PendingTurn({ turn, onRetry }: { turn: Turn; onRetry: () => void }) {
                 <Text>{turn.error.message}</Text>
                 {turn.error.correlationId !== undefined && (
                   <Text fontSize="sm">
-                    Request ID: <Code>{turn.error.correlationId}</Code>
+                    {t('common.requestId')} <Code>{turn.error.correlationId}</Code>
                   </Text>
                 )}
               </AlertDescription>
               <Box>
                 <Button size="sm" variant="outline" leftIcon={<RefreshIcon boxSize={4} />} onClick={onRetry}>
-                  Retry
+                  {t('chat.retry')}
                 </Button>
               </Box>
             </Stack>
@@ -193,6 +204,7 @@ function PendingTurn({ turn, onRetry }: { turn: Turn; onRetry: () => void }) {
 }
 
 function History({ conversationId, turn }: { conversationId: string; turn: Turn | null }) {
+  const { t } = useI18n();
   const messages = useListMessagesQuery(conversationId);
   if (messages.isLoading) {
     return (
@@ -202,7 +214,7 @@ function History({ conversationId, turn }: { conversationId: string; turn: Turn 
     );
   }
   if (messages.isError || messages.data === undefined) {
-    return <ApiErrorAlert error={toApiError(messages.error)} title="Cannot load messages" />;
+    return <ApiErrorAlert error={toApiError(messages.error)} title={t('chat.messagesFailed')} />;
   }
   // The page holds the newest messages first; the turn being answered is shown by the caller.
   const hidden = new Set(
@@ -215,7 +227,7 @@ function History({ conversationId, turn }: { conversationId: string; turn: Turn 
     <>
       {messages.data.next_cursor !== null && (
         <Text fontSize="sm" color="fg.subtle" textAlign="center">
-          Only the latest messages are shown.
+          {t('chat.onlyLatest')}
         </Text>
       )}
       {ordered.map((message) =>
@@ -252,6 +264,7 @@ function Composer({
   onStop: () => void;
   autoFocus?: boolean;
 }) {
+  const { t } = useI18n();
   const [text, setText] = useState('');
   const box = useRef<HTMLTextAreaElement>(null);
   const trimmed = text.trim();
@@ -297,8 +310,8 @@ function Composer({
       >
         <Textarea
           ref={box}
-          aria-label="Message"
-          placeholder="Ask anything about your company's documents…"
+          aria-label={t('chat.message')}
+          placeholder={t('chat.placeholder')}
           value={text}
           onChange={(event) => {
             setText(event.target.value);
@@ -316,7 +329,7 @@ function Composer({
         />
         {busy ? (
           <IconButton
-            aria-label="Stop"
+            aria-label={t('chat.stop')}
             icon={<StopIcon boxSize={5} />}
             borderRadius="full"
             variant="primary"
@@ -326,7 +339,7 @@ function Composer({
           />
         ) : (
           <IconButton
-            aria-label="Send"
+            aria-label={t('chat.send')}
             icon={<ArrowUpIcon boxSize={5} />}
             borderRadius="full"
             variant="primary"
@@ -337,7 +350,7 @@ function Composer({
       </Flex>
       {tooLong && (
         <Text fontSize="xs" color="red.500" mt={1} px={4}>
-          The message is too long ({text.length} of {MAX_LENGTH} characters).
+          {t('chat.tooLong', { length: text.length, max: MAX_LENGTH })}
         </Text>
       )}
     </Box>
@@ -353,9 +366,10 @@ function AssistantPicker({
   value: string;
   onChange: (id: string) => void;
 }) {
+  const { t } = useI18n();
   return (
     <Select
-      aria-label="Assistant"
+      aria-label={t('chat.assistant')}
       size="sm"
       variant="filled"
       borderRadius="full"
@@ -381,6 +395,7 @@ function AssistantPicker({
 }
 
 function NoAssistants() {
+  const { t } = useI18n();
   return (
     <Flex flex="1" align="center" justify="center" px={4}>
       <Stack spacing={3} align="center" textAlign="center" maxW="sm" data-testid="no-assistants">
@@ -394,8 +409,8 @@ function NoAssistants() {
         >
           <ChatBubbleIcon boxSize={6} />
         </Flex>
-        <Heading size="md">No assistant is available to you yet.</Heading>
-        <Text color="fg.muted">Please contact your administrator.</Text>
+        <Heading size="md">{t('chat.noAssistants')}</Heading>
+        <Text color="fg.muted">{t('chat.contactAdmin')}</Text>
       </Stack>
     </Flex>
   );
@@ -417,6 +432,7 @@ function Centered({ children }: { children: ReactNode }) {
  * the conversation aborts it.
  */
 export function ChatPage() {
+  const { t } = useI18n();
   const { conversationId } = useParams();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
@@ -483,7 +499,7 @@ export function ChatPage() {
     } else if (assistants.isError || assistants.data === undefined) {
       content = (
         <Centered>
-          <ApiErrorAlert error={toApiError(assistants.error)} title="Cannot load assistants" />
+          <ApiErrorAlert error={toApiError(assistants.error)} title={t('chat.assistantsFailed')} />
         </Centered>
       );
     } else if (selected === undefined) {
@@ -498,7 +514,7 @@ export function ChatPage() {
               fontSize={{ base: '28px', md: '36px' }}
               lineHeight={{ base: '36px', md: '44px' }}
             >
-              How can I help you today?
+              {t('chat.greeting')}
             </Heading>
             <Stack spacing={2} align="center" maxW="full">
               <AssistantPicker
@@ -533,7 +549,7 @@ export function ChatPage() {
   } else if (conversation.isError) {
     content = (
       <Centered>
-        <ApiErrorAlert error={toApiError(conversation.error)} title="Cannot open the conversation" />
+        <ApiErrorAlert error={toApiError(conversation.error)} title={t('chat.openFailed')} />
       </Centered>
     );
   } else {
@@ -556,7 +572,7 @@ export function ChatPage() {
               {conversation.data.title}
             </Heading>
             <Text fontSize="sm" color="fg.subtle" noOfLines={1} flexShrink={0}>
-              · {conversation.data.assistant.name ?? 'Deleted assistant'}
+              · {conversation.data.assistant.name ?? t('chat.deletedAssistant')}
             </Text>
           </Flex>
         )}
@@ -588,9 +604,7 @@ export function ChatPage() {
                 data-testid="assistant-unavailable"
               >
                 <AlertIcon />
-                <AlertDescription fontSize="sm">
-                  This assistant is no longer available to you. You can read this chat but not continue it.
-                </AlertDescription>
+                <AlertDescription fontSize="sm">{t('chat.assistantGone')}</AlertDescription>
               </Alert>
             )}
             <Composer

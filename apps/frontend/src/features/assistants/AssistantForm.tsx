@@ -16,8 +16,10 @@ import {
 } from '@chakra-ui/react';
 import { useState, type FormEvent } from 'react';
 
+import type { MessageKey } from '../../i18n/catalogs';
+import { useI18n } from '../../i18n/context';
 import { toApiError } from '../../shared/api/errors';
-import { fieldErrorsByName, messageFor } from '../../shared/api/messages';
+import { fieldErrorsByName } from '../../shared/api/messages';
 import { ApiErrorAlert } from '../../shared/components/ApiErrorAlert';
 import { PageSpinner } from '../../shared/components/PageSpinner';
 import { useListEmbeddingProfilesQuery } from '../providers/providersApi';
@@ -34,19 +36,19 @@ import {
 
 type NumberFields = Record<keyof AssistantRetrieval | keyof AssistantLimits, string>;
 
-const RETRIEVAL_FIELDS: { name: keyof AssistantRetrieval; label: string; step?: string }[] = [
-  { name: 'top_k', label: 'Chunks in the context' },
-  { name: 'vector_top_k', label: 'Candidates by meaning' },
-  { name: 'keyword_top_k', label: 'Candidates by keywords' },
-  { name: 'rrf_k', label: 'Fusion constant (RRF k)' },
-  { name: 'vector_weight', label: 'Weight of meaning search', step: '0.05' },
-  { name: 'keyword_weight', label: 'Weight of keyword search', step: '0.05' },
+const RETRIEVAL_FIELDS: { name: keyof AssistantRetrieval; label: MessageKey; step?: string }[] = [
+  { name: 'top_k', label: 'assistantForm.top_k' },
+  { name: 'vector_top_k', label: 'assistantForm.vector_top_k' },
+  { name: 'keyword_top_k', label: 'assistantForm.keyword_top_k' },
+  { name: 'rrf_k', label: 'assistantForm.rrf_k' },
+  { name: 'vector_weight', label: 'assistantForm.vector_weight', step: '0.05' },
+  { name: 'keyword_weight', label: 'assistantForm.keyword_weight', step: '0.05' },
 ];
 
-const LIMIT_FIELDS: { name: keyof AssistantLimits; label: string }[] = [
-  { name: 'max_context_tokens', label: 'Context tokens' },
-  { name: 'max_history_messages', label: 'History messages' },
-  { name: 'max_output_tokens', label: 'Answer tokens' },
+const LIMIT_FIELDS: { name: keyof AssistantLimits; label: MessageKey }[] = [
+  { name: 'max_context_tokens', label: 'assistantForm.max_context_tokens' },
+  { name: 'max_history_messages', label: 'assistantForm.max_history_messages' },
+  { name: 'max_output_tokens', label: 'assistantForm.max_output_tokens' },
 ];
 
 function numbersOf(assistant: Assistant | undefined): NumberFields | null {
@@ -68,6 +70,7 @@ interface Props {
 
 /** One form for creating and editing. Every rule is checked again by the backend (API_CONTRACTS.md §2.12). */
 export function AssistantForm({ assistant, submitLabel, isLoading, error, onSubmit }: Props) {
+  const { t, lookup } = useI18n();
   const models = useListChatModelsQuery();
   const profiles = useListEmbeddingProfilesQuery({});
   const knowledgeBases = useListAllKnowledgeBasesQuery();
@@ -80,13 +83,13 @@ export function AssistantForm({ assistant, submitLabel, isLoading, error, onSubm
   const [status, setStatus] = useState<AssistantStatus>(assistant?.status ?? 'active');
   const [numbers, setNumbers] = useState<NumberFields | null>(numbersOf(assistant));
   const apiError = error === undefined ? undefined : toApiError(error);
-  const fields = fieldErrorsByName(apiError);
+  const fields = fieldErrorsByName(apiError, lookup);
   const otherError = apiError !== undefined && Object.keys(fields).length === 0 ? apiError : undefined;
 
   if (models.isLoading || profiles.isLoading || knowledgeBases.isLoading) return <PageSpinner />;
   const loadError = models.error ?? profiles.error ?? knowledgeBases.error;
   if (loadError !== undefined) {
-    return <ApiErrorAlert error={toApiError(loadError)} title="Cannot load the choices" />;
+    return <ApiErrorAlert error={toApiError(loadError)} title={t('assistantForm.loadFailed')} />;
   }
 
   // Disabled models and inactive profiles are offered only when the assistant already uses them.
@@ -124,17 +127,12 @@ export function AssistantForm({ assistant, submitLabel, isLoading, error, onSubm
   };
 
   if (modelOptions.length === 0 || profileOptions.length === 0) {
-    return (
-      <Text color="gray.500">
-        An assistant needs an enabled chat model and an active embedding profile. Add them under AI providers
-        first.
-      </Text>
-    );
+    return <Text color="gray.500">{t('assistantForm.needsModels')}</Text>;
   }
 
-  const numberInput = (key: keyof NumberFields, label: string, step = '1') => (
+  const numberInput = (key: keyof NumberFields, label: MessageKey, step = '1') => (
     <FormControl key={key} isInvalid={fields[key] !== undefined}>
-      <FormLabel fontSize="sm">{label}</FormLabel>
+      <FormLabel fontSize="sm">{t(label)}</FormLabel>
       <Input
         type="number"
         step={step}
@@ -152,7 +150,7 @@ export function AssistantForm({ assistant, submitLabel, isLoading, error, onSubm
       <Stack spacing={4}>
         <SimpleGrid columns={{ base: 1, md: 2 }} spacing={4}>
           <FormControl isRequired isInvalid={fields.name !== undefined}>
-            <FormLabel>Name</FormLabel>
+            <FormLabel>{t('common.name')}</FormLabel>
             <Input
               value={name}
               onChange={(event) => {
@@ -162,20 +160,20 @@ export function AssistantForm({ assistant, submitLabel, isLoading, error, onSubm
             <FormErrorMessage>{fields.name}</FormErrorMessage>
           </FormControl>
           <FormControl isInvalid={fields.status !== undefined}>
-            <FormLabel>Status</FormLabel>
+            <FormLabel>{t('common.status')}</FormLabel>
             <Select
               value={status}
               onChange={(event) => {
                 setStatus(event.target.value as AssistantStatus);
               }}
             >
-              <option value="active">active</option>
-              <option value="disabled">disabled — nobody can use it</option>
+              <option value="active">{t('assistantStatus.active')}</option>
+              <option value="disabled">{t('assistantForm.statusDisabled')}</option>
             </Select>
           </FormControl>
         </SimpleGrid>
         <FormControl isInvalid={fields.description !== undefined}>
-          <FormLabel>Description</FormLabel>
+          <FormLabel>{t('common.description')}</FormLabel>
           <Input
             value={description}
             onChange={(event) => {
@@ -185,7 +183,7 @@ export function AssistantForm({ assistant, submitLabel, isLoading, error, onSubm
           <FormErrorMessage>{fields.description}</FormErrorMessage>
         </FormControl>
         <FormControl isInvalid={fields.instructions !== undefined}>
-          <FormLabel>Instructions</FormLabel>
+          <FormLabel>{t('assistantForm.instructions')}</FormLabel>
           <Textarea
             rows={6}
             value={instructions}
@@ -194,13 +192,11 @@ export function AssistantForm({ assistant, submitLabel, isLoading, error, onSubm
             }}
           />
           <FormErrorMessage>{fields.instructions}</FormErrorMessage>
-          <FormHelperText>
-            Sent to the model with every question. Never put keys or passwords here.
-          </FormHelperText>
+          <FormHelperText>{t('assistantForm.instructionsHint')}</FormHelperText>
         </FormControl>
         <SimpleGrid columns={{ base: 1, md: 2 }} spacing={4}>
           <FormControl isRequired isInvalid={fields.model_config_id !== undefined}>
-            <FormLabel>Chat model</FormLabel>
+            <FormLabel>{t('assistantForm.chatModel')}</FormLabel>
             <Select
               value={selectedModel}
               onChange={(event) => {
@@ -209,14 +205,14 @@ export function AssistantForm({ assistant, submitLabel, isLoading, error, onSubm
             >
               {modelOptions.map((option) => (
                 <option key={option.model.id} value={option.model.id}>
-                  {modelLabel(option)}
+                  {modelLabel(option, t)}
                 </option>
               ))}
             </Select>
             <FormErrorMessage>{fields.model_config_id}</FormErrorMessage>
           </FormControl>
           <FormControl isRequired isInvalid={fields.embedding_profile_id !== undefined}>
-            <FormLabel>Embedding profile</FormLabel>
+            <FormLabel>{t('assistantForm.embeddingProfile')}</FormLabel>
             <Select
               value={selectedProfile}
               onChange={(event) => {
@@ -226,7 +222,7 @@ export function AssistantForm({ assistant, submitLabel, isLoading, error, onSubm
               {profileOptions.map((profile) => (
                 <option key={profile.id} value={profile.id}>
                   {profile.name} ({profile.model_id})
-                  {profile.status !== 'active' ? ` — ${profile.status}` : ''}
+                  {profile.status !== 'active' ? ` — ${t(`profileStatus.${profile.status}`)}` : ''}
                 </option>
               ))}
             </Select>
@@ -236,11 +232,11 @@ export function AssistantForm({ assistant, submitLabel, isLoading, error, onSubm
         {/* A group of checkboxes: a fieldset, not one form control (each checkbox keeps its own id). */}
         <Box as="fieldset">
           <Text as="legend" fontWeight="medium" mb={2}>
-            Knowledge bases
+            {t('assistants.knowledgeBases')}
           </Text>
           {kbOptions.length === 0 ? (
             <Text fontSize="sm" color="gray.500">
-              No knowledge base you can read uses this embedding profile.
+              {t('assistantForm.noKb')}
             </Text>
           ) : (
             <Stack spacing={1} data-testid="assistant-knowledge-bases">
@@ -263,25 +259,23 @@ export function AssistantForm({ assistant, submitLabel, isLoading, error, onSubm
             </Text>
           )}
           <Text fontSize="sm" color="gray.500" mt={2}>
-            Only users with access to every chosen knowledge base can use the assistant.
-            {hidden.length > 0 && ' Knowledge bases of another profile are removed on save.'}
+            {t('assistantForm.kbHint')}
+            {hidden.length > 0 && ` ${t('assistantForm.kbRemoved')}`}
           </Text>
         </Box>
         {numbers !== null && (
           <>
-            <Heading size="sm">Retrieval</Heading>
+            <Heading size="sm">{t('assistantForm.retrieval')}</Heading>
             <SimpleGrid columns={{ base: 1, md: 3 }} spacing={4}>
               {RETRIEVAL_FIELDS.map(({ name: key, label, step }) => numberInput(key, label, step))}
             </SimpleGrid>
-            <Heading size="sm">Limits</Heading>
+            <Heading size="sm">{t('assistantForm.limits')}</Heading>
             <SimpleGrid columns={{ base: 1, md: 3 }} spacing={4}>
               {LIMIT_FIELDS.map(({ name: key, label }) => numberInput(key, label))}
             </SimpleGrid>
           </>
         )}
-        {otherError !== undefined && (
-          <ApiErrorAlert error={{ ...otherError, message: messageFor(otherError) }} title="Not saved" />
-        )}
+        {otherError !== undefined && <ApiErrorAlert error={otherError} title={t('common.notSaved')} />}
         <Button
           type="submit"
           colorScheme="brand"

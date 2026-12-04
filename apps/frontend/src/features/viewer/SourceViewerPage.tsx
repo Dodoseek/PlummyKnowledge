@@ -12,6 +12,7 @@ import {
 } from '@chakra-ui/react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 
+import { useI18n, type Translate } from '../../i18n/context';
 import { toApiError } from '../../shared/api/errors';
 import { ApiErrorAlert } from '../../shared/components/ApiErrorAlert';
 import { PageSpinner } from '../../shared/components/PageSpinner';
@@ -19,23 +20,23 @@ import { useViewSourceQuery, type SourceAddress, type SourceView } from '../chat
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-function place(chunk: SourceView['chunk']): string | null {
+function place(chunk: SourceView['chunk'], t: Translate): string | null {
   const pages =
     chunk.page_start === null
       ? null
       : chunk.page_end !== null && chunk.page_end !== chunk.page_start
-        ? `pp. ${chunk.page_start}–${chunk.page_end}`
-        : `p. ${chunk.page_start}`;
+        ? t('place.pages', { pages: `${String(chunk.page_start)}–${String(chunk.page_end)}` })
+        : t('place.page', { page: chunk.page_start });
   const rows =
     chunk.row_start === null
       ? null
       : chunk.row_end !== null && chunk.row_end !== chunk.row_start
-        ? `rows ${chunk.row_start}–${chunk.row_end}`
-        : `row ${chunk.row_start}`;
+        ? t('place.rows', { rows: `${String(chunk.row_start)}–${String(chunk.row_end)}` })
+        : t('place.row', { row: chunk.row_start });
   const parts = [
     chunk.section_path.length > 0 ? chunk.section_path.join(' › ') : null,
     pages,
-    chunk.sheet_name !== null ? `sheet ${chunk.sheet_name}` : null,
+    chunk.sheet_name !== null ? t('place.sheet', { sheet: chunk.sheet_name }) : null,
     rows,
   ].filter((part): part is string => part !== null);
   return parts.length > 0 ? parts.join(' · ') : null;
@@ -68,6 +69,7 @@ function Passage({ text, cited = false }: { text: string; cited?: boolean }) {
  * page and by the source panel of the chat.
  */
 export function SourceContent({ documentId, versionId, chunkId }: SourceAddress) {
+  const { t } = useI18n();
   const valid = [documentId, versionId, chunkId].every((id) => UUID.test(id));
   const view = useViewSourceQuery({ documentId, versionId, chunkId }, { skip: !valid });
 
@@ -76,7 +78,7 @@ export function SourceContent({ documentId, versionId, chunkId }: SourceAddress)
     body = (
       <Alert status="warning" borderRadius="md">
         <AlertIcon />
-        <AlertDescription>The link to the source is incomplete.</AlertDescription>
+        <AlertDescription>{t('viewer.incomplete')}</AlertDescription>
       </Alert>
     );
   } else if (view.isLoading) {
@@ -87,16 +89,14 @@ export function SourceContent({ documentId, versionId, chunkId }: SourceAddress)
       error.status === 404 ? (
         <Alert status="warning" borderRadius="md" data-testid="source-unavailable">
           <AlertIcon />
-          <AlertDescription>
-            The source is not available: the document was deleted or you no longer have access to it.
-          </AlertDescription>
+          <AlertDescription>{t('viewer.unavailable')}</AlertDescription>
         </Alert>
       ) : (
-        <ApiErrorAlert error={error} title="Cannot open the source" />
+        <ApiErrorAlert error={error} title={t('viewer.openFailed')} />
       );
   } else {
     const { document, version, chunk, context } = view.data;
-    const where = place(chunk);
+    const where = place(chunk, t);
     body = (
       <Stack spacing={4}>
         <Stack spacing={1}>
@@ -105,11 +105,11 @@ export function SourceContent({ documentId, versionId, chunkId }: SourceAddress)
           </Heading>
           <HStack spacing={2} flexWrap="wrap">
             <Text fontSize="sm" color="gray.500">
-              Version {version.version_number}
+              {t('viewer.version', { number: version.version_number })}
             </Text>
             {!version.is_current && (
               <Badge colorScheme="orange" data-testid="outdated-version">
-                Not the current version
+                {t('viewer.outdated')}
               </Badge>
             )}
             {where !== null && (
@@ -137,6 +137,7 @@ export function SourceContent({ documentId, versionId, chunkId }: SourceAddress)
 
 /** The viewer page: a direct link to a cited passage (it also opens from the chat's source panel). */
 export function SourceViewerPage() {
+  const { t } = useI18n();
   const navigate = useNavigate();
   const { documentId = '', versionId = '' } = useParams();
   const [searchParams] = useSearchParams();
@@ -151,7 +152,7 @@ export function SourceViewerPage() {
             void navigate(-1);
           }}
         >
-          ← Back
+          {t('common.back')}
         </Button>
       </Box>
       <SourceContent documentId={documentId} versionId={versionId} chunkId={chunkId} />

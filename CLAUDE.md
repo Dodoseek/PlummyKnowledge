@@ -32,7 +32,8 @@ local storage с quarantine, KB с источником `upload`, upload док�
 Frontend: React 18, Chakra UI, RTK Query, страницы `/setup`, `/login`, `/activate`, `/account`, `/admin/users`,
 `/admin/groups`, `/forgot-password`, `/reset-password`, `/admin/providers`, `/admin/embedding-profiles`, `/admin/assistants`, `/admin/jobs`, `/admin/audit`, `/assistants`,
 `/knowledge-bases`,
-`/knowledge-bases/:id`, `/chat`, `/viewer`, guard, выход.
+`/knowledge-bases/:id`, `/chat`, `/viewer`, guard, выход; интерфейс на английском и русском — каталоги
+`src/i18n/locales/<tag>.json`, язык пользователя в `users.locale` ([ADR-029](docs/adr/0029-interface-localization.md), Proposed).
 CI (GitHub Actions), pre-commit (secret scan, lint), Dependabot. Фаза 6: FTS ([ADR-018](docs/adr/0018-full-text-search-configuration.md), миграции `0011`/`0012`),
 hybrid retrieval (`application/retrieval`: vector + FTS, RRF, dedup, бюджет), context assembly и citation IDs
 `c1…cn` с потоковой валидацией, `POST /knowledge-bases/{id}/search` и поиск на странице KB, evaluation
