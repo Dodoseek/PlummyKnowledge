@@ -90,7 +90,7 @@ services:
 
   fake-llm:
     profiles: [e2e]
-    image: python:3.13-slim
+    image: python:3.15-slim
     command: ["python", "/fake/fake_llm.py"]
     volumes:
       - ./deploy/e2e/fake_llm.py:/fake/fake_llm.py:ro
@@ -110,7 +110,7 @@ services:
   # (the runner shares the frontend's network namespace), the backend and the worker call it through the allowlist.
   fake-google:
     profiles: [e2e]
-    image: python:3.13-slim
+    image: python:3.15-slim
     command: ["python", "/fake/fake_google.py"]
     environment:
       FAKE_GOOGLE_CLIENT_ID: e2e-client.apps.googleusercontent.com
@@ -133,7 +133,7 @@ services:
   # Microsoft's identity platform and Graph for the Microsoft 365 connector (ADR-021), reached like fake-google.
   fake-microsoft:
     profiles: [e2e]
-    image: python:3.13-slim
+    image: python:3.15-slim
     command: ["python", "/fake/fake_microsoft.py"]
     environment:
       FAKE_MICROSOFT_TENANT: e2e.onmicrosoft.com
@@ -158,7 +158,7 @@ services:
   # its sign-in page, the backend reads discovery and keys and exchanges the code through the allowlist.
   fake-oidc:
     profiles: [e2e]
-    image: python:3.13-slim
+    image: python:3.15-slim
     command: ["python", "/fake/fake_oidc.py"]
     environment:
       FAKE_OIDC_ISSUER: http://fake-oidc:8080
