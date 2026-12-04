@@ -31,10 +31,10 @@ from plummy.application.ports import (
     Clock,
     JobQueueUnavailableError,
     MailDeliveryError,
+    MailQueue,
     MailSender,
     OutgoingMail,
     PasswordHasher,
-    PasswordResetMailQueue,
     PasswordResetRecord,
     UnitOfWork,
     UnitOfWorkFactory,
@@ -44,6 +44,7 @@ from plummy.application.setup.validation import validate_email, validate_passwor
 from plummy.core.security import generate_token, hash_token, is_well_formed_token
 from plummy.domain.audit import ActorType, AuditAction, AuditEntry, AuditOutcome
 from plummy.domain.identity import SessionRevokeReason, User, UserStatus
+from plummy.domain.mail import MailTemplate
 
 RESET_TOKEN_TTL: Final = timedelta(minutes=30)
 # A second request for the same account within this window sends nothing (double clicks, mail bombing).
@@ -88,7 +89,7 @@ class RequestPasswordReset:
         self,
         availability: PasswordResetAvailability,
         throttle: AttemptThrottle,
-        queue: PasswordResetMailQueue,
+        queue: MailQueue,
     ) -> None:
         self._availability, self._throttle, self._queue = availability, throttle, queue
 
@@ -97,7 +98,7 @@ class RequestPasswordReset:
         canonical = validate_email(email, field="email")
         await self._throttle.before_password_reset_request(ip_address=client.ip_address, email=canonical)
         try:
-            await self._queue.enqueue_password_reset_mail(canonical)
+            await self._queue.enqueue_mail(MailTemplate.PASSWORD_RESET, {"email": canonical})
         except JobQueueUnavailableError:
             raise ServiceUnavailableError() from None
 

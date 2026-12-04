@@ -22,6 +22,7 @@
 | `migrate` | `apps/backend/Dockerfile` (`dev`) | Одноразово: `python -m plummy.cli secrets init-keyring` (только dev, §4), `alembic upgrade head`, затем `python -m plummy.cli setup init-token` (§6); API стартует только после успешного завершения | — | `data` |
 | `backend` | `apps/backend/Dockerfile` (`dev`) | FastAPI, `uvicorn --reload`; healthcheck = `/api/v1/health/ready` | `127.0.0.1:8000` | `data`, `edge` |
 | `worker` | `apps/backend/Dockerfile` (`dev`) | Celery worker, очереди `default`, `embeddings`, `maintenance`, `connectors` (стадии 8–12 ingestion, purge, cleanup, синхронизация внешних источников — ADR-020); healthcheck = `celery inspect ping`. Вызывает embedding-провайдеров и Google Drive, поэтому в сети `edge` (каждое соединение — через `SafeHttpClient`, ADR-007). Изменения кода — `docker compose restart worker` (без auto-reload) | — | `data`, `edge` |
+| `worker-mail` | `apps/backend/Dockerfile` (`dev`) | Celery worker, только очередь `mail` ([ADR-028](adr/0028-setup-wizard-and-mail-settings.md) §4): все исходящие письма (сброс пароля, код подтверждения мастера установки, приглашения, уведомления), чтобы письмо не ждало embeddings и синхронизацию; healthcheck = `celery inspect ping` (`mail@<host>`). Пароль relay — из vault (key ring, только чтение) или `SMTP_*`. `docker compose restart worker-mail` после изменения кода | — | `data`, `edge` |
 | `worker-ingestion` | `apps/backend/Dockerfile` (`ingestion-dev`: образ с Docling и его моделями, ~4 ГБ) | Celery worker, только очередь `ingestion` (стадии 2–7: проверки, тип, безопасность файла, storage, parsing), concurrency 1; parser — в дочернем процессе с timeout и rlimits; `mem_limit` = `INGESTION_MEMORY_LIMIT` (по умолчанию `4g`). Без key ring, секретов провайдеров и setup token. `docker compose restart worker-ingestion` после изменения кода | — | `data` |
 | `scheduler` | `apps/backend/Dockerfile` (`dev`) | Celery beat, ровно один экземпляр: cleanup quarantine (1 ч), повторная публикация `queued` jobs, не дошедших до брокера (5 мин), sweep удалённых документов для purge (10 мин), sweep чата — зависшие `streaming`-ответы и удалённые диалоги (5 мин), планировщик синхронизации источников (1 мин: sync jobs по `next_sync_at`, раз в сутки reconciliation, повтор потерянных и зависших jobs) — в очередь `maintenance`. Только Redis; файл состояния расписания временный (`/tmp`) | — | `data` |
 | `s3` | `versity/versitygw:v1.11.0` | S3-совместимый сервер (backend `posix` на volume `s3-data`) только для integration-тестов S3-адаптера (`S3_TEST_URL` у `backend`); dev-стек хранит документы локально | — | `data` |
@@ -43,7 +44,7 @@
 - `backend` (dev) перед `uvicorn --reload` выполняет `python -m plummy.check_config`: при невалидной конфигурации
   контейнер завершается с кодом 1 и не перезапускается (как `prod`-таргет).
 - Volumes: `postgres-data`, `redis-data`, `bootstrap-data` (файл setup token; монтируется только в `migrate`, не в
-  `backend`), `secrets-data` (key ring секретов; `migrate` — запись, `backend` и `worker` — только чтение; в
+  `backend`), `secrets-data` (key ring секретов; `migrate` — запись, `backend`, `worker` и `worker-mail` — только чтение; в
   `worker-ingestion` и `scheduler` не монтируется), `storage-data` (оригиналы и quarantine; `backend`, `worker`,
   `worker-ingestion`). Исходный код монтируется read-only (`src`, `alembic`, `tests`).
 - `backend` (dev) доверяет `X-Forwarded-For` от Vite-прокси (`FORWARDED_ALLOW_IPS=*`, только разработка): по нему
@@ -143,7 +144,7 @@ HTTP-порт фейка. Всё это —
 
 ```bash
 export COMPOSE_PROJECT_NAME=plummy-e2e COMPOSE_FILE=compose.yaml:compose.e2e.yaml COMPOSE_PROFILES=e2e
-docker compose up --build --detach --wait backend worker worker-ingestion scheduler frontend fake-llm fake-google fake-microsoft fake-oidc fake-smtp
+docker compose up --build --detach --wait backend worker worker-mail worker-ingestion scheduler frontend fake-llm fake-google fake-microsoft fake-oidc fake-smtp
 docker compose run --rm -T e2e
 docker compose down --volumes
 ```
@@ -188,6 +189,7 @@ docker compose -f compose.prod.yaml --env-file deploy/prod/.env run --rm migrate
 | `nginx` | TLS, SPA, reverse proxy на API, SSE без буферизации (таргет `web` образа frontend) | `public`, `app` (`172.30.200.10`) | TLS cert/key | — |
 | `backend` | FastAPI (`PROCESS_ROLE=api`) | `app`, `data`, `egress` | БД (runtime-роль), Redis, `SECRET_KEY`, key ring, S3 | `storage-data`*, анонимный `/var/tmp` |
 | `worker` | Embeddings, sync, maintenance (`default`, `embeddings`, `maintenance`, `connectors`) | `data`, `egress` | как у `backend` | как у `backend` |
+| `worker-mail` | Исходящая почта (только очередь `mail`, ADR-028 §4) | `data`, `egress` | как у `backend` (S3 — только для проверки общей конфигурации) | анонимный `/var/tmp` |
 | `worker-ingestion` | Parsing (очередь `ingestion`, образ `ingestion` с Docling), без интернета | `data` | БД (runtime-роль), Redis, S3 | как у `backend` |
 | `scheduler` | Celery beat, ровно один | `data` | БД (runtime-роль), Redis | — |
 | `migrate` | Одноразовый шаг: `alembic upgrade head` + `db grant-runtime` + `setup init-token`; retention аудита по таймеру хоста (§6.1) | `data` | БД (владелец схемы, `migration_database_url`), Redis | `bootstrap-data` |
@@ -383,8 +385,8 @@ WantedBy=timers.target
 |---|---|---|
 | `public` | `nginx` | — (опубликованные порты) |
 | `app` | `nginx` (`172.30.200.10`), `backend` | Нет (`internal`, `172.30.200.0/24`) |
-| `data` | `backend`, `worker`, `worker-ingestion`, `scheduler`, `migrate`, `postgres`, `redis`, `s3` (`172.30.201.10`) | Нет (`internal`, `172.30.201.0/24`) |
-| `egress` | `backend`, `worker` | Да — облачные провайдеры, Google/Microsoft (через `SafeHttpClient`) |
+| `data` | `backend`, `worker`, `worker-mail`, `worker-ingestion`, `scheduler`, `migrate`, `postgres`, `redis`, `s3` (`172.30.201.10`) | Нет (`internal`, `172.30.201.0/24`) |
+| `egress` | `backend`, `worker`, `worker-mail` | Да — облачные провайдеры, Google/Microsoft, почтовый relay (через `SafeHttpClient` и политику сети) |
 | `llm` | `backend`, `worker`, сервис локальной модели (override, §7.3) | Нет (`internal`), фиксированная подсеть |
 
 Фиксированные адреса берутся из нижней половины подсетей, динамические — из верхней (`ip_range`), поэтому адрес
@@ -494,15 +496,16 @@ Entra ID не выдаёт claim `email_verified`, поэтому первый �
    проверяется всегда; собственный CA — `SMTP_CA_FILE` (PEM, дополняет системные корневые сертификаты).
 2. Задать `SMTP_HOST`, `SMTP_FROM` (`kb@example.com` или `PlummyKnowledge <kb@example.com>`), при необходимости
    `SMTP_PORT`, `SMTP_SECURITY`, `SMTP_USERNAME` с паролем. В production несекретные значения — в `.env`
-   (`compose.prod.yaml` передаёт их `backend` и `worker`), пароль — файлом в `deploy/prod/secrets/` и override-файлом
+   (`compose.prod.yaml` передаёт их `backend`, `worker` и `worker-mail`), пароль — файлом в `deploy/prod/secrets/` и override-файлом
    с `SMTP_PASSWORD_FILE`, как у OIDC. `PUBLIC_URL` обязателен: из него строится ссылка в письме.
 3. Внутренний relay (адрес в сети организации) — запись allowlist в `CONFIG_FILE`:
    `url = "smtp://relay.corp.example:587"` (или `smtps://…:465`), `purposes = ["mail"]` и `allowed_cidrs` адреса
    relay. Публичный relay проходит обычные проверки сети; metadata, loopback и адреса сервисов платформы запрещены
    всегда (ADR-007).
-4. Письма отправляет `worker` из очереди `mail` (`--queues …,mail`; в `compose.yaml` и `compose.prod.yaml` уже
-   так). Собственный Compose-файл без этой очереди оставит запросы сброса без писем.
-5. Перезапустить `backend` и `worker` и проверить: `python -m plummy.cli mail check` (соединение, TLS,
+4. Письма отправляет сервис `worker-mail` — только очередь `mail` ([ADR-028](adr/0028-setup-wizard-and-mail-settings.md)
+   §4; в `compose.yaml` и `compose.prod.yaml` уже так). Собственный Compose-файл без этого сервиса оставит запросы
+   без писем; `SMTP_*` и `SMTP_PASSWORD_FILE` передаются и ему.
+5. Перезапустить `backend` и `worker-mail` и проверить: `python -m plummy.cli mail check` (соединение, TLS,
    аутентификация) и `mail check --send-to <адрес>` (тестовое письмо). Секреты и ответы сервера команда не печатает.
 
 Поведение: ссылка `<PUBLIC_URL>/reset-password#token=…` действует 30 минут и один раз; повторный запрос для той же

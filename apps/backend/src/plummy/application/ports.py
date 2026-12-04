@@ -35,6 +35,7 @@ from plummy.domain.identity import (
     UserStatus,
 )
 from plummy.domain.knowledge import DataSource, KbAccessLevel, KbGrant, KnowledgeBase
+from plummy.domain.mail import MailTemplate
 from plummy.domain.secrets import SecretKind, SecretValue
 from plummy.domain.sources import SourceCredentials, SyncJob
 
@@ -1247,12 +1248,13 @@ class JobQueue(Protocol):
         ...
 
 
-class PasswordResetMailQueue(Protocol):
-    """Hands a reset request to the worker of the ``mail`` queue (ADR-027 §4). The message carries the
-    canonical email only: the worker decides whether the account may get a link, so the API's answer and
-    timing do not depend on it. Raises :class:`JobQueueUnavailableError`."""
+class MailQueue(Protocol):
+    """Hands a message to ``worker-mail`` (ADR-028 §4). ``params`` are identifiers and canonical addresses
+    only, never a token or a code: the worker issues those when it sends, so they never pass through the
+    broker. The worker also decides whether a message goes out at all (a reset for an unknown address does
+    not), so the caller's answer and timing do not depend on it. Raises :class:`JobQueueUnavailableError`."""
 
-    async def enqueue_password_reset_mail(self, email: str) -> None: ...
+    async def enqueue_mail(self, template: MailTemplate, params: Mapping[str, str]) -> None: ...
 
 
 class UnitOfWork(Protocol):

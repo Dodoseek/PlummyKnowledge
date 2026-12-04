@@ -347,8 +347,8 @@ def _request(env: Env, availability: PasswordResetAvailability = ON) -> RequestP
 async def test_request_queues_the_address_masked(env: Env) -> None:
     await _request(env).execute(email=" Ada@Example.com ", client=CLIENT)
     (message,) = env.harness.queued_messages("mail")
-    assert message["headers"]["task"] == "plummy.auth.send_password_reset"
-    assert message["headers"]["argsrepr"] == "['***']"
+    assert message["headers"]["task"] == "plummy.mail.send"
+    assert message["headers"]["argsrepr"] == "['password_reset', '***']"
     assert EMAIL not in json.dumps(message["headers"])
 
 

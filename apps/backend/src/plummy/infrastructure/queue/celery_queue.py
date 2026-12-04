@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Mapping
 from typing import Any
 from uuid import UUID
 
@@ -10,6 +11,7 @@ from kombu.exceptions import OperationalError
 
 from plummy.application.ports import JobQueueUnavailableError
 from plummy.core.config import Settings
+from plummy.domain.mail import MailTemplate
 from plummy.workers.app import (
     CONNECTORS_QUEUE,
     DEFAULT_NAMESPACE,
@@ -18,8 +20,8 @@ from plummy.workers.app import (
     INGESTION_QUEUE,
     INGESTION_TASK,
     MAIL_QUEUE,
+    MAIL_TASK,
     MAINTENANCE_QUEUE,
-    PASSWORD_RESET_MAIL_TASK,
     PURGE_TASK,
     SYNC_TASK,
     VECTOR_INDEX_TASK,
@@ -47,16 +49,16 @@ class CeleryJobQueue:
     async def enqueue_sync(self, job_id: UUID) -> str:
         return await self._send(SYNC_TASK, job_id, CONNECTORS_QUEUE)
 
-    async def enqueue_password_reset_mail(self, email: str) -> None:
-        """The only message with something other than an ID (ADR-027 §4): the email is masked in the task's
-        ``argsrepr``, so worker logs and monitoring never show it."""
+    async def enqueue_mail(self, template: MailTemplate, params: Mapping[str, str]) -> None:
+        """The only messages with something other than an ID (ADR-028 §4): the parameters (addresses) are
+        masked in the task's ``argsrepr``, so worker logs and monitoring never show them."""
         try:
             await asyncio.to_thread(
                 self._app.send_task,
-                PASSWORD_RESET_MAIL_TASK,
-                args=[email],
+                MAIL_TASK,
+                args=[template.value, dict(params)],
                 queue=MAIL_QUEUE,
-                argsrepr="['***']",
+                argsrepr=f"[{template.value!r}, '***']",
             )
         except (OperationalError, OSError) as exc:
             raise JobQueueUnavailableError(str(type(exc).__name__)) from None

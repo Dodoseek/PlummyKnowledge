@@ -34,7 +34,7 @@ if docker compose logs --no-color backend worker 2>&1 | grep -q "key ring is acc
 fi
 
 echo "- application filesystems are read-only"
-for service in nginx backend worker worker-ingestion scheduler; do
+for service in nginx backend worker worker-mail worker-ingestion scheduler; do
   if [ "$(docker inspect -f '{{.HostConfig.ReadonlyRootfs}}' "$(docker compose ps -q "$service")")" != "true" ]; then
     echo "FAILED: $service has a writable root filesystem" >&2
     status=1

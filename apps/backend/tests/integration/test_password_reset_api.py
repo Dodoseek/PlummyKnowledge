@@ -71,8 +71,9 @@ def _queued_emails(harness: Harness) -> list[str]:
     emails = []
     # kombu pushes to the head of the Redis list: the oldest message is the last.
     for message in reversed(harness.queued_messages("mail")):
-        args, _, _ = json.loads(base64.b64decode(message["body"]))
-        emails.extend(args)
+        (template, params), _, _ = json.loads(base64.b64decode(message["body"]))
+        assert template == "password_reset"
+        emails.append(params["email"])
     return emails
 
 

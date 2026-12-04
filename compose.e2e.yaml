@@ -1,7 +1,7 @@
 # PlummyKnowledge — end-to-end tests (Playwright) against the dev stack and a fake OpenAI-compatible provider.
 #
 #   docker compose -p plummy-e2e -f compose.yaml -f compose.e2e.yaml --profile e2e up --build --detach --wait \
-#     backend worker worker-ingestion scheduler frontend fake-llm fake-google fake-microsoft fake-oidc \
+#     backend worker worker-mail worker-ingestion scheduler frontend fake-llm fake-google fake-microsoft fake-oidc \
 #     fake-smtp
 #   docker compose -p plummy-e2e -f compose.yaml -f compose.e2e.yaml --profile e2e run --rm e2e
 #   docker compose -p plummy-e2e -f compose.yaml -f compose.e2e.yaml --profile e2e down --volumes
@@ -28,7 +28,7 @@ x-fake-oidc-client: &fake-oidc-client
   OIDC_PROVISIONING: link_only
 
 # Outgoing mail through the fake relay (ADR-027): STARTTLS with the CA the relay writes at start, AUTH PLAIN
-# with a test account. The worker sends the password reset messages; the API only needs to know mail is on.
+# with a test account. worker-mail sends the messages; the API only needs to know mail is on.
 x-fake-smtp: &fake-smtp
   SMTP_HOST: fake-smtp
   SMTP_PORT: "2525"
@@ -55,6 +55,16 @@ services:
   worker:
     environment:
       <<: [*fake-oauth-clients, *fake-smtp]
+      CONFIG_FILE: /etc/plummy/plummy.toml
+    volumes:
+      - ./deploy/e2e/plummy.toml:/etc/plummy/plummy.toml:ro
+      - e2e-mail-ca:/etc/plummy/mail-ca:ro
+    networks:
+      llm: {}
+
+  worker-mail:
+    environment:
+      <<: [*fake-smtp]
       CONFIG_FILE: /etc/plummy/plummy.toml
     volumes:
       - ./deploy/e2e/plummy.toml:/etc/plummy/plummy.toml:ro

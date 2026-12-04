@@ -37,6 +37,12 @@ separately.
 
 ### Changed
 
+- Outgoing mail has its own service, `worker-mail` (ADR-028): it takes only the `mail` queue, so a message no
+  longer waits behind embeddings or a source sync on `worker`. Every message goes through one task,
+  `plummy.mail.send`, by template; messages queued under the old name are still sent after the upgrade.
+  **Upgrade:** `compose.yaml` and `compose.prod.yaml` start `worker-mail` and drop `mail` from the queues of
+  `worker`; a Compose file of your own needs the new service (the same image and settings as `worker`, including
+  `SMTP_*` and `SMTP_PASSWORD_FILE`, command `celery … worker --queues mail`).
 - The web interface is a chat workspace: after signing in, users land in the chat. A collapsible sidebar holds
   "New chat", the user's chats grouped by day (rename and delete from a menu on each row) and the account menu
   with My account, Documents (knowledge bases) and, with an admin permission, Administration — a page with the

@@ -289,7 +289,7 @@ Worker и проверки репозитория:
 
 ```bash
 docker compose exec worker python -m plummy.cli worker check   # задача до worker и обратно
-docker compose restart worker worker-ingestion scheduler       # после изменения кода (нет auto-reload)
+docker compose restart worker worker-mail worker-ingestion scheduler  # после изменения кода (нет auto-reload)
 docker compose up -d --build frontend                          # после изменения package-lock.json
 docker compose build worker-ingestion                          # образ с Docling и моделями (~4 ГБ)
 docker compose run --rm --no-deps worker-ingestion pytest -p no:cacheprovider tests/ingestion tests/unit/test_isolated_parser.py
@@ -354,7 +354,7 @@ E2E (Playwright, `apps/e2e`): отдельный Compose-проект без о�
 
 ```bash
 export COMPOSE_PROJECT_NAME=plummy-e2e COMPOSE_FILE=compose.yaml:compose.e2e.yaml COMPOSE_PROFILES=e2e
-docker compose up --build --detach --wait backend worker worker-ingestion scheduler frontend fake-llm fake-google fake-microsoft fake-oidc fake-smtp
+docker compose up --build --detach --wait backend worker worker-mail worker-ingestion scheduler frontend fake-llm fake-google fake-microsoft fake-oidc fake-smtp
 docker compose run --rm -T e2e                                  # tsc + playwright test (Chromium)
 docker compose down --volumes
 ```

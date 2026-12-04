@@ -9,7 +9,7 @@ import importlib.metadata
 import logging
 import socket
 import tempfile
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from enum import StrEnum
@@ -100,6 +100,7 @@ from plummy.application.knowledge.use_cases import (
     UpdateKnowledgeBase,
 )
 from plummy.application.knowledge.vector_index import EnsureVectorIndex
+from plummy.application.mail.dispatch import DispatchMail, param
 from plummy.application.maintenance.audit_retention import PruneAuditLog
 from plummy.application.maintenance.deletions import ExportDeletions, ReapplyDeletions
 from plummy.application.maintenance.objects import ExportObjects, ImportObjects
@@ -178,6 +179,7 @@ from plummy.core.network.policy import EgressPolicy, EgressPurpose
 from plummy.core.network.urls import parse_ip
 from plummy.domain.file_types import DocumentFormat
 from plummy.domain.knowledge import DataSourceType
+from plummy.domain.mail import MailTemplate
 from plummy.domain.secrets import SecretValue
 from plummy.infrastructure.chunking.structured import StructuredChunker
 from plummy.infrastructure.clock import SystemClock
@@ -550,18 +552,23 @@ async def sync_runner(settings: Settings) -> AsyncIterator[RunSyncJob]:
 
 
 @asynccontextmanager
-async def password_reset_mailer(settings: Settings) -> AsyncIterator[SendPasswordResetMail]:
-    """One reset mail (the worker on the ``mail`` queue, ADR-027 §4): the relay through the network policy."""
-    engine = create_engine(settings, application_name="plummy-worker")
+async def mail_dispatcher(settings: Settings) -> AsyncIterator[DispatchMail]:
+    """One outgoing message (``worker-mail``, ADR-028 §4): the relay through the network policy."""
+    engine = create_engine(settings, application_name="plummy-worker-mail")
     uow = SqlAlchemyUnitOfWorkFactory(create_session_factory(engine))
+    reset = SendPasswordResetMail(
+        uow,
+        SystemClock(),
+        mail_sender(settings, load_egress_policy(settings), uow),
+        public_url=settings.public_url,
+        password_login_enabled=settings.password_login_enabled,
+    )
+
+    async def password_reset(params: Mapping[str, str], attempt: int) -> str:
+        return (await reset.execute(param(params, "email"), attempt=attempt)).value
+
     try:
-        yield SendPasswordResetMail(
-            uow,
-            SystemClock(),
-            mail_sender(settings, load_egress_policy(settings), uow),
-            public_url=settings.public_url,
-            password_login_enabled=settings.password_login_enabled,
-        )
+        yield DispatchMail({MailTemplate.PASSWORD_RESET: password_reset})
     finally:
         await engine.dispose()
 

@@ -168,7 +168,8 @@ services:
     # No restart policy: a fatal startup error (e.g. invalid configuration) stops the container with exit code 1.
 
   # Celery worker (ARCHITECTURE.md §3): same image and configuration as the API, no published ports. Takes the
-  # default, embeddings, maintenance and connectors queues (documents are parsed by worker-ingestion): the index
+  # default, embeddings, maintenance and connectors queues (documents are parsed by worker-ingestion, mail is sent
+  # by worker-mail): the index
   # phase and the sync of external sources (ADR-020) call providers, so it has outbound access (edge network);
   # every connection still passes the egress policy of SafeHttpClient (ADR-007). Code changes need
   # `docker compose restart worker`.
@@ -184,7 +185,7 @@ services:
       - >-
         python -m plummy.check_config &&
         exec celery -A plummy.workers.main --quiet worker --loglevel INFO
-        --concurrency ${WORKER_CONCURRENCY:-2} --queues default,embeddings,maintenance,connectors,mail
+        --concurrency ${WORKER_CONCURRENCY:-2} --queues default,embeddings,maintenance,connectors
         --without-gossip --without-mingle
     environment: *backend-env
     volumes:
@@ -200,6 +201,41 @@ services:
         condition: service_healthy
     healthcheck:
       test: ["CMD-SHELL", "celery -A plummy.workers.main inspect ping --destination celery@$$HOSTNAME --timeout 5"]
+      interval: 30s
+      timeout: 15s
+      start_period: 20s
+      retries: 3
+    stop_grace_period: 30s
+
+  # Outgoing mail (ADR-028 §4): only the `mail` queue, so a message never waits behind embeddings or a sync.
+  # Same image and configuration as the API (the relay password comes from the vault or SMTP_*); outbound
+  # access through the egress policy (ADR-007). No document storage.
+  worker-mail:
+    build:
+      context: .
+      dockerfile: apps/backend/Dockerfile
+      target: dev
+    command:
+      - sh
+      - -c
+      - >-
+        python -m plummy.check_config &&
+        exec celery -A plummy.workers.main --quiet worker --loglevel INFO
+        --concurrency 2 --queues mail --hostname mail@%h
+        --without-gossip --without-mingle
+    environment: *backend-env
+    volumes:
+      - ./apps/backend/src:/app/src:ro
+      - ./VERSION:/VERSION:ro
+      - secrets-data:/var/lib/plummy/secrets:ro
+    networks: [data, edge]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A plummy.workers.main inspect ping --destination mail@$$HOSTNAME --timeout 5"]
       interval: 30s
       timeout: 15s
       start_period: 20s

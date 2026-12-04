@@ -73,7 +73,7 @@ or uses `plummy.cli admin reset-password`.
 | `SMTP_USERNAME` | — | Relay account; its password is the file named by `SMTP_PASSWORD_FILE` |
 | `SMTP_CA_FILE` | — | Extra trusted CA certificates (PEM) for a relay with a private CA |
 
-The messages are sent by the `worker` service (queue `mail`) and link to `PUBLIC_URL`. A link works once, for
+The messages are sent by the `worker-mail` service (queue `mail` only) and link to `PUBLIC_URL`. A link works once, for
 30 minutes, and resetting the password signs the user out everywhere. A relay on an internal address needs an
 allowlist entry `smtp://host:port` (or `smtps://`) with `purposes = ["mail"]`. Check the setup with
 `python -m plummy.cli mail check --send-to <your address>` in the `backend` container. Details:

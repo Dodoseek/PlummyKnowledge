@@ -135,12 +135,12 @@ jobs:
       - name: Start the stack (no published ports, fake provider on an internal network)
         run: >-
           docker compose up --detach --build --wait --wait-timeout 400
-          backend worker worker-ingestion scheduler frontend fake-llm fake-google fake-microsoft fake-oidc fake-smtp
+          backend worker worker-mail worker-ingestion scheduler frontend fake-llm fake-google fake-microsoft fake-oidc fake-smtp
       - name: Playwright (typecheck, then the tests in Chromium)
         run: docker compose run --rm -T e2e
       - name: Service logs
         if: failure()
-        run: docker compose logs --no-color --tail 200 backend worker worker-ingestion frontend
+        run: docker compose logs --no-color --tail 200 backend worker worker-mail worker-ingestion frontend
       - name: Stop the stack
         if: always()
         run: docker compose down --volumes
