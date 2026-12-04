@@ -11,6 +11,7 @@ from plummy.domain.identity import (
     InstanceState,
     InvalidDisplayNameError,
     InvalidEmailError,
+    InvalidLocaleError,
     PasswordPolicyError,
     Permission,
     SessionState,
@@ -22,6 +23,7 @@ from plummy.domain.identity import (
     check_password_policy,
     normalize_display_name,
     normalize_email,
+    normalize_locale,
 )
 
 NOW = datetime(2026, 11, 17, 12, 0, tzinfo=UTC)
@@ -91,6 +93,21 @@ def test_display_name_rules() -> None:
     for bad in ("", "   ", "x" * 201, "bad\nname", "bad\x00name"):
         with pytest.raises(InvalidDisplayNameError):
             normalize_display_name(bad)
+
+
+# --- interface language (ADR-029) -----------------------------------------------------------------------
+
+
+def test_locale_accepts_language_tags() -> None:
+    for tag in ("en", "ru", "fil", "pt-BR", "zh-CN"):
+        assert normalize_locale(tag) == tag
+
+
+def test_locale_rejects_other_values() -> None:
+    bad_values = ("", "e", "english", "EN", "ru_RU", "pt-br", "ru-", "ru-RUS", " ru", "ru\n", "../en")
+    for bad in bad_values:
+        with pytest.raises(InvalidLocaleError):
+            normalize_locale(bad)
 
 
 # --- sessions -------------------------------------------------------------------------------------------

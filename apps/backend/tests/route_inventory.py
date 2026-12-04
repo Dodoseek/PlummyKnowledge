@@ -76,6 +76,7 @@ ROUTES: dict[tuple[str, str], Rule] = {
     ("GET", "/auth/oidc/start"): public(),
     ("GET", "/auth/oidc/callback"): public(),
     ("GET", "/auth/me"): own(),
+    ("PATCH", "/auth/me"): own(),
     ("GET", "/auth/sessions"): own(),
     ("DELETE", "/auth/sessions/{session_id}"): own(),
     ("POST", "/auth/password/change"): own(),

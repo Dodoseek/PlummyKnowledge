@@ -133,7 +133,7 @@ Instance Settings и при чтении ограничиваются ими (ef
 `max_output_tokens_cap` (≤ instance cap), `allowed_provider_types` (⊆ instance-разрешённых). Таблица создаётся в
 фазе, где появятся эти настройки.
 
-### 3.2 `users` — реализовано, `0002`, `0006`
+### 3.2 `users` — реализовано, `0002`, `0006`, `0020`
 
 | Колонка | Тип | Ограничения / описание |
 |---|---|---|
@@ -141,6 +141,7 @@ Instance Settings и при чтении ограничиваются ими (ef
 | `display_name` | `text` | NOT NULL, 1–200 символов |
 | `password_hash` | `text` | Argon2id ([ADR-013](adr/0013-auth-session-strategy.md)); NULL у `invited` (до активации) и у пользователей, входящих только через IdP ([ADR-026](adr/0026-oidc-single-sign-on.md)) |
 | `status` | `text` | `active` \| `disabled` \| `invited`; NOT NULL, по умолчанию `active` |
+| `locale` | `text` | Язык интерфейса и писем, выбранный пользователем ([ADR-029](adr/0029-interface-localization.md)); NULL — не выбран. CHECK `locale ~ '^[a-z]{2,3}(-[A-Z]{2})?$'` (только формат: каталоги — во frontend) |
 | `last_login_at` | `timestamptz` | |
 | `password_changed_at` | `timestamptz` | Сессии, созданные раньше, отклоняются |
 | `deleted_at` | `timestamptz` | Soft delete; удалённый пользователь не может войти, его email освобождается |
@@ -767,7 +768,7 @@ Blueprint требует **определить** lifecycle и сроки; ко�
   `0016` (уникальность `external_id` только среди живых документов), `0017` (функции владельца `SECURITY DEFINER`
   `plummy_ensure_vector_index`/`plummy_drop_vector_index` для HNSW-индексов, ADR-024 §2.1), `0018`
   (`user_identities`, `sessions.auth_method`, причина отзыва `identity_unlinked`, ADR-026), `0019`
-  (`password_reset_tokens`, причина отзыва `password_reset`, ADR-027).
+  (`password_reset_tokens`, причина отзыва `password_reset`, ADR-027), `0020` (`users.locale`, ADR-029).
 
 ## 10. Открытые вопросы
 

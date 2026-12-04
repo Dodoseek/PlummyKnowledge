@@ -27,6 +27,9 @@ class SessionUser(BaseModel):
     id: UUID
     email: str
     display_name: str
+    locale: str | None = Field(
+        description="The interface language the user chose (`en`, `ru`, …); null: not chosen (ADR-029)."
+    )
 
 
 class SessionTimes(BaseModel):
@@ -46,7 +49,12 @@ class SessionResponse(BaseModel):
     @classmethod
     def build(cls, context: SecurityContext, csrf_token: str) -> SessionResponse:
         return cls(
-            user=SessionUser(id=context.user_id, email=context.email, display_name=context.display_name),
+            user=SessionUser(
+                id=context.user_id,
+                email=context.email,
+                display_name=context.display_name,
+                locale=context.locale,
+            ),
             roles=sorted(context.roles),
             permissions=sorted(context.permissions),
             session=SessionTimes(
@@ -61,6 +69,15 @@ class SessionResponse(BaseModel):
 
 
 MAX_TOKEN_INPUT_LENGTH = 128
+MAX_LOCALE_INPUT_LENGTH = 35
+
+
+class UpdateMyProfileRequest(BaseModel):
+    """``PATCH /auth/me``: only the sent fields change; ``locale: null`` clears the choice (ADR-029)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    locale: str | None = Field(default=None, max_length=MAX_LOCALE_INPUT_LENGTH)
 
 
 class ChangePasswordRequest(BaseModel):

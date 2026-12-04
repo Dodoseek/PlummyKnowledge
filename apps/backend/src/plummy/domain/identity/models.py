@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hmac
+import re
 import unicodedata
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -11,6 +12,8 @@ from uuid import UUID
 
 MAX_DISPLAY_NAME_LENGTH = 200
 MAX_USER_AGENT_LENGTH = 512
+# An interface language tag (ADR-029 §4): `ll` or `ll-RR`. Format only: the catalogs belong to the frontend.
+LOCALE_PATTERN = re.compile(r"[a-z]{2,3}(-[A-Z]{2})?")
 
 
 class UserStatus(StrEnum):
@@ -56,6 +59,17 @@ def normalize_display_name(value: str) -> str:
     return name
 
 
+class InvalidLocaleError(ValueError):
+    pass
+
+
+def normalize_locale(value: str) -> str:
+    """A language tag such as ``en``, ``ru`` or ``pt-BR`` (ADR-029 §4)."""
+    if LOCALE_PATTERN.fullmatch(value) is None:
+        raise InvalidLocaleError("The language must be a tag such as en, ru or pt-BR.")
+    return value
+
+
 @dataclass(slots=True)
 class User:
     id: UUID
@@ -67,6 +81,7 @@ class User:
     password_changed_at: datetime | None = None
     last_login_at: datetime | None = None
     deleted_at: datetime | None = None
+    locale: str | None = None  # the chosen interface language; None: not chosen (ADR-029)
 
     @property
     def can_sign_in(self) -> bool:

@@ -4328,12 +4328,25 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "locale": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The interface language the user chose (`en`, `ru`, …); null: not chosen (ADR-029).",
+            "title": "Locale"
           }
         },
         "required": [
           "id",
           "email",
-          "display_name"
+          "display_name",
+          "locale"
         ],
         "title": "SessionUser",
         "type": "object"
@@ -5080,6 +5093,26 @@
           }
         },
         "title": "UpdateModelRequest",
+        "type": "object"
+      },
+      "UpdateMyProfileRequest": {
+        "additionalProperties": false,
+        "description": "``PATCH /auth/me``: only the sent fields change; ``locale: null`` clears the choice (ADR-029).",
+        "properties": {
+          "locale": {
+            "anyOf": [
+              {
+                "maxLength": 35,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Locale"
+          }
+        },
+        "title": "UpdateMyProfileRequest",
         "type": "object"
       },
       "UpdateProviderRequest": {
@@ -6404,6 +6437,46 @@
           }
         },
         "summary": "Me",
+        "tags": [
+          "auth"
+        ]
+      },
+      "patch": {
+        "description": "The user's own preferences: the interface language (ADR-029). Fields left out do not change.",
+        "operationId": "update_me_api_v1_auth_me_patch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateMyProfileRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Me",
         "tags": [
           "auth"
         ]

@@ -47,6 +47,7 @@ def build_context(
         permissions=permissions,
         session_expires_at=session.expires_at,
         session_idle_expires_at=session.idle_expires_at(policy.idle_ttl),
+        locale=user.locale,
     )
 
 

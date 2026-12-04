@@ -27,7 +27,12 @@ from plummy.application.assistants.use_cases import (
     UpdateAssistant,
 )
 from plummy.application.audit_events import GetAuditEvent, ListAuditEvents
-from plummy.application.auth.account import ChangePassword, ListMySessions, RevokeMySession
+from plummy.application.auth.account import (
+    ChangePassword,
+    ListMySessions,
+    RevokeMySession,
+    UpdateMyProfile,
+)
 from plummy.application.auth.activation import ActivateAccount
 from plummy.application.auth.general_limit import GeneralRateLimit
 from plummy.application.auth.oidc import CompleteSignIn, OidcPolicy, StartSignIn
@@ -234,6 +239,7 @@ class AuthServices:
     list_sessions: ListMySessions
     revoke_session: RevokeMySession
     change_password: ChangePassword
+    update_profile: UpdateMyProfile
     general_limit: GeneralRateLimit
     oidc_start: StartSignIn
     oidc_callback: CompleteSignIn
@@ -955,6 +961,7 @@ def build_resources(
         list_sessions=ListMySessions(uow, clock, issuer),
         revoke_session=RevokeMySession(uow, clock),
         change_password=ChangePassword(uow, clock, hasher, throttle, issuer),
+        update_profile=UpdateMyProfile(uow, clock),
         general_limit=GeneralRateLimit(limiter, per_minute=settings.rate_limit_general_per_minute),
         oidc_start=StartSignIn(identity, sign_in_policy, sign_in_states, throttle, clock),
         oidc_callback=CompleteSignIn(uow, clock, identity, sign_in_policy, sign_in_states, throttle, issuer),

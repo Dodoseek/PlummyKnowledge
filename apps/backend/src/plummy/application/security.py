@@ -23,6 +23,7 @@ class SecurityContext:
     permissions: frozenset[str]
     session_expires_at: datetime
     session_idle_expires_at: datetime
+    locale: str | None = None  # the user's interface language (ADR-029); None: not chosen
 
     def has_permission(self, permission: Permission) -> bool:
         return permission.value in self.permissions

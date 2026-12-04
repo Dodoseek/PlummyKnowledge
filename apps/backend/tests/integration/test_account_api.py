@@ -224,6 +224,77 @@ async def test_sessions_require_authentication(harness: Harness, admin: httpx.As
         assert (await anonymous.get("/api/v1/auth/sessions")).status_code == 401
 
 
+# --- own profile: interface language (ADR-029) -------------------------------------------------------------
+
+
+async def test_new_user_has_no_language(admin: httpx.AsyncClient) -> None:
+    assert (await admin.get("/api/v1/auth/me")).json()["user"]["locale"] is None
+
+
+async def test_set_and_clear_own_language(harness: Harness, admin: httpx.AsyncClient) -> None:
+    response = await admin.patch("/api/v1/auth/me", json={"locale": "ru"})
+    assert response.status_code == 200, response.text
+    assert response.headers["cache-control"] == "no-store"
+    body = response.json()
+    assert body["user"]["locale"] == "ru"
+    assert body["csrf_token"] == admin.headers[CSRF_HEADER]
+    assert (await admin.get("/api/v1/auth/me")).json()["user"]["locale"] == "ru"
+    # Another session of the same user sees it; login returns it too.
+    async with harness.new_client() as second:
+        assert (await login(second, ADMIN_EMAIL)).json()["user"]["locale"] == "ru"
+    # Leaving the field out changes nothing; null clears the choice.
+    assert (await admin.patch("/api/v1/auth/me", json={})).json()["user"]["locale"] == "ru"
+    cleared = await admin.patch("/api/v1/auth/me", json={"locale": None})
+    assert cleared.status_code == 200
+    assert cleared.json()["user"]["locale"] is None
+    assert await harness.sql("SELECT locale FROM users WHERE email = :e", e=ADMIN_EMAIL) == [(None,)]
+
+
+async def test_language_change_is_not_audited(harness: Harness, admin: httpx.AsyncClient) -> None:
+    before = await audit_actions(harness)
+    assert (await admin.patch("/api/v1/auth/me", json={"locale": "pt-BR"})).status_code == 200
+    assert await audit_actions(harness) == before
+
+
+@pytest.mark.parametrize("value", ["english", "RU", "ru_RU", "", "../../etc", "x" * 36, 5])
+async def test_invalid_language_is_rejected(
+    harness: Harness, admin: httpx.AsyncClient, value: object
+) -> None:
+    response = await admin.patch("/api/v1/auth/me", json={"locale": value})
+    assert response.status_code == 422
+    assert response.json()["code"] == "validation_error"
+    assert response.json()["errors"][0]["field"] == "body.locale"
+    assert await harness.sql("SELECT locale FROM users WHERE email = :e", e=ADMIN_EMAIL) == [(None,)]
+
+
+async def test_profile_rejects_unknown_fields(admin: httpx.AsyncClient) -> None:
+    for body in ({"display_name": "Mallory"}, {"email": "x@example.com"}, {"roles": ["admin"]}):
+        response = await admin.patch("/api/v1/auth/me", json=body)
+        assert response.status_code == 422, body
+    me = (await admin.get("/api/v1/auth/me")).json()
+    assert me["user"]["email"] == ADMIN_EMAIL
+    assert me["roles"] == ["admin"]
+
+
+async def test_language_is_per_user(harness: Harness, admin: httpx.AsyncClient) -> None:
+    await active_user(harness, admin, "member@example.com", ["member"])
+    async with harness.new_client() as member:
+        await login(member, "member@example.com")
+        assert (await member.patch("/api/v1/auth/me", json={"locale": "ru"})).status_code == 200
+    assert (await admin.get("/api/v1/auth/me")).json()["user"]["locale"] is None
+
+
+async def test_profile_requires_session_and_csrf(harness: Harness, admin: httpx.AsyncClient) -> None:
+    async with harness.new_client() as anonymous:
+        assert (await anonymous.patch("/api/v1/auth/me", json={"locale": "ru"})).status_code == 401
+    csrf = admin.headers.pop(CSRF_HEADER)
+    response = await admin.patch("/api/v1/auth/me", json={"locale": "ru"})
+    admin.headers[CSRF_HEADER] = csrf
+    assert response.status_code == 403
+    assert response.json()["code"] == "csrf_failed"
+    assert (await admin.get("/api/v1/auth/me")).json()["user"]["locale"] is None
+
+
 # --- password change ------------------------------------------------------------------------------------
 
 

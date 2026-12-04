@@ -12,6 +12,12 @@ separately.
 
 ### Added
 
+- The interface speaks English and Russian (ADR-029), and another language is one more translation file. The
+  language follows the user's choice, then the browser's preferred languages, then English; a switcher is in
+  the account menu, on My account and on the pages before sign-in. Dates and numbers follow the chosen
+  language. The choice of a signed-in user is kept on the server: `PATCH /api/v1/auth/me` with
+  `{"locale": "ru"}` (or `null`), and `Session.user.locale` returns it. Error texts of the API stay in English;
+  the interface translates them by `code`.
 - Administrators can change a user's email: `PATCH /api/v1/users/{id}` accepts `email`, and the user page in
   Administration → Users has a Profile form for the name and the email. The user signs in with the new address;
   sessions, the activation link and linked identity provider accounts stay, an unused password reset link is

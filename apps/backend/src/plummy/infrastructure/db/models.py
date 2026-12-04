@@ -46,6 +46,7 @@ class UserModel(Base):
     __table_args__ = (
         CheckConstraint("status IN ('active', 'disabled', 'invited')", name="status"),
         CheckConstraint("char_length(display_name) BETWEEN 1 AND 200", name="display_name_length"),
+        CheckConstraint("locale ~ '^[a-z]{2,3}(-[A-Z]{2})?$'", name="locale"),
         Index("ix_users_status", "status"),
         # A soft-deleted user frees its email (ADR-015 / DATABASE_SCHEMA.md §3.2).
         Index("uq_users_email_active", "email", unique=True, postgresql_where=text("deleted_at IS NULL")),
@@ -57,6 +58,7 @@ class UserModel(Base):
     display_name: Mapped[str] = mapped_column(Text(), nullable=False)
     password_hash: Mapped[str | None] = mapped_column(Text(), nullable=True)
     status: Mapped[str] = mapped_column(Text(), nullable=False, server_default=text("'active'"))
+    locale: Mapped[str | None] = mapped_column(Text(), nullable=True)
     last_login_at: Mapped[datetime | None] = _ts()
     password_changed_at: Mapped[datetime | None] = _ts()
     deleted_at: Mapped[datetime | None] = _ts()

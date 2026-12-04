@@ -163,6 +163,7 @@ def _user(row: UserModel) -> User:
         password_changed_at=row.password_changed_at,
         last_login_at=row.last_login_at,
         deleted_at=row.deleted_at,
+        locale=row.locale,
     )
 
 
@@ -269,6 +270,7 @@ class SqlUserRepository:
                     email=user.email,
                     display_name=user.display_name,
                     status=user.status.value,
+                    locale=user.locale,
                     deleted_at=user.deleted_at,
                     updated_at=at,
                 )
@@ -291,6 +293,7 @@ class SqlUserRepository:
                 password_changed_at=user.password_changed_at,
                 last_login_at=user.last_login_at,
                 deleted_at=user.deleted_at,
+                locale=user.locale,
             )
         )
         await _flush_unique(self._db, "uq_users_email_active")

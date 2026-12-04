@@ -13,6 +13,7 @@ from plummy.domain.identity.models import (
     AuthMethod,
     InstanceState,
     InvalidDisplayNameError,
+    InvalidLocaleError,
     SessionRevokeReason,
     SessionState,
     User,
@@ -20,6 +21,7 @@ from plummy.domain.identity.models import (
     UserSession,
     UserStatus,
     normalize_display_name,
+    normalize_locale,
 )
 from plummy.domain.identity.passwords import (
     MAX_PASSWORD_LENGTH,
@@ -41,6 +43,7 @@ __all__ = [
     "InvalidEmailError",
     "InvalidGroupDescriptionError",
     "InvalidGroupNameError",
+    "InvalidLocaleError",
     "PasswordPolicyError",
     "Permission",
     "SessionRevokeReason",
@@ -56,4 +59,5 @@ __all__ = [
     "normalize_email",
     "normalize_group_description",
     "normalize_group_name",
+    "normalize_locale",
 ]

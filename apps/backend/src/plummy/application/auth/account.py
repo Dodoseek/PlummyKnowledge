@@ -6,7 +6,7 @@ session of another user is reported exactly like a missing one (404).
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from uuid import UUID
 
 from plummy.application.audit import by_user
@@ -22,7 +22,14 @@ from plummy.application.ports import Clock, PasswordHasher, UnitOfWorkFactory
 from plummy.application.security import ClientInfo, SecurityContext
 from plummy.application.setup.validation import validate_password
 from plummy.domain.audit import AuditAction, AuditOutcome
-from plummy.domain.identity import SessionRevokeReason, SessionState, UserSession, UserStatus
+from plummy.domain.identity import (
+    InvalidLocaleError,
+    SessionRevokeReason,
+    SessionState,
+    UserSession,
+    UserStatus,
+    normalize_locale,
+)
 
 SESSION_NOT_FOUND = "Session not found."
 
@@ -160,3 +167,39 @@ class ChangePassword:
             await uow.commit()
         await self._throttle.login_succeeded(email=context.email)
         return issued
+
+
+@dataclass(frozen=True, slots=True)
+class UpdateMyProfileCommand:
+    """Only the fields that were sent change (``PATCH``). ``locale=None`` with ``set_locale`` clears it."""
+
+    set_locale: bool = False
+    locale: str | None = None
+
+
+class UpdateMyProfile:
+    """The user's own preferences (ADR-029 §4): only the record of the verified session's user changes.
+
+    A personal preference, not a security event: not audited.
+    """
+
+    def __init__(self, uow: UnitOfWorkFactory, clock: Clock) -> None:
+        self._uow, self._clock = uow, clock
+
+    async def execute(self, context: SecurityContext, command: UpdateMyProfileCommand) -> SecurityContext:
+        locale = context.locale
+        if command.set_locale:
+            try:
+                locale = None if command.locale is None else normalize_locale(command.locale)
+            except InvalidLocaleError as exc:
+                raise InvalidInputError("locale", "invalid_locale", str(exc)) from None
+        if locale == context.locale:
+            return context
+        async with self._uow() as uow:
+            user = await uow.users.get_for_update(context.user_id)
+            if user is None or user.deleted_at is not None or user.status is not UserStatus.ACTIVE:
+                raise AuthenticationRequiredError()
+            user.locale = locale
+            await uow.users.update(user, at=self._clock.now())
+            await uow.commit()
+        return replace(context, locale=locale)

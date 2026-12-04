@@ -30,9 +30,10 @@ from plummy.api.v1.auth.schemas import (
     SessionItem,
     SessionListResponse,
     SessionResponse,
+    UpdateMyProfileRequest,
 )
 from plummy.api.v1.common import attach_session_cookie, no_store
-from plummy.application.auth.account import ChangePasswordCommand
+from plummy.application.auth.account import ChangePasswordCommand, UpdateMyProfileCommand
 from plummy.application.auth.activation import ActivateCommand
 from plummy.application.auth.password_reset import CompletePasswordResetCommand
 from plummy.application.auth.use_cases import LoginCommand
@@ -86,6 +87,18 @@ async def logout(
 @router.get("/me", response_model=SessionResponse)
 async def me(authenticated: AuthenticatedDep) -> SessionResponse:
     return SessionResponse.build(authenticated.context, authenticated.csrf_token)
+
+
+@router.patch("/me", response_model=SessionResponse)
+async def update_me(
+    body: UpdateMyProfileRequest, authenticated: AuthenticatedDep, resources: ResourcesDep
+) -> SessionResponse:
+    """The user's own preferences: the interface language (ADR-029). Fields left out do not change."""
+    context = await resources.auth.update_profile.execute(
+        authenticated.context,
+        UpdateMyProfileCommand(set_locale="locale" in body.model_fields_set, locale=body.locale),
+    )
+    return SessionResponse.build(context, authenticated.csrf_token)
 
 
 @router.get("/sessions", response_model=SessionListResponse)

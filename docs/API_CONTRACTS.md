@@ -251,6 +251,7 @@
 | POST | `/api/v1/auth/login` | Логин, установка cookie сессии — **реализовано** | — | pub | — | `auth.login.succeeded` / `auth.login.failed` | login |
 | POST | `/api/v1/auth/logout` | Отзыв текущей сессии — **реализовано** | — | pub | — | `auth.logout` | — |
 | GET | `/api/v1/auth/me` | Текущий пользователь, роли, эффективные permissions, сессия, CSRF-токен — **реализовано** | сессия | auth | — | — | — |
+| PATCH | `/api/v1/auth/me` | Свои настройки: язык интерфейса ([ADR-029](adr/0029-interface-localization.md)) — **реализовано** | сессия | auth | — | — | general |
 | GET | `/api/v1/auth/sessions` | Мои активные сессии — **реализовано** | сессия | auth | — | — | — |
 | DELETE | `/api/v1/auth/sessions/{session_id}` | Отозвать свою сессию — **реализовано** | сессия | auth | — | `auth.session.revoked` | — |
 | POST | `/api/v1/auth/password/change` | Смена пароля; отзыв всех сессий и новая сессия — **реализовано** | сессия | auth | — | `auth.password.changed` | login |
@@ -268,7 +269,7 @@
 
 ```json
 {
-  "user": { "id": "…", "email": "user@example.com", "display_name": "User" },
+  "user": { "id": "…", "email": "user@example.com", "display_name": "User", "locale": "ru" },
   "roles": ["member"],
   "permissions": ["chat.use"],
   "session": { "expires_at": "2026-11-24T12:00:00Z", "idle_expires_at": "2026-11-18T12:00:00Z" },
@@ -276,7 +277,9 @@
 }
 ```
 
-`csrf_token` передаётся в `X-CSRF-Token` с небезопасными методами; хранится только в памяти страницы.
+`user.locale` — язык интерфейса, выбранный пользователем (`en`, `ru`, …), или `null`, если не выбран
+([ADR-029](adr/0029-interface-localization.md)). `csrf_token` передаётся в `X-CSRF-Token` с небезопасными
+методами; хранится только в памяти страницы.
 Все ответы группы — `Cache-Control: no-store`.
 
 **`POST /auth/login`**
@@ -292,6 +295,16 @@
 
 **`GET /auth/me`** — `200 Session`; `401 unauthenticated` (нет cookie, сессия не найдена или истекла, пользователь
 неактивен), `401 session_revoked` (сессия отозвана). При `401` cookie удаляется.
+
+**`PATCH /auth/me`** ([ADR-029](adr/0029-interface-localization.md)) — `{ "locale": "ru" | null }`; меняются
+только переданные поля, `null` сбрасывает выбор, неизвестные поля (`email`, `display_name`, `roles`, …) → `422`.
+`200 Session` с тем же CSRF-токеном. `locale` — тег `ll` или `ll-RR` (`en`, `ru`, `pt-BR`); другой формат →
+`422 validation_error` (`body.locale`, `errors[].code = invalid_locale` или ошибка типа). Сервер проверяет формат,
+а не наличие перевода: неизвестный язык frontend заменяет запасным. Меняет только запись пользователя сессии;
+требует `X-CSRF-Token` и доверенный `Origin`; в audit не пишется (личная настройка).
+
+Тексты ошибок (`title`, `detail`, `errors[].message`) сервер не переводит: они на английском для журналов и
+интеграторов, интерфейс показывает переведённый текст по `code` и `errors[].code` (ADR-029 §5).
 
 **`GET /auth/sessions`** — `200 { "items": [SessionItem] }`, только действующие сессии текущего пользователя,
 сначала последние использованные. `SessionItem`: `id`, `created_at`, `last_seen_at`, `expires_at`, `user_agent`,
