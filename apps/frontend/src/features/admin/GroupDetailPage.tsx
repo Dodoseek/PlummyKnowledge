@@ -10,7 +10,6 @@ import {
   HStack,
   IconButton,
   Input,
-  Link,
   List,
   ListItem,
   Select,
@@ -20,7 +19,7 @@ import {
   useToast,
 } from '@chakra-ui/react';
 import { useState } from 'react';
-import { Link as RouterLink, useNavigate, useParams } from 'react-router';
+import { useNavigate, useParams } from 'react-router';
 
 import { useI18n } from '../../i18n/context';
 import { toApiError, type ApiError } from '../../shared/api/errors';
@@ -278,9 +277,6 @@ function GroupDetail({ id }: { id: string }) {
 
   return (
     <Stack spacing={6}>
-      <Link as={RouterLink} to="/admin/groups" color="brand.500" fontSize="sm">
-        {t('group.allGroups')}
-      </Link>
       <HStack justify="space-between">
         <Heading size="lg">{details.name}</Heading>
         {canManage && (

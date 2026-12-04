@@ -77,6 +77,9 @@ separately.
 
 ### Changed
 
+- The link at the top of the account, documents and administration pages leads one level up instead of always
+  to the chat: from a user, group, assistant or provider to its list, from an administration section to the
+  administration, from a knowledge base to the knowledge bases. The duplicate links inside those pages are gone.
 - Outgoing mail has its own service, `worker-mail` (ADR-028): it takes only the `mail` queue, so a message no
   longer waits behind embeddings or a source sync on `worker`. Every message goes through one task,
   `plummy.mail.send`, by template; messages queued under the old name are still sent after the upgrade.

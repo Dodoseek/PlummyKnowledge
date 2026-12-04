@@ -9,7 +9,6 @@ import {
   Heading,
   HStack,
   Input,
-  Link,
   NumberInput,
   NumberInputField,
   SimpleGrid,
@@ -26,7 +25,7 @@ import {
   useToast,
 } from '@chakra-ui/react';
 import { useState, type FormEvent } from 'react';
-import { Link as RouterLink, useNavigate, useParams } from 'react-router';
+import { useNavigate, useParams } from 'react-router';
 
 import { useI18n } from '../../i18n/context';
 import { toApiError, type ApiError } from '../../shared/api/errors';
@@ -455,9 +454,6 @@ function ProviderDetail({ providerId }: { providerId: string }) {
 
   return (
     <Stack spacing={6}>
-      <Link as={RouterLink} to="/admin/providers" color="brand.500" fontSize="sm">
-        {t('provider.back')}
-      </Link>
       <HStack justify="space-between" align="flex-start">
         <Stack spacing={1}>
           <Heading size="lg">{data.name}</Heading>

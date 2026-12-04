@@ -71,6 +71,32 @@ describe('routes', () => {
     expect(screen.getByRole('link', { name: 'Back to chat' })).toHaveAttribute('href', '/chat');
   });
 
+  it.each([
+    ['/admin/jobs', ['jobs.read'], 'Administration', '/admin'],
+    ['/admin/users', ['users.read'], 'Administration', '/admin'],
+    ['/admin/users/u-1', ['users.read'], 'All users', '/admin/users'],
+    ['/knowledge-bases/kb-1', [], 'Knowledge bases', '/knowledge-bases'],
+  ])('leads one level up from %s, not to the chat', async (path, permissions, name, href) => {
+    mockApi({
+      'GET /setup/status': jsonResponse(INITIALIZED),
+      'GET /auth/me': jsonResponse({ ...SESSION, permissions: ['chat.use', ...permissions] }),
+    });
+    renderAt(path);
+    const back = await screen.findByTestId('back-link');
+    expect(back).toHaveTextContent(name);
+    expect(back).toHaveAttribute('href', href);
+    expect(screen.queryByRole('link', { name: 'Back to chat' })).toBeNull();
+  });
+
+  it('leads from an administration section to the administration even without the chat', async () => {
+    mockApi({
+      'GET /setup/status': jsonResponse(INITIALIZED),
+      'GET /auth/me': jsonResponse({ ...SESSION, permissions: ['jobs.read'] }),
+    });
+    renderAt('/admin/jobs');
+    expect(await screen.findByTestId('back-link')).toHaveAttribute('href', '/admin');
+  });
+
   it('sends an anonymous user to the login page and keeps the target', async () => {
     mockApi({
       'GET /setup/status': jsonResponse(INITIALIZED),

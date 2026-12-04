@@ -11,7 +11,6 @@ import {
   Heading,
   HStack,
   Input,
-  Link,
   NumberInput,
   NumberInputField,
   Select,
@@ -27,7 +26,6 @@ import {
   Tr,
 } from '@chakra-ui/react';
 import { useState, type FormEvent } from 'react';
-import { Link as RouterLink } from 'react-router';
 
 import type { MessageKey } from '../../i18n/catalogs';
 import { useI18n } from '../../i18n/context';
@@ -293,9 +291,6 @@ function ProfilesList() {
 
   return (
     <Stack spacing={6}>
-      <Link as={RouterLink} to="/admin/providers" color="brand.500" fontSize="sm">
-        {t('provider.back')}
-      </Link>
       <Heading size="lg">{t('profiles.title')}</Heading>
       <Card>
         <CardBody>

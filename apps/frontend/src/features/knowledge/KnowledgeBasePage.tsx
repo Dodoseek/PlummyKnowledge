@@ -12,7 +12,6 @@ import {
   Heading,
   HStack,
   Input,
-  Link,
   List,
   ListItem,
   Stack,
@@ -28,7 +27,7 @@ import {
 import type { SerializedError } from '@reduxjs/toolkit';
 import type { FetchBaseQueryError } from '@reduxjs/toolkit/query';
 import { useRef, useState, type FormEvent } from 'react';
-import { Link as RouterLink, useParams } from 'react-router';
+import { useParams } from 'react-router';
 
 import { toApiError } from '../../shared/api/errors';
 import { fieldErrorMessage, messageFor } from '../../shared/api/messages';
@@ -305,9 +304,6 @@ export function KnowledgeBasePage() {
   if (kb.isError || kb.data === undefined) {
     return (
       <Stack spacing={4}>
-        <Link as={RouterLink} to="/knowledge-bases" color="brand.500" fontSize="sm">
-          {t('kb.back')}
-        </Link>
         <ApiErrorAlert error={toApiError(kb.error)} title={t('kb.unavailable')} />
       </Stack>
     );
@@ -317,9 +313,6 @@ export function KnowledgeBasePage() {
 
   return (
     <Stack spacing={6}>
-      <Link as={RouterLink} to="/knowledge-bases" color="brand.500" fontSize="sm">
-        {t('kb.back')}
-      </Link>
       <Stack spacing={2}>
         <HStack spacing={3}>
           <Heading size="lg">{kb.data.name}</Heading>

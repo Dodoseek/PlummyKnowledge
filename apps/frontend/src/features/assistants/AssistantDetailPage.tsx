@@ -6,12 +6,11 @@ import {
   CardBody,
   HStack,
   Heading,
-  Link,
   Stack,
   Text,
 } from '@chakra-ui/react';
 import { useState } from 'react';
-import { Link as RouterLink, useNavigate, useParams } from 'react-router';
+import { useNavigate, useParams } from 'react-router';
 
 import { useI18n } from '../../i18n/context';
 import { toApiError } from '../../shared/api/errors';
@@ -108,14 +107,10 @@ function AssistantDetail({ id }: { id: string }) {
 }
 
 export function AssistantDetailPage() {
-  const { t } = useI18n();
   const { assistantId = '' } = useParams();
   return (
     <RequirePermission permission={PERMISSIONS.assistantsManage}>
       <Stack spacing={4}>
-        <Link as={RouterLink} to="/admin/assistants" color="brand.500" fontSize="sm">
-          {t('assistant.back')}
-        </Link>
         <AssistantDetail id={assistantId} />
       </Stack>
     </RequirePermission>
