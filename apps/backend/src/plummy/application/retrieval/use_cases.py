@@ -7,6 +7,7 @@ result is fused, deduplicated and cut to the context budget. Query text is never
 
 from __future__ import annotations
 
+import dataclasses
 import logging
 import time
 import unicodedata
@@ -15,10 +16,11 @@ from typing import Final
 from uuid import UUID
 
 from plummy.application.ai.embedding import (
+    EmbeddingAccess,
     EmbeddingSetupError,
     InvalidVectorError,
     checked_vector,
-    embedding_provider_for,
+    embedding_access_for,
 )
 from plummy.application.ai.ports import (
     CancellationToken,
@@ -26,6 +28,7 @@ from plummy.application.ai.ports import (
     ProviderError,
     ProviderGateway,
     ProviderTimeoutError,
+    UsageMeter,
 )
 from plummy.application.errors import (
     ConflictError,
@@ -51,8 +54,11 @@ from plummy.application.retrieval.model import (
 )
 from plummy.application.secret_storage.vault import SecretVault
 from plummy.application.security import SecurityContext
-from plummy.domain.ai import EmbeddingProfileStatus
+from plummy.application.usage.model import UsageAttribution, UsageEvent
+from plummy.application.usage.recording import NullUsageRecorder, UsageRecorder, record_usage, status_of
+from plummy.domain.ai import EmbeddingProfile, EmbeddingProfileStatus
 from plummy.domain.knowledge import KbAccessLevel, KnowledgeBase
+from plummy.domain.usage import UsageOperation
 
 logger = logging.getLogger(__name__)
 
@@ -121,8 +127,15 @@ async def scope_of(uow: UnitOfWork, knowledge_bases: list[KnowledgeBase]) -> Ret
 
 
 class RetrieveChunks:
-    def __init__(self, uow: UnitOfWorkFactory, gateway: ProviderGateway, vault: SecretVault) -> None:
+    def __init__(
+        self,
+        uow: UnitOfWorkFactory,
+        gateway: ProviderGateway,
+        vault: SecretVault,
+        usage: UsageRecorder | None = None,
+    ) -> None:
         self._uow, self._gateway, self._vault = uow, gateway, vault
+        self._usage = usage or NullUsageRecorder()
 
     async def execute(
         self,
@@ -136,18 +149,34 @@ class RetrieveChunks:
         text = normalize_query(query)
         async with self._uow() as uow:
             scope = await resolve_scope(uow, context, knowledge_base_ids)
-        return await self.search(scope, text, settings or RetrievalSettings(), mode)
+        attribution = UsageAttribution(
+            user_id=context.user_id,
+            knowledge_base_id=next(iter(scope.knowledge_base_ids))
+            if len(scope.knowledge_base_ids) == 1
+            else None,
+        )
+        return await self.search(scope, text, settings or RetrievalSettings(), mode, usage=attribution)
 
     async def search(
-        self, scope: RetrievalScope, query: str, settings: RetrievalSettings, mode: SearchMode
+        self,
+        scope: RetrievalScope,
+        query: str,
+        settings: RetrievalSettings,
+        mode: SearchMode,
+        *,
+        usage: UsageAttribution | None = None,
+        operation: UsageOperation = UsageOperation.QUERY_EMBEDDING,
     ) -> RetrievalResult:
-        """``scope`` must come from :func:`resolve_scope` (or :func:`scope_of` after an equivalent check)."""
+        """``scope`` must come from :func:`resolve_scope` (or :func:`scope_of` after an equivalent check).
+
+        The query embedding is recorded as ``operation`` for ``usage`` (ADR-031 §2).
+        """
         started = time.monotonic()
         vector_hits: list[ChunkHit] = []
         keyword_hits: list[ChunkHit] = []
         keyword_empty = False
         if mode in (SearchMode.HYBRID, SearchMode.VECTOR):
-            vector = await self._embed(scope, query)
+            vector = await self._embed(scope, query, usage or UsageAttribution(), operation)
             async with self._uow() as uow:
                 vector_hits = await uow.search.by_vector(scope, vector, limit=settings.vector_top_k)
         if mode in (SearchMode.HYBRID, SearchMode.KEYWORD):
@@ -185,17 +214,21 @@ class RetrieveChunks:
             skipped_over_budget=selection.skipped_over_budget,
         )
 
-    async def _embed(self, scope: RetrievalScope, query: str) -> tuple[float, ...]:
+    async def _embed(
+        self,
+        scope: RetrievalScope,
+        query: str,
+        attribution: UsageAttribution,
+        operation: UsageOperation,
+    ) -> tuple[float, ...]:
         profile = scope.profile
         async with self._uow() as uow:
             try:
-                provider = await embedding_provider_for(uow, self._vault, self._gateway, profile)
+                access = await embedding_access_for(uow, self._vault, self._gateway, profile)
             except EmbeddingSetupError as exc:
                 raise EmbeddingUnavailableError(exc.message) from None
         try:
-            vectors = (
-                await provider.embed([query], model_id=profile.model_id, cancel=CancellationToken())
-            ).vectors
+            vectors = await self._call(access, profile, query, attribution, operation)
         except ProviderTimeoutError as exc:
             raise UpstreamTimeoutError(exc.code.value) from None
         except ProviderEgressDeniedError as exc:
@@ -209,6 +242,41 @@ class RetrieveChunks:
             return checked_vector(vectors[0], profile)
         except InvalidVectorError as exc:
             raise UpstreamProviderError(exc.code) from None
+
+    async def _call(
+        self,
+        access: EmbeddingAccess,
+        profile: EmbeddingProfile,
+        query: str,
+        attribution: UsageAttribution,
+        operation: UsageOperation,
+    ) -> list[list[float]]:
+        """One provider call, recorded whatever its outcome (ADR-031 §2)."""
+        meter = UsageMeter()
+        failure: BaseException | None = None
+        try:
+            result = await access.provider.embed(
+                [query], model_id=profile.model_id, cancel=CancellationToken(), usage=meter
+            )
+        except BaseException as exc:
+            failure = exc
+            raise
+        finally:
+            status, error_code = status_of(failure)
+            await record_usage(
+                self._usage,
+                UsageEvent(
+                    operation=operation,
+                    status=status,
+                    provider_id=profile.provider_id,
+                    provider_type=access.provider_type,
+                    model_id=profile.model_id,
+                    usage=meter.report,
+                    attribution=dataclasses.replace(attribution, embedding_profile_id=profile.id),
+                    error_code=error_code,
+                ),
+            )
+        return result.vectors
 
 
 class SearchKnowledgeBase:
@@ -245,4 +313,5 @@ class SearchKnowledgeBase:
             raise ServiceUnavailableError() from None
         if not status.allowed:
             raise RateLimitedError(status.retry_after_seconds)
-        return await self._retrieve.search(scope, text, settings, mode)
+        attribution = UsageAttribution(user_id=context.user_id, knowledge_base_id=knowledge_base_id)
+        return await self._retrieve.search(scope, text, settings, mode, usage=attribution)

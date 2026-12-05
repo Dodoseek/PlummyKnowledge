@@ -215,7 +215,7 @@ docker compose -f compose.prod.yaml --env-file deploy/prod/.env run --rm migrate
 | Группа | Переменные | Секрет |
 |---|---|---|
 | Общие | `PUBLIC_URL`, `APP_ENV`, `LOG_LEVEL` (реализовано, §0) | — |
-| БД | `DATABASE_URL_FILE` (у сервисов — runtime-роль, у `migrate` — владелец схемы), `DB_POOL_SIZE`; `DATABASE_RUNTIME_ROLE` (только `migrate`, `db grant-runtime`); `AUDIT_RETENTION_DAYS` (365, минимум 30; `maintenance prune-audit`) — [ADR-024](adr/0024-database-owner-and-runtime-roles.md) | да (URL) |
+| БД | `DATABASE_URL_FILE` (у сервисов — runtime-роль, у `migrate` — владелец схемы), `DB_POOL_SIZE`; `DATABASE_RUNTIME_ROLE` (только `migrate`, `db grant-runtime`); `AUDIT_RETENTION_DAYS` (365, минимум 30; `maintenance prune-audit`) — [ADR-024](adr/0024-database-owner-and-runtime-roles.md); `USAGE_EVENTS_RETENTION_DAYS` (400) и `USAGE_ROLLUPS_RETENTION_DAYS` (1830), минимум 35, `maintenance prune-usage` — [ADR-031](adr/0031-ai-usage-and-cost-accounting.md) | да (URL) |
 | Redis | `PLUMMY_REDIS_URL_FILE` | да |
 | Шифрование | `SECRETS_KEYRING_FILE` (key ring с `key_id`, реализовано, §0; заменяет черновое `PLUMMY_SECRETS_KEY_FILE`) | **да, хранится вне БД и отдельно от backup** |
 | Storage | `STORAGE_BACKEND`, `STORAGE_PATH`, `QUARANTINE_TTL` (реализовано, §0); `S3_ENDPOINT_URL`, `S3_BUCKET`, `S3_REGION`, `S3_PREFIX`, `S3_ACCESS_KEY_ID_FILE`, `S3_SECRET_ACCESS_KEY_FILE` — шаг 11.1, [ADR-022](adr/0022-s3-compatible-storage.md) | частично |
@@ -392,6 +392,12 @@ WantedBy=timers.target
 
 `--dry-run` только считает записи. Каждый запуск оставляет событие `maintenance.audit_pruned` (число и граница).
 Под runtime-ролью (например, в контейнере `backend`) команда отказывает с подсказкой.
+
+**Retention учёта AI** ([ADR-031](adr/0031-ai-usage-and-cost-accounting.md) §3) устроен так же: события вызовов
+провайдеров старше `USAGE_EVENTS_RETENTION_DAYS` (400) и дневные суммы старше `USAGE_ROLLUPS_RETENTION_DAYS`
+(1830, пять лет) удаляет `maintenance prune-usage [--dry-run]` в контейнере `migrate` — тем же таймером хоста,
+второй командой `ExecStart`. Значения меньше 35 отклоняются. Запуск оставляет событие `maintenance.usage_pruned`.
+Часовые и дневные суммы пересчитывает задача `scheduler` раз в 5 минут; часовые хранятся 8 дней.
 
 Новые версии могут добавить расширение или потребовать `ALTER EXTENSION … UPDATE`. Это отражается в release notes
 как шаг администратора перед `migrate`.

@@ -28,7 +28,14 @@ separately.
 - The knowledge base page is split into tabs: Documents, Search, External sources, Settings and Access (the last
   two with manage access). The open tab is part of the address (`?tab=search`), so a link or a reload opens it,
   and returning from a data source's OAuth consent opens External sources.
-
+- AI usage accounting, first part (ADR-031, migration `0024`): every call to an AI provider (chat answers, query
+  and document embeddings, embedding profile tests, evaluation) leaves one usage event with the provider's own
+  token counters, the status (`succeeded`, `failed` with a typed code, `cancelled`) and whom it served, never any
+  text. A failed or stopped call is counted too. Hourly and daily sums are rebuilt every 5 minutes. New
+  permission `usage.read` (Administrator only) and the price list of the recommended models for the coming usage
+  pages. `maintenance prune-usage [--dry-run]` deletes events older than `USAGE_EVENTS_RETENTION_DAYS` (400) and
+  daily sums older than `USAGE_ROLLUPS_RETENTION_DAYS` (1830) as the schema owner and records the new audit event
+  `maintenance.usage_pruned`.
 - Recommended chat models. A new OpenAI, Anthropic or Ollama provider gets its best-value chat model on its own
   (GPT-5 mini, Claude Sonnet, Qwen3 8B), checked against the provider's model list; the provider page says
   whether it is ready or which `ollama pull` is needed. The provider page lists three recommendations per

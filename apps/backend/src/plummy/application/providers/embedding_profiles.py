@@ -16,6 +16,7 @@ from plummy.application.ai.ports import (
     ProviderError,
     ProviderGateway,
     UnsupportedCapability,
+    UsageMeter,
 )
 from plummy.application.audit import by_user
 from plummy.application.errors import (
@@ -35,6 +36,8 @@ from plummy.application.providers.use_cases import (
 )
 from plummy.application.secret_storage.vault import SecretVault
 from plummy.application.security import ClientInfo, SecurityContext
+from plummy.application.usage.model import UsageAttribution, UsageEvent
+from plummy.application.usage.recording import NullUsageRecorder, UsageRecorder, record_usage, status_of
 from plummy.core.ids import new_id
 from plummy.domain.ai import (
     EMBEDDING_CAPABLE,
@@ -50,6 +53,7 @@ from plummy.domain.ai import (
 )
 from plummy.domain.audit import AuditAction
 from plummy.domain.identity import Permission
+from plummy.domain.usage import UsageOperation
 
 PROFILE_NOT_FOUND: Final = "Embedding profile not found."
 NAME_TAKEN: Final = "An embedding profile with this name already exists."
@@ -241,9 +245,11 @@ class TestEmbeddingProfile:
         vault: SecretVault,
         gateway: ProviderGateway,
         limiter: RateLimiter,
+        usage: UsageRecorder | None = None,
     ) -> None:
         self._uow, self._clock, self._vault = uow, clock, vault
         self._gateway, self._limiter = gateway, limiter
+        self._usage = usage or NullUsageRecorder()
 
     async def execute(self, context: SecurityContext, profile_id: UUID) -> ProfileTestReport:
         context.require(Permission.PROVIDERS_MANAGE)
@@ -256,9 +262,6 @@ class TestEmbeddingProfile:
         started = self._clock.now()
         try:
             embedder = self._gateway.embedding(connection)
-            vectors = (
-                await embedder.embed([TEST_INPUT], model_id=profile.model_id, cancel=CancellationToken())
-            ).vectors
         except UnsupportedCapability:
             return self._report(
                 profile,
@@ -266,8 +269,34 @@ class TestEmbeddingProfile:
                 error_code="capability_not_supported",
                 message="This provider type has no embeddings API.",
             )
-        except ProviderError as exc:
-            return self._report(profile, started, error_code=str(exc.code), message=exc.message)
+        meter = UsageMeter()
+        failure: BaseException | None = None
+        try:
+            vectors = (
+                await embedder.embed(
+                    [TEST_INPUT], model_id=profile.model_id, cancel=CancellationToken(), usage=meter
+                )
+            ).vectors
+        except BaseException as exc:
+            failure = exc
+            if isinstance(exc, ProviderError):
+                return self._report(profile, started, error_code=str(exc.code), message=exc.message)
+            raise
+        finally:
+            status, error_code = status_of(failure)
+            await record_usage(
+                self._usage,
+                UsageEvent(
+                    operation=UsageOperation.EMBEDDING_PROFILE_TEST,
+                    status=status,
+                    provider_id=provider.id,
+                    provider_type=provider.provider_type,
+                    model_id=profile.model_id,
+                    usage=meter.report,
+                    attribution=UsageAttribution(user_id=context.user_id, embedding_profile_id=profile.id),
+                    error_code=error_code,
+                ),
+            )
         actual = len(vectors[0])
         if actual != profile.dimensions:
             return self._report(

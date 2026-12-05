@@ -32,6 +32,7 @@ from plummy.application.ai.ports import (
     ProviderConnection,
     ProviderError,
     ProviderGateway,
+    UsageMeter,
 )
 from plummy.application.assistants.access import ASSISTANT_NOT_FOUND, availability, require_assistant
 from plummy.application.chat.conversations import CONVERSATION_NOT_FOUND
@@ -67,6 +68,8 @@ from plummy.application.retrieval.model import (
 from plummy.application.retrieval.use_cases import RetrieveChunks, normalize_query, scope_of
 from plummy.application.secret_storage.vault import SecretVault
 from plummy.application.security import SecurityContext
+from plummy.application.usage.model import UsageAttribution, UsageEvent
+from plummy.application.usage.recording import NullUsageRecorder, UsageRecorder, record_usage
 from plummy.core.ids import new_id
 from plummy.domain.assistants import Assistant
 from plummy.domain.chat import (
@@ -87,6 +90,7 @@ from plummy.domain.chat import (
 )
 from plummy.domain.identity import Permission
 from plummy.domain.knowledge import KnowledgeBase
+from plummy.domain.usage import UsageOperation, UsageStatus
 
 logger = logging.getLogger(__name__)
 
@@ -170,6 +174,7 @@ class _Plan:
     scope: RetrievalScope | None  # ``None``: an assistant without knowledge bases (preview, ADR-005 §4)
     settings: RetrievalSettings
     connection: ProviderConnection
+    provider_id: UUID
     model_id: str
     instructions: str
     max_output_tokens: int
@@ -223,10 +228,12 @@ class SendMessage:
         clock: Clock,
         *,
         timeout_seconds: int,
+        usage: UsageRecorder | None = None,
     ) -> None:
         self._uow, self._retrieve, self._gateway, self._vault = uow, retrieve, gateway, vault
         self._limiter, self._control, self._clock = limiter, control, clock
         self.timeout_seconds = timeout_seconds
+        self._usage = usage or NullUsageRecorder()
 
     async def prepare(self, context: SecurityContext, command: SendCommand) -> Generation:
         context.require(Permission.CHAT_USE)
@@ -241,7 +248,7 @@ class SendMessage:
                 conversation, assistant = await self._target(uow, context, command)
                 knowledge_bases = await self._knowledge_bases(uow, assistant)
                 scope = await scope_of(uow, knowledge_bases) if knowledge_bases else None
-                model_id, connection = await self._model(uow, assistant)
+                model = await self._model(uow, assistant)
                 await self._take_limit(context)
                 slot = await self._take_slot(context, run_id)
                 plan = await self._save_question(
@@ -253,7 +260,7 @@ class SendMessage:
                     question,
                     run_id,
                     scope,
-                    (model_id, connection),
+                    model,
                 )
                 await uow.commit()
         except UniqueViolationError:
@@ -301,7 +308,7 @@ class SendMessage:
             found.append(kb)
         return found
 
-    async def _model(self, uow: UnitOfWork, assistant: Assistant) -> tuple[str, ProviderConnection]:
+    async def _model(self, uow: UnitOfWork, assistant: Assistant) -> tuple[str, ProviderConnection, UUID]:
         model = await uow.models.find(assistant.model_config_id)
         provider = None if model is None else await uow.providers.get(model.provider_id)
         if (
@@ -312,7 +319,7 @@ class SendMessage:
             or not provider.enabled
         ):
             raise ChatModelUnavailableError("The chat model of the assistant is disabled or deleted.")
-        return model.model_id, await connection_for(uow, self._vault, provider)
+        return model.model_id, await connection_for(uow, self._vault, provider), provider.id
 
     async def _take_limit(self, context: SecurityContext) -> None:
         try:
@@ -348,7 +355,7 @@ class SendMessage:
         question: str,
         run_id: UUID,
         scope: RetrievalScope | None,
-        model: tuple[str, ProviderConnection],
+        model: tuple[str, ProviderConnection, UUID],
     ) -> _Plan:
         now = self._clock.now()
         if conversation is None:
@@ -418,6 +425,7 @@ class SendMessage:
             scope=scope,
             settings=_settings(assistant),
             connection=model[1],
+            provider_id=model[2],
             model_id=model[0],
             instructions=assistant.instructions,
             max_output_tokens=assistant.max_output_tokens,
@@ -464,6 +472,8 @@ class _Progress:
     checker: CitationFilter | None = None
     parts: list[str] = field(default_factory=list)
     saved: bool = False
+    usage: UsageMeter = field(default_factory=UsageMeter)
+    provider_called: bool = False  # a chat_answer usage event is due (ADR-031 §2)
 
     def text(self) -> str:
         return "".join(self.parts)
@@ -531,8 +541,11 @@ class Generation:
                 max_output_tokens=plan.max_output_tokens,
             )
             llm = self._owner._gateway.llm(plan.connection)
+            progress.provider_called = True
             stream = _ProviderStream(
-                llm.stream_chat(request, cancel=cancel, timeout=plan.connection.timeout_seconds),
+                llm.stream_chat(
+                    request, cancel=cancel, timeout=plan.connection.timeout_seconds, usage=progress.usage
+                ),
                 deadline=deadline,
                 stop_requested=self._stop_requested,
             )
@@ -542,6 +555,8 @@ class Generation:
                 event = await stream.next()
                 if isinstance(event, Finished):
                     finished = event
+                    if not event.usage.tokens_unknown:  # the final counters win over partial ones
+                        progress.usage.replace(event.usage)
                     continue
                 piece = checker.feed(event.text)
                 if piece.text:
@@ -610,7 +625,15 @@ class Generation:
             try:
                 async with asyncio.timeout(max(0.0, deadline - time.monotonic())):
                     result = await self._owner._retrieve.search(
-                        plan.scope, query, plan.settings, SearchMode.HYBRID
+                        plan.scope,
+                        query,
+                        plan.settings,
+                        SearchMode.HYBRID,
+                        usage=UsageAttribution(
+                            user_id=plan.user_id,
+                            assistant_id=plan.run.assistant_id,
+                            conversation_id=plan.conversation_id,
+                        ),
                     )
             except TimeoutError:
                 raise _FailureError("provider_timeout", _TIMEOUT_MESSAGE, retryable=True) from None
@@ -640,6 +663,31 @@ class Generation:
             self._plan.assistant_message_id, reason, cited, run.prompt_tokens, run.completion_tokens
         )
 
+    async def _record_usage(
+        self, progress: _Progress, status: RunStatus, error_code: str | None
+    ) -> UUID | None:
+        """The provider call of this answer, with what the provider reported so far (ADR-031 §2)."""
+        plan = self._plan
+        return await record_usage(
+            self._owner._usage,
+            UsageEvent(
+                operation=UsageOperation.CHAT_ANSWER,
+                status=_USAGE_STATUS.get(status, UsageStatus.FAILED),
+                provider_id=plan.provider_id,
+                provider_type=plan.connection.provider_type,
+                model_id=plan.model_id,
+                usage=progress.usage.report,
+                attribution=UsageAttribution(
+                    user_id=plan.user_id,
+                    assistant_id=plan.run.assistant_id,
+                    conversation_id=plan.conversation_id,
+                    model_config_id=plan.run.model_config_id,
+                ),
+                error_code=error_code if status is RunStatus.FAILED else None,
+                idempotency_key=f"chat_answer:{plan.run.id}",
+            ),
+        )
+
     async def _save(
         self,
         progress: _Progress,
@@ -656,6 +704,8 @@ class Generation:
         run.status, run.finish_reason, run.error_code = status, reason, error_code
         run.rejected_citation_count = progress.checker.rejected if progress.checker else 0
         run.total_ms, run.finished_at = _elapsed_ms(started), now
+        if progress.provider_called:
+            run.usage_event_id = await self._record_usage(progress, status, error_code)
         message_status = {
             RunStatus.COMPLETED: MessageStatus.COMPLETED,
             RunStatus.STOPPED: MessageStatus.STOPPED,
@@ -687,6 +737,12 @@ class Generation:
                 "duration_ms": run.total_ms,
             },
         )
+
+
+_USAGE_STATUS: Final = {
+    RunStatus.COMPLETED: UsageStatus.SUCCEEDED,
+    RunStatus.STOPPED: UsageStatus.CANCELLED,
+}
 
 
 def _as_failure(exc: BaseException) -> _FailureError:

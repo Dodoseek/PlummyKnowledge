@@ -63,6 +63,15 @@ WantedBy=timers.target
 
 Each run records `maintenance.audit_pruned` with the number of records and the cut-off.
 
+## AI usage retention
+
+Every AI provider call leaves a usage event (tokens, status, model; never any text). Events older than
+`USAGE_EVENTS_RETENTION_DAYS` (400 by default) and daily sums older than `USAGE_ROLLUPS_RETENTION_DAYS` (1830,
+five years) are deleted by `maintenance prune-usage`, which, like `prune-audit`, runs only as the schema owner in
+the `migrate` container. Add it as a second `ExecStart=` line of the audit retention service above; `--dry-run`
+only counts. Each run records `maintenance.usage_pruned`. Charts keep their history from the daily sums after the
+events are gone.
+
 ## Key ring rotation
 
 The key ring encrypts provider keys and connector tokens stored in the database. To replace the key:

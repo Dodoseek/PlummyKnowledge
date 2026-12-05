@@ -181,7 +181,7 @@ async def test_grant_runtime_resets_privileges_and_covers_new_tables(
     report = await grant_runtime(owner, role)
     again = await grant_runtime(owner, role)  # idempotent
     assert report == again
-    assert report.restricted == ("alembic_version", "audit_logs")
+    assert report.restricted == ("ai_usage_events", "alembic_version", "audit_logs")
     assert await privileges(owner, role, "audit_logs") == set(RESTRICTED_TABLES["audit_logs"])
     assert await privileges(owner, role, "users") == set(FULL_DML)
     assert await privileges(owner, role, "later_revision") == set(FULL_DML)

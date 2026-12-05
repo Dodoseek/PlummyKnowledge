@@ -54,6 +54,7 @@ _S3_PREFIX: Final = re.compile(r"(?:[a-z0-9][a-z0-9-]{0,62}/){0,8}")
 # A PostgreSQL role name the CLI may quote into GRANT statements (ADR-024 §2).
 _ROLE_NAME: Final = re.compile(r"[a-z_][a-z0-9_]{0,62}")
 MIN_AUDIT_RETENTION_DAYS: Final = 30
+MIN_USAGE_RETENTION_DAYS: Final = 35  # a full month of events stays for the monthly views
 # A scope token (RFC 6749 §3.3): printable ASCII except space, quote and backslash.
 _OIDC_SCOPE: Final = re.compile(r"[\x21\x23-\x5b\x5d-\x7e]{1,128}")
 _TENANT_DOMAIN: Final = re.compile(r"(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}")
@@ -190,6 +191,10 @@ class Settings(BaseSettings):
     database_runtime_role: str | None = None
     # Audit records older than this are deleted by `maintenance prune-audit` (schema owner role, ADR-024 §6).
     audit_retention_days: int = Field(default=365, ge=MIN_AUDIT_RETENTION_DAYS, le=36500)
+    # AI usage events and their daily sums older than these are deleted by `maintenance prune-usage`
+    # (schema owner role, ADR-031 §3). The daily sums keep the history after the events are gone.
+    usage_events_retention_days: int = Field(default=400, ge=MIN_USAGE_RETENTION_DAYS, le=36500)
+    usage_rollups_retention_days: int = Field(default=1830, ge=MIN_USAGE_RETENTION_DAYS, le=36500)
 
     db_pool_size: int = Field(default=5, ge=1, le=100)
     db_max_overflow: int = Field(default=5, ge=0, le=100)

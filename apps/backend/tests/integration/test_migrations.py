@@ -103,6 +103,8 @@ async def test_identity_tables_are_created(migrator: Migrator, database_url: str
     )
     assert tables == [
         "ai_providers",
+        "ai_usage_events",
+        "ai_usage_rollups",
         "alembic_version",
         "application_settings",
         "assistant_knowledge_bases",
@@ -128,6 +130,7 @@ async def test_identity_tables_are_created(migrator: Migrator, database_url: str
         "message_citations",
         "messages",
         "model_configs",
+        "model_prices",
         "password_reset_tokens",
         "permissions",
         "role_permissions",
@@ -310,6 +313,7 @@ async def test_chat_tables_keep_history_apart_from_documents(migrator: Migrator,
         "fk_generation_runs_embedding_config_id_embedding_provid_c1b8:n",  # shortened to 63 characters
         "fk_generation_runs_message_id_messages:c",
         "fk_generation_runs_model_config_id_model_configs:n",
+        "fk_generation_runs_usage_event_id_ai_usage_events:n",  # the usage event outlives its run (ADR-031)
         "fk_message_citations_message_id_messages:c",
         "fk_messages_conversation_id_conversations:c",
     ]

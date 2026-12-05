@@ -102,6 +102,7 @@ class AuditAction(StrEnum):
     MAINTENANCE_DELETIONS_EXPORTED = "maintenance.deletions_exported"
     MAINTENANCE_DELETION_REAPPLIED = "maintenance.deletion_reapplied"
     MAINTENANCE_AUDIT_PRUNED = "maintenance.audit_pruned"
+    MAINTENANCE_USAGE_PRUNED = "maintenance.usage_pruned"
 
 
 @dataclass(frozen=True, slots=True)

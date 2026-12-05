@@ -319,6 +319,7 @@ def _run(row: GenerationRunModel) -> GenerationRun:
         total_ms=row.total_ms,
         error_code=row.error_code,
         finished_at=row.finished_at,
+        usage_event_id=row.usage_event_id,
     )
 
 
@@ -369,6 +370,7 @@ class SqlGenerationRunRepository:
                 total_ms=run.total_ms,
                 error_code=run.error_code,
                 finished_at=run.finished_at,
+                usage_event_id=run.usage_event_id,
             )
         )
 

@@ -177,6 +177,7 @@ from plummy.application.system.use_cases import (
     SecretsSettingsView,
     SmtpSettingsView,
 )
+from plummy.application.usage.retention import PruneUsage
 from plummy.application.users.mail import UserMailer, UserMailNotices
 from plummy.application.users.use_cases import (
     ActivationLinks,
@@ -208,6 +209,7 @@ from plummy.infrastructure.db import create_engine, create_session_factory
 from plummy.infrastructure.db.checks import DatabaseCheck, MigrationsCheck, SecretsCheck
 from plummy.infrastructure.db.migrations import get_expected_heads
 from plummy.infrastructure.db.unit_of_work import SqlAlchemyUnitOfWorkFactory
+from plummy.infrastructure.db.usage import SqlUsageRecorder, SqlUsageRetention, SqlUsageRollups
 from plummy.infrastructure.db.vector_index import PgVectorIndexManager
 from plummy.infrastructure.http.egress_audit import EgressDenialAuditor
 from plummy.infrastructure.http.safe_client import SafeHttpClient
@@ -521,7 +523,8 @@ async def indexing_runner(settings: Settings) -> AsyncIterator[RunIndexingJob]:
     vault = SecretVault(load_secret_cipher(settings), clock)
     policy = load_egress_policy(settings)
     engine = create_engine(settings, application_name="plummy-worker")
-    uow = SqlAlchemyUnitOfWorkFactory(create_session_factory(engine))
+    session_factory = create_session_factory(engine)
+    uow = SqlAlchemyUnitOfWorkFactory(session_factory)
     http = SafeHttpClient(policy, on_denied=EgressDenialAuditor(uow))
     jobs = CeleryJobQueue(settings)
     storage = create_storage(settings)
@@ -535,6 +538,7 @@ async def indexing_runner(settings: Settings) -> AsyncIterator[RunIndexingJob]:
             vault=vault,
             indexes=PgVectorIndexManager(engine),
             jobs=jobs,
+            usage=SqlUsageRecorder(session_factory, clock),
         )
     finally:
         jobs.close()
@@ -635,6 +639,7 @@ class MaintenanceServices:
     sweep_chat: SweepChat
     schedule_syncs: ScheduleSyncs
     prune_versions: PruneDocumentVersions
+    usage_rollups: SqlUsageRollups
 
 
 @asynccontextmanager
@@ -643,7 +648,8 @@ async def maintenance_runner(settings: Settings) -> AsyncIterator[MaintenanceSer
     clock = SystemClock()
     storage = create_storage(settings)
     engine = create_engine(settings, application_name="plummy-worker")
-    uow = SqlAlchemyUnitOfWorkFactory(create_session_factory(engine))
+    session_factory = create_session_factory(engine)
+    uow = SqlAlchemyUnitOfWorkFactory(session_factory)
     jobs = CeleryJobQueue(settings)
     try:
         yield MaintenanceServices(
@@ -654,6 +660,7 @@ async def maintenance_runner(settings: Settings) -> AsyncIterator[MaintenanceSer
             sweep_chat=SweepChat(uow, clock, timeout_seconds=settings.chat_generation_timeout_seconds),
             schedule_syncs=ScheduleSyncs(uow, jobs, clock),
             prune_versions=PruneDocumentVersions(uow, storage, clock),
+            usage_rollups=SqlUsageRollups(session_factory, clock),
         )
     finally:
         jobs.close()
@@ -1004,7 +1011,8 @@ def build_resources(
     vault = SecretVault(cipher, clock)
     http = SafeHttpClient(egress_policy, on_denied=EgressDenialAuditor(uow))
     gateway = HttpProviderGateway(http)
-    retrieve = RetrieveChunks(uow, gateway, vault)
+    usage = SqlUsageRecorder(session_factory, clock)
+    retrieve = RetrieveChunks(uow, gateway, vault, usage)
     generation_control = RedisGenerationControl(redis)
     clients = oauth_clients(settings, http)
     connectors = source_connectors(settings, http, max_attempts=API_CONNECTOR_ATTEMPTS)
@@ -1098,7 +1106,7 @@ def build_resources(
             get=GetEmbeddingProfile(uow),
             create=CreateEmbeddingProfile(uow, clock),
             update=UpdateEmbeddingProfile(uow, clock),
-            test=TestEmbeddingProfile(uow, clock, vault, gateway, limiter),
+            test=TestEmbeddingProfile(uow, clock, vault, gateway, limiter, usage),
         ),
         roles=ListRoles(uow),
         permissions=ListPermissions(uow),
@@ -1152,6 +1160,7 @@ def build_resources(
                 generation_control,
                 clock,
                 timeout_seconds=chat_timeout,
+                usage=usage,
             ),
             stop=StopGeneration(uow, generation_control, timeout_seconds=chat_timeout),
         ),
@@ -1215,6 +1224,7 @@ class RestoreTask(StrEnum):
     REAPPLY_DELETIONS = "reapply-deletions"
     OBJECTS = "objects"
     PRUNE_AUDIT = "prune-audit"
+    PRUNE_USAGE = "prune-usage"
 
 
 @dataclass(frozen=True, slots=True)
@@ -1229,6 +1239,7 @@ class RestoreServices:
     export_objects: ExportObjects | None = None
     import_objects: ImportObjects | None = None
     prune_audit: PruneAuditLog | None = None
+    prune_usage: PruneUsage | None = None
     engine: AsyncEngine | None = None
     storage: DocumentStorage | None = None
     resources: Resources | None = None
@@ -1252,6 +1263,13 @@ def build_restore_services(settings: Settings, *, task: RestoreTask) -> RestoreS
         engine = create_engine(settings, application_name="plummy-maintenance")
         uow = SqlAlchemyUnitOfWorkFactory(create_session_factory(engine))
         return RestoreServices(prune_audit=PruneAuditLog(uow, clock), engine=engine)
+    if task is RestoreTask.PRUNE_USAGE:
+        engine = create_engine(settings, application_name="plummy-maintenance")
+        session_factory = create_session_factory(engine)
+        uow = SqlAlchemyUnitOfWorkFactory(session_factory)
+        return RestoreServices(
+            prune_usage=PruneUsage(uow, SqlUsageRetention(session_factory, clock)), engine=engine
+        )
     if task is RestoreTask.OBJECTS:
         storage = create_storage(settings)
         return RestoreServices(

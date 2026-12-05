@@ -23,6 +23,7 @@ from plummy.workers.app import (
     SCHEDULE_SYNCS_TASK,
     SWEEP_CHAT_TASK,
     SWEEP_DELETED_TASK,
+    USAGE_ROLLUP_TASK,
     VECTOR_INDEX_TASK,
 )
 
@@ -85,6 +86,16 @@ async def _versions(services: MaintenanceServices) -> int:
     return (await services.prune_versions.execute()).versions
 
 
+def _usage_rollup(task: Any) -> int:
+    """ADR-031 §3: the hourly and daily sums of the last hours rebuilt from the events; returns the rows."""
+    return _retrying(task, lambda: _maintenance(lambda s: _rollups(s)), countdown=60)
+
+
+async def _rollups(services: MaintenanceServices) -> int:
+    report = await services.usage_rollups.refresh_recent()
+    return report.hourly_rows + report.daily_rows
+
+
 run_ensure_vector_index = shared_task(
     name=VECTOR_INDEX_TASK, bind=True, max_retries=10, soft_time_limit=60 * 60, time_limit=61 * 60
 )(_ensure_vector_index)
@@ -97,3 +108,4 @@ run_sweep_deleted = shared_task(name=SWEEP_DELETED_TASK, bind=True, max_retries=
 run_sweep_chat = shared_task(name=SWEEP_CHAT_TASK, bind=True, max_retries=2)(_sweep_chat)
 run_schedule_syncs = shared_task(name=SCHEDULE_SYNCS_TASK, bind=True, max_retries=1)(_schedule_syncs)
 run_prune_versions = shared_task(name=PRUNE_VERSIONS_TASK, bind=True, max_retries=2)(_prune_versions)
+run_usage_rollup = shared_task(name=USAGE_ROLLUP_TASK, bind=True, max_retries=2)(_usage_rollup)

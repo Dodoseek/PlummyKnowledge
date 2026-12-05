@@ -7,6 +7,7 @@ Every change here needs an Alembic revision; a test compares the models with the
 from __future__ import annotations
 
 from datetime import datetime
+from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
@@ -20,6 +21,7 @@ from sqlalchemy import (
     Index,
     Integer,
     LargeBinary,
+    Numeric,
     SmallInteger,
     Text,
     UniqueConstraint,
@@ -1198,5 +1200,162 @@ class GenerationRunModel(Base):
     time_to_first_token_ms: Mapped[int | None] = mapped_column(Integer(), nullable=True)
     total_ms: Mapped[int | None] = mapped_column(Integer(), nullable=True)
     error_code: Mapped[str | None] = mapped_column(Text(), nullable=True)
+    # The provider call of this answer in usage accounting (ADR-031 §2); none before 0024 or without a call.
+    usage_event_id: Mapped[UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("ai_usage_events.id", ondelete="SET NULL"), nullable=True
+    )
     started_at: Mapped[datetime] = _ts(nullable=False, default_now=True)
     finished_at: Mapped[datetime | None] = _ts()
+
+
+# --- AI usage and costs (ADR-031, DATABASE_SCHEMA.md §7.4) ------------------------------------------------
+
+MONEY = Numeric(24, 12)  # no float, no rounding: one cheap embedding costs ~$0.00000014
+PRICE = Numeric(12, 6)  # per one million tokens
+
+
+class ModelPriceModel(Base):
+    """Price list with history: a change closes the row (``effective_to``) and adds a new one (ADR-031 §3)."""
+
+    __tablename__ = "model_prices"
+    __table_args__ = (
+        CheckConstraint("match IN ('exact', 'prefix', 'any')", name="match"),
+        CheckConstraint("source IN ('builtin', 'admin')", name="source"),
+        CheckConstraint("currency = 'USD'", name="currency"),
+        CheckConstraint("min_prompt_tokens >= 0", name="min_prompt_tokens"),
+        CheckConstraint(
+            "input_per_mtok >= 0 AND coalesce(cached_input_per_mtok, 0) >= 0 "
+            "AND coalesce(cache_write_per_mtok, 0) >= 0 AND coalesce(output_per_mtok, 0) >= 0",
+            name="non_negative",
+        ),
+        CheckConstraint("effective_to IS NULL OR effective_to > effective_from", name="period"),
+        CheckConstraint("(match = 'any') = (model_id = '')", name="any_model"),
+        CheckConstraint("char_length(model_id) <= 200", name="model_id_length"),
+        Index("ix_model_prices_lookup", "provider_type", "model_id", "effective_from"),
+    )
+
+    id: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), primary_key=True)
+    provider_type: Mapped[str] = mapped_column(Text(), nullable=False)
+    model_id: Mapped[str] = mapped_column(Text(), nullable=False)
+    match: Mapped[str] = mapped_column(Text(), nullable=False, server_default=text("'exact'"))
+    min_prompt_tokens: Mapped[int] = mapped_column(Integer(), nullable=False, server_default=text("0"))
+    input_per_mtok: Mapped[Decimal] = mapped_column(PRICE, nullable=False)
+    cached_input_per_mtok: Mapped[Decimal | None] = mapped_column(PRICE, nullable=True)
+    cache_write_per_mtok: Mapped[Decimal | None] = mapped_column(PRICE, nullable=True)
+    output_per_mtok: Mapped[Decimal | None] = mapped_column(PRICE, nullable=True)
+    currency: Mapped[str] = mapped_column(Text(), nullable=False, server_default=text("'USD'"))
+    effective_from: Mapped[datetime] = _ts(nullable=False)
+    effective_to: Mapped[datetime | None] = _ts()
+    source: Mapped[str] = mapped_column(Text(), nullable=False)
+    updated_by: Mapped[UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = _ts(nullable=False, default_now=True)
+    updated_at: Mapped[datetime] = _ts(nullable=False, default_now=True)
+
+
+def _set_null(target: str) -> Mapped[Any]:
+    return mapped_column(PG_UUID(as_uuid=True), ForeignKey(target, ondelete="SET NULL"), nullable=True)
+
+
+class AIUsageEventModel(Base):
+    """One provider call (ADR-031 §3). Append-only for the runtime role except the three cost columns.
+
+    Token counts are the provider's own; there is no text of requests, answers, documents or prompts.
+    """
+
+    __tablename__ = "ai_usage_events"
+    __table_args__ = (
+        CheckConstraint(
+            "operation IN ('chat_answer', 'query_embedding', 'document_embedding', 'embedding_profile_test', "
+            "'evaluation')",
+            name="operation",
+        ),
+        CheckConstraint("status IN ('succeeded', 'failed', 'cancelled')", name="status"),
+        CheckConstraint("currency = 'USD'", name="currency"),
+        CheckConstraint(
+            "coalesce(input_tokens, 0) >= 0 AND coalesce(output_tokens, 0) >= 0 "
+            "AND coalesce(cached_input_tokens, 0) >= 0 AND coalesce(cache_write_tokens, 0) >= 0 "
+            "AND coalesce(reasoning_tokens, 0) >= 0 AND coalesce(compute_ms, 0) >= 0",
+            name="counters",
+        ),
+        CheckConstraint(
+            "tokens_unknown = (input_tokens IS NULL AND output_tokens IS NULL)", name="tokens_unknown"
+        ),
+        CheckConstraint("char_length(model_id) <= 200", name="model_id_length"),
+        CheckConstraint("char_length(error_code) <= 64", name="error_code_length"),
+        CheckConstraint("char_length(provider_request_id) <= 128", name="request_id_length"),
+        UniqueConstraint("idempotency_key"),
+        Index("ix_ai_usage_events_occurred_at", "occurred_at", postgresql_using="brin"),
+        Index("ix_ai_usage_events_provider_id_occurred_at", "provider_id", "occurred_at"),
+        Index("ix_ai_usage_events_user_id_occurred_at", "user_id", "occurred_at"),
+        Index("ix_ai_usage_events_assistant_id_occurred_at", "assistant_id", "occurred_at"),
+        Index("ix_ai_usage_events_knowledge_base_id_occurred_at", "knowledge_base_id", "occurred_at"),
+        Index("ix_ai_usage_events_occurred_at_id", "occurred_at", "id"),
+    )
+
+    id: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), primary_key=True)
+    occurred_at: Mapped[datetime] = _ts(nullable=False, default_now=True)
+    operation: Mapped[str] = mapped_column(Text(), nullable=False)
+    status: Mapped[str] = mapped_column(Text(), nullable=False)
+    provider_id: Mapped[UUID | None] = _set_null("ai_providers.id")
+    provider_type: Mapped[str] = mapped_column(Text(), nullable=False)
+    model_id: Mapped[str] = mapped_column(Text(), nullable=False)
+    model_config_id: Mapped[UUID | None] = _set_null("model_configs.id")
+    embedding_profile_id: Mapped[UUID | None] = _set_null("embedding_provider_configs.id")
+    user_id: Mapped[UUID | None] = _set_null("users.id")
+    assistant_id: Mapped[UUID | None] = _set_null("assistants.id")
+    conversation_id: Mapped[UUID | None] = _set_null("conversations.id")
+    knowledge_base_id: Mapped[UUID | None] = _set_null("knowledge_bases.id")
+    document_id: Mapped[UUID | None] = _set_null("documents.id")
+    job_id: Mapped[UUID | None] = _set_null("ingestion_jobs.id")
+    input_tokens: Mapped[int | None] = mapped_column(Integer(), nullable=True)
+    output_tokens: Mapped[int | None] = mapped_column(Integer(), nullable=True)
+    cached_input_tokens: Mapped[int | None] = mapped_column(Integer(), nullable=True)
+    cache_write_tokens: Mapped[int | None] = mapped_column(Integer(), nullable=True)
+    reasoning_tokens: Mapped[int | None] = mapped_column(Integer(), nullable=True)
+    compute_ms: Mapped[int | None] = mapped_column(Integer(), nullable=True)
+    tokens_unknown: Mapped[bool] = mapped_column(Boolean(), nullable=False)
+    error_code: Mapped[str | None] = mapped_column(Text(), nullable=True)
+    estimated_cost: Mapped[Decimal | None] = mapped_column(MONEY, nullable=True)
+    currency: Mapped[str] = mapped_column(Text(), nullable=False, server_default=text("'USD'"))
+    price_id: Mapped[UUID | None] = _set_null("model_prices.id")
+    cost_calculated_at: Mapped[datetime | None] = _ts()
+    provider_request_id: Mapped[str | None] = mapped_column(Text(), nullable=True)
+    idempotency_key: Mapped[str | None] = mapped_column(Text(), nullable=True)
+
+
+class AIUsageRollupModel(Base):
+    """Sums of events per hour (kept 8 days) or per day, rebuilt by window (ADR-031 §3)."""
+
+    __tablename__ = "ai_usage_rollups"
+    __table_args__ = (
+        CheckConstraint("granularity IN ('hour', 'day')", name="granularity"),
+        Index("ix_ai_usage_rollups_bucket", "granularity", "bucket_start"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger(), primary_key=True, autoincrement=True)
+    granularity: Mapped[str] = mapped_column(Text(), nullable=False)
+    bucket_start: Mapped[datetime] = _ts(nullable=False)
+    # Dimensions: plain IDs without foreign keys, so a deleted user or assistant keeps its history.
+    provider_id: Mapped[UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
+    provider_type: Mapped[str] = mapped_column(Text(), nullable=False)
+    model_id: Mapped[str] = mapped_column(Text(), nullable=False)
+    operation: Mapped[str] = mapped_column(Text(), nullable=False)
+    status: Mapped[str] = mapped_column(Text(), nullable=False)
+    error_code: Mapped[str | None] = mapped_column(Text(), nullable=True)
+    assistant_id: Mapped[UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
+    user_id: Mapped[UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
+    knowledge_base_id: Mapped[UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
+    event_count: Mapped[int] = mapped_column(BigInteger(), nullable=False)
+    tokens_unknown_count: Mapped[int] = mapped_column(BigInteger(), nullable=False)
+    input_tokens: Mapped[int] = mapped_column(BigInteger(), nullable=False)
+    cached_input_tokens: Mapped[int] = mapped_column(BigInteger(), nullable=False)
+    cache_write_tokens: Mapped[int] = mapped_column(BigInteger(), nullable=False)
+    output_tokens: Mapped[int] = mapped_column(BigInteger(), nullable=False)
+    reasoning_tokens: Mapped[int] = mapped_column(BigInteger(), nullable=False)
+    compute_ms: Mapped[int] = mapped_column(BigInteger(), nullable=False)
+    estimated_cost: Mapped[Decimal] = mapped_column(MONEY, nullable=False)
+    cached_savings: Mapped[Decimal] = mapped_column(MONEY, nullable=False)
+    unpriced_input_tokens: Mapped[int] = mapped_column(BigInteger(), nullable=False)
+    unpriced_output_tokens: Mapped[int] = mapped_column(BigInteger(), nullable=False)

@@ -1023,6 +1023,7 @@
   "auditAction.maintenance.deletions_exported": "Deletions exported for a backup",
   "auditAction.maintenance.deletion_reapplied": "Deletion reapplied after restore",
   "auditAction.maintenance.audit_pruned": "Old audit events removed",
+  "auditAction.maintenance.usage_pruned": "Old AI usage data removed",
   "auditTarget.user": "User",
   "auditTarget.session": "Session",
   "auditTarget.group": "Group",

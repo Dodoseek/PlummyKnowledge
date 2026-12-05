@@ -39,6 +39,7 @@ from plummy.infrastructure.chunking.structured import StructuredChunker
 from plummy.infrastructure.clock import SystemClock
 from plummy.infrastructure.db.engine import create_engine, create_session_factory
 from plummy.infrastructure.db.unit_of_work import SqlAlchemyUnitOfWorkFactory
+from plummy.infrastructure.db.usage import SqlUsageRecorder
 from plummy.infrastructure.db.vector_index import PgVectorIndexManager
 from plummy.workers.app import MAINTENANCE_QUEUE, VECTOR_INDEX_TASK
 from tests.integration.harness import running_auth_app
@@ -116,9 +117,10 @@ async def env(
 async def index(env: Env, job_id: str, embedder: FakeEmbedder) -> RunOutcome:
     """What the ``index_job`` task does, against the harness database and storage."""
     engine = create_engine(env.harness.settings, application_name="plummy-test-worker")
+    sessions = create_session_factory(engine)
     try:
         runner = RunIndexingJob(
-            SqlAlchemyUnitOfWorkFactory(create_session_factory(engine)),
+            SqlAlchemyUnitOfWorkFactory(sessions),
             env.storage,
             SystemClock(),
             chunker=StructuredChunker(),
@@ -126,6 +128,7 @@ async def index(env: Env, job_id: str, embedder: FakeEmbedder) -> RunOutcome:
             vault=env.harness.resources.secrets,
             indexes=PgVectorIndexManager(engine),
             jobs=env.harness.resources.jobs,
+            usage=SqlUsageRecorder(sessions, SystemClock()),
         )
         return await runner.execute(UUID(job_id))
     finally:
@@ -155,6 +158,15 @@ async def state(env: Env, document_id: str) -> tuple[Any, ...]:
         id=document_id,
     )
     return tuple(row)
+
+
+async def usage_events(env: Env) -> list[tuple[Any, ...]]:
+    """Document embedding calls in the usage accounting (ADR-031 §2), in the order they were made."""
+    rows = await env.harness.sql(
+        "SELECT operation, status, error_code, input_tokens, knowledge_base_id, document_id, job_id, "
+        "embedding_profile_id IS NOT NULL, user_id FROM ai_usage_events ORDER BY occurred_at"
+    )
+    return [tuple(row) for row in rows]
 
 
 async def test_document_is_chunked_embedded_and_switched_atomically(env: Env) -> None:
@@ -190,6 +202,12 @@ async def test_document_is_chunked_embedded_and_switched_atomically(env: Env) ->
 
     kb = (await env.admin.get(f"/api/v1/knowledge-bases/{env.kb_id}")).json()
     assert kb["indexing"] == {"documents_total": 1, "indexed": 1, "processing": 0, "failed": 0}
+    # One provider call, attributed to the document, its knowledge base and the job; no user.
+    words = sum(len(r.content.split()) for r in rows)
+    assert await usage_events(env) == [
+        ("document_embedding", "succeeded", None, words, UUID(env.kb_id), UUID(document_id), UUID(job_id),
+         True, None)
+    ]  # fmt: skip
 
 
 async def test_vectors_are_normalized_when_the_profile_says_so(env: Env) -> None:
@@ -222,6 +240,7 @@ async def test_repeated_job_changes_nothing_sc09(env: Env) -> None:
     )
     assert await run(env, job_id) is RunOutcome.SUCCEEDED  # the extract phase skips it too
     assert (await counts(env, document_id), len(embedder.calls)) == (before, calls)
+    assert len(await usage_events(env)) == 1  # a repeated job makes no call and records nothing
     assert await index(env, job_id, embedder) is RunOutcome.SKIPPED  # finished: a redelivery is ignored
 
 
@@ -247,6 +266,12 @@ async def test_transient_provider_error_resumes_where_it_stopped(env: Env) -> No
     assert await counts(env, document_id) == (3, 3)
     assert len(embedder.embedded) == 4  # 2 + the failed batch of 1 + its retry; nothing embedded twice
     assert embedder.calls[1] == embedder.calls[2]
+    # Every call is counted, the failed one too: the provider may have charged for it.
+    assert [event[:3] for event in await usage_events(env)] == [
+        ("document_embedding", "succeeded", None),
+        ("document_embedding", "failed", "provider_timeout"),
+        ("document_embedding", "succeeded", None),
+    ]
 
 
 async def test_transient_errors_end_dead(env: Env) -> None:

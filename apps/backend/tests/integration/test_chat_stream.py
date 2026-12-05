@@ -185,6 +185,19 @@ async def send(chat: Chat, client: httpx.AsyncClient | None = None, **overrides:
     return await (client or chat.member).post(URL, json=body(chat, **overrides))
 
 
+async def answer_usage(chat: Chat, run_id: str) -> tuple[Any, ...]:
+    """The usage event the run links to (ADR-031 §2): one per provider call, with who it served."""
+    [row] = await chat.env.harness.sql(
+        "SELECT e.operation, e.status, e.error_code, e.input_tokens, e.output_tokens, e.tokens_unknown, "
+        "e.user_id = c.user_id, e.assistant_id = r.assistant_id, e.conversation_id = r.conversation_id, "
+        "e.idempotency_key = 'chat_answer:' || r.id::text FROM generation_runs r "
+        "JOIN conversations c ON c.id = r.conversation_id JOIN ai_usage_events e ON e.id = r.usage_event_id "
+        "WHERE r.id = :id",
+        id=run_id,
+    )
+    return tuple(row)
+
+
 # --- a complete answer ------------------------------------------------------------------------------------
 
 
@@ -243,6 +256,20 @@ async def test_answer_streams_with_validated_citations(chat: Chat) -> None:
     assert run[5] >= 1
     assert run[6] is None
     assert all(run[7:])
+    usage = await answer_usage(chat, start["generation_run_id"])
+    assert usage == ("chat_answer", "succeeded", None, 11, 7, False, True, True, True, True)
+    # The question's embedding is its own event, attributed to the same conversation and assistant.
+    [query] = await harness.sql(
+        "SELECT status, user_id, assistant_id, conversation_id, knowledge_base_id FROM ai_usage_events "
+        "WHERE operation = 'query_embedding'"
+    )
+    assert query == (
+        "succeeded",
+        UUID(chat.member_id),
+        UUID(chat.assistant),
+        UUID(start["conversation_id"]),
+        None,  # the assistant searches its knowledge bases together
+    )
     # The slot is free again.
     redis = chat.env.harness.resources.redis
     assert await redis.zcard(f"{CHAT_PREFIX}active:{UUID(chat.member_id).hex}") == 0
@@ -456,6 +483,9 @@ async def test_a_provider_error_ends_the_stream_with_an_event(chat: Chat) -> Non
         id=start["generation_run_id"],
     )
     assert run == ("failed", "error", "provider_timeout")
+    usage = await answer_usage(chat, start["generation_run_id"])
+    assert usage[:3] == ("chat_answer", "failed", "provider_timeout")
+    assert usage[5] is True  # the provider sent no usage before the error: unknown, not zero
 
 
 async def test_a_content_filter_finish_is_a_failure(chat: Chat) -> None:
@@ -510,6 +540,8 @@ async def test_stop_ends_the_answer_and_keeps_the_partial_text(chat: Chat) -> No
         "FROM messages m JOIN generation_runs r ON r.message_id = m.id"
     )
     assert answer == ("stopped", "До пяти дней [c1]", "stopped", "user_cancelled", None)
+    usage = await answer_usage(chat, str(run_id))
+    assert usage[:3] == ("chat_answer", "cancelled", None)
     assert await chat.env.harness.sql("SELECT count(*) FROM message_citations") == [(1,)]
     # Idempotent once finished.
     assert (await chat.member.post(stop)).status_code == 202
@@ -538,6 +570,11 @@ async def test_a_client_that_goes_away_cancels_the_generation(chat: Chat) -> Non
         )
     )
     assert row == ("stopped", "До пяти дней [c1]", "stopped", "client_disconnected")
+    [(status, error_code)] = await chat.env.harness.sql(
+        "SELECT e.status, e.error_code FROM generation_runs r "
+        "JOIN ai_usage_events e ON e.id = r.usage_event_id"
+    )
+    assert (status, error_code) == ("cancelled", None)
     assert chat.llm.cancelled
     redis = chat.env.harness.resources.redis
     assert await redis.zcard(f"{CHAT_PREFIX}active:{UUID(chat.member_id).hex}") == 0

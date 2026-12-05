@@ -1051,6 +1051,7 @@
   "auditAction.maintenance.deletions_exported": "Удаления выгружены для резервной копии",
   "auditAction.maintenance.deletion_reapplied": "Удаление повторено после восстановления",
   "auditAction.maintenance.audit_pruned": "Удалены старые события аудита",
+  "auditAction.maintenance.usage_pruned": "Удалены старые данные расхода AI",
   "auditTarget.user": "Пользователь",
   "auditTarget.session": "Сессия",
   "auditTarget.group": "Группа",

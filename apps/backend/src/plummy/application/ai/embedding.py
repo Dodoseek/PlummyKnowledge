@@ -9,13 +9,14 @@ from __future__ import annotations
 
 import math
 from collections.abc import Sequence
+from dataclasses import dataclass
 
 from plummy.application.ai.ports import EmbeddingProvider, ProviderGateway, UnsupportedCapability
 from plummy.application.errors import ServiceUnavailableError
 from plummy.application.ports import UnitOfWork
 from plummy.application.providers.use_cases import connection_for
 from plummy.application.secret_storage.vault import SecretVault
-from plummy.domain.ai import EmbeddingProfile
+from plummy.domain.ai import EmbeddingProfile, ProviderType
 
 
 class EmbeddingSetupError(Exception):
@@ -34,10 +35,23 @@ class InvalidVectorError(Exception):
         self.code, self.message = code, message
 
 
+@dataclass(frozen=True, slots=True)
+class EmbeddingAccess:
+    provider: EmbeddingProvider
+    provider_type: ProviderType  # for the usage accounting (ADR-031)
+
+
 async def embedding_provider_for(
     uow: UnitOfWork, vault: SecretVault, gateway: ProviderGateway, profile: EmbeddingProfile
 ) -> EmbeddingProvider:
     """The adapter of the profile's provider; the key is decrypted at the point of use."""
+    return (await embedding_access_for(uow, vault, gateway, profile)).provider
+
+
+async def embedding_access_for(
+    uow: UnitOfWork, vault: SecretVault, gateway: ProviderGateway, profile: EmbeddingProfile
+) -> EmbeddingAccess:
+    """:func:`embedding_provider_for` with the provider's type."""
     provider = await uow.providers.get(profile.provider_id)
     if provider is None or provider.deleted_at is not None or not provider.enabled:
         raise EmbeddingSetupError("provider_unavailable", "The embedding provider is disabled or deleted.")
@@ -46,7 +60,7 @@ async def embedding_provider_for(
     except ServiceUnavailableError:
         raise EmbeddingSetupError("secret_unavailable", "The provider key cannot be decrypted.") from None
     try:
-        return gateway.embedding(connection)
+        return EmbeddingAccess(gateway.embedding(connection), provider.provider_type)
     except UnsupportedCapability:
         raise EmbeddingSetupError("capability_not_supported", "The provider has no embeddings API.") from None
 

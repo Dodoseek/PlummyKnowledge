@@ -113,6 +113,7 @@ class GenerationRun:
     total_ms: int | None = None
     error_code: str | None = None
     finished_at: datetime | None = None
+    usage_event_id: UUID | None = None  # the provider call in the usage accounting (ADR-031 §2)
 
 
 class InvalidChatInputError(ValueError):

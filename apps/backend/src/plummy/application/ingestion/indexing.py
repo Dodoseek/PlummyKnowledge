@@ -23,12 +23,13 @@ from pathlib import Path
 from typing import Any, Final
 
 from plummy.application.ai.embedding import (
+    EmbeddingAccess,
     EmbeddingSetupError,
     InvalidVectorError,
     checked_vector,
-    embedding_provider_for,
+    embedding_access_for,
 )
-from plummy.application.ai.ports import CancellationToken, EmbeddingProvider, ProviderError, ProviderGateway
+from plummy.application.ai.ports import CancellationToken, ProviderError, ProviderGateway, UsageMeter
 from plummy.application.ingestion.chunking import ChunkingError, ChunkingSettings, ChunkingStrategy
 from plummy.application.ingestion.parsing import NormalizedDocument
 from plummy.application.ingestion.pipeline import (
@@ -40,6 +41,7 @@ from plummy.application.ingestion.pipeline import (
     Work,
 )
 from plummy.application.ports import (
+    ChunkToEmbed,
     Clock,
     JobQueue,
     JobQueueUnavailableError,
@@ -49,9 +51,12 @@ from plummy.application.ports import (
 )
 from plummy.application.secret_storage.vault import SecretVault
 from plummy.application.storage import StorageArea, StorageKey, StorageObjectNotFoundError, StorageProvider
+from plummy.application.usage.model import UsageAttribution, UsageEvent
+from plummy.application.usage.recording import NullUsageRecorder, UsageRecorder, record_usage, status_of
 from plummy.domain.ai import EmbeddingProfile, EmbeddingProfileStatus
 from plummy.domain.documents import DocumentVersion, JobResult, JobStage, JobStatus
 from plummy.domain.knowledge import KnowledgeBase
+from plummy.domain.usage import UsageOperation
 
 logger = logging.getLogger(__name__)
 
@@ -73,10 +78,12 @@ class RunIndexingJob(JobRunner):
         vault: SecretVault,
         indexes: VectorIndexManager,
         jobs: JobQueue,
+        usage: UsageRecorder | None = None,
     ) -> None:
         super().__init__(uow, storage, clock)
         self._chunker, self._gateway, self._vault = chunker, gateway, vault
         self._indexes, self._jobs = indexes, jobs
+        self._usage = usage or NullUsageRecorder()
 
     def _ready_for_phase(self, version: DocumentVersion) -> bool:
         # Only after the extract phase stored the normalized document (a stray message is ignored).
@@ -157,7 +164,8 @@ class RunIndexingJob(JobRunner):
     async def _embed(self, work: Work, chunk_set: int, profile: EmbeddingProfile) -> None:
         """Stage 9 for one profile: the chunks without a vector, batch by batch (a retry resumes)."""
         await self._request_index(profile)
-        provider = await self._provider(profile)
+        access = await self._provider(profile)
+        provider = access.provider
         batch_size = max(1, min(MAX_EMBEDDING_BATCH, provider.embedding_capabilities().max_batch))
         while True:
             async with self._uow() as uow:
@@ -167,13 +175,7 @@ class RunIndexingJob(JobRunner):
             if not batch:
                 return
             try:
-                vectors = (
-                    await provider.embed(
-                        [chunk.content for chunk in batch],
-                        model_id=profile.model_id,
-                        cancel=CancellationToken(),
-                    )
-                ).vectors
+                vectors = await self._embed_batch(work, profile, access, batch)
             except ProviderError as exc:
                 if exc.retryable:
                     raise TransientIngestionError(exc.code.value) from None
@@ -204,10 +206,49 @@ class RunIndexingJob(JobRunner):
         except JobQueueUnavailableError:
             logger.warning("vector index request not sent", extra={"embedding_profile_id": str(profile.id)})
 
-    async def _provider(self, profile: EmbeddingProfile) -> EmbeddingProvider:
+    async def _embed_batch(
+        self, work: Work, profile: EmbeddingProfile, access: EmbeddingAccess, batch: Sequence[ChunkToEmbed]
+    ) -> list[list[float]]:
+        """One provider call, recorded whatever its outcome (ADR-031 §2). The key makes a repeated write of
+        the same attempt harmless, while a new attempt that calls the provider again is a new event."""
+        meter = UsageMeter()
+        failure: BaseException | None = None
+        try:
+            result = await access.provider.embed(
+                [chunk.content for chunk in batch],
+                model_id=profile.model_id,
+                cancel=CancellationToken(),
+                usage=meter,
+            )
+        except BaseException as exc:
+            failure = exc
+            raise
+        finally:
+            status, error_code = status_of(failure)
+            await record_usage(
+                self._usage,
+                UsageEvent(
+                    operation=UsageOperation.DOCUMENT_EMBEDDING,
+                    status=status,
+                    provider_id=profile.provider_id,
+                    provider_type=access.provider_type,
+                    model_id=profile.model_id,
+                    usage=meter.report,
+                    attribution=UsageAttribution(
+                        document_id=work.document.id, job_id=work.job.id, embedding_profile_id=profile.id
+                    ),
+                    error_code=error_code,
+                    idempotency_key=(
+                        f"document_embedding:{work.job.id}:{work.job.attempt}:{profile.id}:{batch[0].id}"
+                    ),
+                ),
+            )
+        return result.vectors
+
+    async def _provider(self, profile: EmbeddingProfile) -> EmbeddingAccess:
         async with self._uow() as uow:
             try:
-                return await embedding_provider_for(uow, self._vault, self._gateway, profile)
+                return await embedding_access_for(uow, self._vault, self._gateway, profile)
             except EmbeddingSetupError as exc:
                 raise PermanentIngestionError(exc.code, exc.message) from None
 

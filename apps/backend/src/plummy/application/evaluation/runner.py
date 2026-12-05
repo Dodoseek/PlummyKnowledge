@@ -43,9 +43,11 @@ from plummy.application.retrieval.model import (
 )
 from plummy.application.retrieval.use_cases import RetrieveChunks, normalize_query, resolve_scope
 from plummy.application.security import ClientInfo, SecurityContext
+from plummy.application.usage.model import UsageAttribution
 from plummy.domain.documents import DocumentStatus
 from plummy.domain.identity.models import UserStatus
 from plummy.domain.knowledge import KbAccessLevel
+from plummy.domain.usage import UsageOperation
 
 DEFAULT_KS: Final = (1, 3, 5, 10)
 POLL_SECONDS: Final = 2.0
@@ -192,13 +194,15 @@ class RunRetrievalEvaluation:
         await self._wait_indexed(context, kb_id, dataset, options, progress)
         async with self._uow() as uow:
             scope = await resolve_scope(uow, context, [kb_id])
+        attribution = UsageAttribution(user_id=context.user_id, knowledge_base_id=kb_id)
         settings = options.settings()
         tags = tags_of(dataset.questions)
         runs = {}
         for mode in options.modes:
             progress(f"retrieval: {mode.value}")
             results = [
-                await self._ask(scope, question, settings, mode, options.ks) for question in dataset.questions
+                await self._ask(scope, question, settings, mode, options.ks, attribution)
+                for question in dataset.questions
             ]
             runs[mode.value] = {
                 "summary": summarize(results, options.ks, tags),
@@ -244,9 +248,17 @@ class RunRetrievalEvaluation:
         settings: RetrievalSettings,
         mode: SearchMode,
         ks: Sequence[int],
+        attribution: UsageAttribution,
     ) -> QuestionResult:
         began = time.monotonic()
-        result = await self._retrieve.search(scope, normalize_query(question.question), settings, mode)
+        result = await self._retrieve.search(
+            scope,
+            normalize_query(question.question),
+            settings,
+            mode,
+            usage=attribution,
+            operation=UsageOperation.EVALUATION,
+        )
         chunks = [RetrievedChunk(item.hit.filename, item.hit.content) for item in result.chunks]
         scored = score_question(question, chunks, ks)
         scored.duration_ms = round((time.monotonic() - began) * 1000)

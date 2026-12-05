@@ -189,4 +189,5 @@ ROUTES: dict[tuple[str, str], Rule] = {
 # Permissions no route requires yet, with the reason; anything else unused is a mistake in the catalog.
 RESERVED: dict[Permission, str] = {
     P.SETTINGS_MANAGE: "Application Settings are not implemented yet",
+    P.USAGE_READ: "the usage and cost API comes in step 17.4 (ADR-031 §8)",
 }

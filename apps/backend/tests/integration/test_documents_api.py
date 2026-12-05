@@ -34,6 +34,7 @@ from plummy.composition import MaintenanceServices
 from plummy.infrastructure.clock import SystemClock
 from plummy.infrastructure.db.engine import create_engine, create_session_factory
 from plummy.infrastructure.db.unit_of_work import SqlAlchemyUnitOfWorkFactory
+from plummy.infrastructure.db.usage import SqlUsageRollups
 from plummy.workers.app import (
     EMBEDDINGS_QUEUE,
     INDEXING_TASK,
@@ -76,7 +77,8 @@ async def env(
 async def maintenance(env: Env) -> AsyncIterator[MaintenanceServices]:
     """What the maintenance tasks build, against the harness database, storage and queue namespace."""
     engine = create_engine(env.harness.settings, application_name="plummy-test-worker")
-    uow = SqlAlchemyUnitOfWorkFactory(create_session_factory(engine))
+    sessions = create_session_factory(engine)
+    uow = SqlAlchemyUnitOfWorkFactory(sessions)
     clock, jobs = SystemClock(), env.harness.resources.jobs
     try:
         yield MaintenanceServices(
@@ -87,6 +89,7 @@ async def maintenance(env: Env) -> AsyncIterator[MaintenanceServices]:
             sweep_chat=SweepChat(uow, clock, timeout_seconds=120),
             schedule_syncs=ScheduleSyncs(uow, jobs, clock),
             prune_versions=PruneDocumentVersions(uow, env.storage, clock),
+            usage_rollups=SqlUsageRollups(sessions, clock),
         )
     finally:
         await engine.dispose()

@@ -1,7 +1,7 @@
 """Permission catalog and system roles (SECURITY_MODEL.md §3, ADR-012).
 
-The database copy is seeded by migrations ``0003`` and ``0021`` (``system.mail.manage``); a test keeps
-both in sync.
+The database copy is seeded by migrations ``0003``, ``0021`` (``system.mail.manage``) and ``0024``
+(``usage.read``); a test keeps both in sync.
 """
 
 from __future__ import annotations
@@ -29,6 +29,7 @@ class Permission(StrEnum):
     JOBS_READ = "jobs.read"
     JOBS_MANAGE = "jobs.manage"
     AUDIT_READ = "audit.read"
+    USAGE_READ = "usage.read"  # ADR-031 §7: AI usage and costs of the whole installation
     CHAT_USE = "chat.use"
 
 

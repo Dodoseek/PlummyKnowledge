@@ -49,6 +49,8 @@ S3 keys are the files `s3_access_key_id` and `s3_secret_access_key` in `deploy/p
 | `SESSION_IDLE_TTL`, `SESSION_ABSOLUTE_TTL` | `86400`, `604800` | Session lifetimes in seconds (idle: 5 min – 30 days, absolute: 1 h – 90 days) |
 | `WORKER_CONCURRENCY` | `2` | Processes in each `worker` container |
 | `AUDIT_RETENTION_DAYS` | `365` | Age after which `maintenance prune-audit` deletes audit records (minimum 30) |
+| `USAGE_EVENTS_RETENTION_DAYS` | `400` | Age after which `maintenance prune-usage` deletes AI usage events (minimum 35) |
+| `USAGE_ROLLUPS_RETENTION_DAYS` | `1830` | Age after which `maintenance prune-usage` deletes daily usage sums (minimum 35) |
 | `*_CPUS`, `*_MEMORY_LIMIT` | per service | Resource limits, for example `INGESTION_MEMORY_LIMIT=4g` |
 
 Sign-in attempts, the number of simultaneous answers per user (2) and parser limits are fixed in the code.

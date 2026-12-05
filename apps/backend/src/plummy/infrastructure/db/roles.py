@@ -20,6 +20,8 @@ FULL_DML: Final = ("SELECT", "INSERT", "UPDATE", "DELETE")
 # Tables the runtime role may not change freely. Every other table of the schema gets FULL_DML.
 RESTRICTED_TABLES: Final[dict[str, tuple[str, ...]]] = {
     "audit_logs": ("SELECT", "INSERT"),  # append-only: retention runs as the owner (ADR-024 §6)
+    # Facts of a provider call never change; only its estimated cost is (re)calculated (ADR-031 §3).
+    "ai_usage_events": ("SELECT", "INSERT", "UPDATE (estimated_cost, price_id, cost_calculated_at)"),
     "alembic_version": ("SELECT",),  # readiness compares it with the shipped heads
 }
 

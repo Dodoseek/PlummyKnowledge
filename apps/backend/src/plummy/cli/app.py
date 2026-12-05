@@ -15,6 +15,7 @@
     maintenance export-objects    every stored object as a tar archive (file or stdout)
     maintenance import-objects    store the objects of such an archive (existing ones are kept)
     maintenance prune-audit       delete audit records older than AUDIT_RETENTION_DAYS (schema owner role)
+    maintenance prune-usage       delete AI usage events and daily sums past their retention (schema owner)
     db grant-runtime              grant the runtime role of the services exactly its privileges (ADR-024)
 
 Secrets are never accepted as arguments (they would end up in shell history and ``ps``) and never printed:
@@ -57,6 +58,7 @@ from plummy.application.retrieval.model import (
 )
 from plummy.application.setup.use_cases import TokenIssueOutcome
 from plummy.application.setup.validation import AdministratorInput, validate_email
+from plummy.application.usage.retention import PruneUsage
 from plummy.composition import (
     CliServices,
     EvaluationServices,
@@ -178,6 +180,11 @@ def _parser() -> argparse.ArgumentParser:
         help="delete audit records older than AUDIT_RETENTION_DAYS (migrate container, ADR-024 §6)",
     )
     prune_audit.add_argument("--dry-run", action="store_true", help="only count the records")
+    prune_usage = maintenance_commands.add_parser(
+        "prune-usage",
+        help="delete AI usage events and daily sums past USAGE_*_RETENTION_DAYS (migrate container, ADR-031)",
+    )
+    prune_usage.add_argument("--dry-run", action="store_true", help="only count the rows")
     database = groups.add_parser("db", help="database roles (ADR-024)")
     database_commands = database.add_subparsers(dest="command", required=True)
     database_commands.add_parser(
@@ -384,6 +391,7 @@ async def _maintenance(
         raise CliError(f"{args.output} exists; choose a new file")
     task = {
         "prune-audit": RestoreTask.PRUNE_AUDIT,
+        "prune-usage": RestoreTask.PRUNE_USAGE,
         "export-deletions": RestoreTask.EXPORT_DELETIONS,
         "reapply-deletions": RestoreTask.REAPPLY_DELETIONS,
         "export-objects": RestoreTask.OBJECTS,
@@ -394,6 +402,8 @@ async def _maintenance(
         match args.command:
             case "prune-audit":
                 await _prune_audit(args, settings, _built(services.prune_audit), err)
+            case "prune-usage":
+                await _prune_usage(args, settings, _built(services.prune_usage), err)
             case "reapply-deletions":
                 export = _built(export)
                 report = await _built(services.reapply_deletions).execute(export)
@@ -451,6 +461,35 @@ async def _prune_audit(
     print(
         f"Audit records older than {report.cutoff.isoformat()} "
         f"({settings.audit_retention_days} days): {report.records} {verb}",
+        file=err,
+    )
+
+
+async def _prune_usage(
+    args: argparse.Namespace, settings: Settings, use_case: PruneUsage, err: TextIO
+) -> None:
+    try:
+        report = await use_case.execute(
+            timedelta(days=settings.usage_events_retention_days),
+            timedelta(days=settings.usage_rollups_retention_days),
+            dry_run=args.dry_run,
+        )
+    except DBAPIError as exc:
+        if _sqlstate(exc) != INSUFFICIENT_PRIVILEGE:
+            raise
+        raise CliError(
+            "this database role may not delete usage events: run the command in the migrate container, "
+            "which connects as the schema owner (ADR-031 §3)"
+        ) from None
+    verb = "would be deleted" if report.dry_run else "deleted"
+    print(
+        f"AI usage events older than {report.events_cutoff.isoformat()} "
+        f"({settings.usage_events_retention_days} days): {report.events} {verb}",
+        file=err,
+    )
+    print(
+        f"Daily usage sums older than {report.rollups_cutoff.isoformat()} "
+        f"({settings.usage_rollups_retention_days} days): {report.rollups} {verb}",
         file=err,
     )
 

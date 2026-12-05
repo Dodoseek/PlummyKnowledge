@@ -777,6 +777,7 @@ Blueprint требует **определить** lifecycle и сроки; ко�
 | Embeddings | Как chunks; при смене profile старые удаляются после переключения | Вместе с версией/profile |
 | Chat history | Удаление диалога пользователем → soft delete, purge | Без автоудаления в MVP; настраиваемо |
 | Audit logs | Не удаляются пользователем | 1 год (`AUDIT_RETENTION_DAYS`, минимум 30): CLI `maintenance prune-audit` под ролью владельца схемы по cron/systemd timer хоста ([ADR-024](adr/0024-database-owner-and-runtime-roles.md) §6, реализовано в шаге 12.1; DEPLOYMENT §6.1) |
+| AI usage events | Не удаляются runtime-ролью (меняется только стоимость) | 400 дней (`USAGE_EVENTS_RETENTION_DAYS`), дневные суммы — 1830 (`USAGE_ROLLUPS_RETENTION_DAYS`), часовые — 8 дней; `maintenance prune-usage` под владельцем схемы ([ADR-031](adr/0031-ai-usage-and-cost-accounting.md) §3) |
 | Credentials | При disconnect/revoke — немедленное удаление `secret_references` | — |
 | Quarantine/temp | Cleanup после обработки или по TTL (`scheduler`, раз в час) | 24 часа (`QUARANTINE_TTL`) |
 | Источник (`data_sources`) | Документы — lifecycle документа; credentials — сразу | — |
