@@ -11,7 +11,8 @@
 > Сверено с кодом: `app/routes.tsx` (все маршруты), все страницы в `features/*` и `pages/`, модальные окна,
 > боковая панель, меню аккаунта, панель источника, тосты и баннеры. Отдельно описана будущая страница
 > «Локальные модели» (`/admin/local-models`, ADR-030, статус Proposed): её можно нарисовать заранее, но
-> реализовывать — только после утверждения ADR.
+> реализовывать — только после утверждения ADR. Раздел B5.15 «Usage and costs» (`/admin/usage`) — учёт токенов
+> и денег по ТЗ [docs/specs/ai-usage-and-costs.md](../specs/ai-usage-and-costs.md); его тексты предварительные.
 
 ---
 
@@ -791,6 +792,75 @@ budget bar ("12 of 40 GB used"), installed models list with "Delete" (error "The
 server unavailable, queue full, disk budget exceeded, registry unreachable (offline install), success ("Standard
 search is ready").
 
+### B5.15 (New, spec in progress) `/admin/usage` — Usage and costs
+
+Spec: `docs/specs/ai-usage-and-costs.md`. Strings below are **proposed copy** (not in the catalogs yet). Who:
+`usage.read` (Administrator, possibly Auditor); price list and billing keys need `providers.manage`. Admin home gets
+a new section card "Usage and costs — Tokens and money spent on AI, by model, assistant and person."
+
+**Data honesty is the core of this screen.** Token counts always come from the AI provider's own responses (or the
+local model server). Money comes in two clearly different kinds that must never look the same:
+
+- **"Billed by provider"** — the amount the provider actually charged (from its billing API). Solid fill, a small
+  "receipt" icon, label "Billed".
+- **"Estimate"** — real tokens × the price list. Hatched or lighter fill, dotted outline, label "Estimate".
+- **Local models** — tokens and compute time only, money "Free (local)" unless an admin set a rate.
+
+Layout (desktop): title "Usage and costs", subtitle "Real token counts reported by your AI providers, and what they
+cost." Right of the title: period control (segmented "7 days", "30 days", "90 days", "This month", "Last month",
+"Custom" → date range picker) and secondary "Export CSV". A **filter bar** (wraps; on mobile a "Filters (3)" button
+opening a bottom sheet): Provider, Model, Assistant, Person, Knowledge base, Operation ("Chat answers", "Search
+queries", "Document indexing", "Tests"). Active filters as removable chips + "Reset filters".
+
+1. **Data freshness strip** (thin, muted, above the KPIs): "Token data: live · OpenAI billing updated 2 h ago ·
+   Anthropic billing: not connected — Connect" (link to the provider page). Warning variant: "Billing sync failed
+   for OpenAI: the key is not an admin key." with "Check settings".
+2. **KPI tiles** (4 on desktop, 2×2 tablet, horizontal scroll-free 1-column stack on mobile): "Spent" (big number
+   "$1,284.50" with a "Billed" or "Estimate" tag and "▲ 12 % vs previous period" — red when spending rose, green when
+   it fell, with arrow + text, not color only), "Tokens" ("48.2 M" with "in 41.0 M · out 7.2 M · cached 9.1 M"),
+   "Requests" ("12,480" with "answers 3,210 · search 8,900 · indexing 370"), "Average per answer" ("$0.021").
+   Numbers use tabular figures; long Russian labels wrap inside the tile.
+3. **Main chart** card "Spending over time": toggle "Cost | Tokens", grouping "By provider | By model | By
+   operation", stacked bars per day (hour for ≤ 2 days, week for > 120 days). Billed days solid, estimated days
+   hatched; a legend that explains both. Tooltip: date, each series value, total, "Billed: $41.20 · Estimate:
+   $43.05". Tokens mode: stacked input / cached input / output / reasoning. Accessible: a "Show as table" ghost
+   toggle under the chart.
+4. **Breakdown** cards (2 columns desktop, 1 mobile), each a ranked horizontal bar list (top 10 + "Others") with
+   value and share %: "By model" (model name + provider chip), "By assistant", "By person" (avatar + name; "Deleted
+   user"), "By knowledge base" (indexing and search costs). Each row clickable → applies the filter. Long names
+   ellipsis with full name on hover.
+5. **Reconciliation** card "Estimate vs billed": table per day × provider/model — "Day", "Model", "Estimate",
+   "Billed", "Difference" (badge: within 5 % neutral, more amber). Explanation text: "The estimate uses token counts
+   from each response and your price list. The billed amount comes from the provider and may include usage of other
+   applications in the same account or project." Empty: "Connect a billing key to compare with the amounts the
+   provider actually charged."
+6. **Recent requests** card: table "Time", "Operation", "Model", "Person", "Assistant / knowledge base", "Tokens in /
+   out", "Cost", "Status" (succeeded / failed / cancelled). Badges for quality: "Tokens unknown" (grey, tooltip "The
+   provider did not report token counts for this request."), "No price" (amber, tooltip "No price is set for this
+   model, so its cost is not counted.", link "Set price"). Cursor pager "Previous / Next". Mobile: card list.
+7. **Price list** (tab or sub-page `/admin/usage/prices`, `providers.manage` to edit): table "Provider", "Model",
+   "Input / 1M", "Cached input / 1M", "Output / 1M", "Valid from", "Source" ("Built-in" / "Set by admin"), actions
+   "Edit" and "New price from date". Banner "Built-in prices were checked on {date}. Check your provider's price page
+   and your contract." Edit dialog: four money inputs with "$" prefix, "Valid from" date, primary "Save price",
+   secondary "Save and recalculate from this date" → info toast "Recalculation queued — see Jobs". Local models: row
+   "Ollama · any model — Free (local)" with "Set a rate" (e.g. server cost).
+8. **Billing connection** (on the provider page B5.9, new card "Billing"): text "Connect an admin key to see the
+   amounts the provider actually charged.", field "Admin API key" (write-only, "Key set"), optional "Project" /
+   "Workspace" filter, primary "Save", secondary "Test", ghost "Sync now", status "Last sync: {time} — succeeded",
+   errors ("The key is not an admin key.", "The provider's billing service is not reachable.", "The server's network
+   policy blocks the billing service."). For Ollama / OpenAI-compatible: muted "This provider has no billing service:
+   costs come from your price list."
+
+States to draw: loading (skeleton tiles and chart), empty period ("No AI requests in this period."), first day
+after install (one bar), only local models (all money "Free (local)", tokens and compute time shown), only estimates
+(no billing key), billed + estimate mixed, partial data warning ("3 % of requests have no token counts from the
+provider."), "No price" warnings, billing sync failed, API error, no permission, filters with no match, very large
+numbers ("$1,204,331.08", "12.4 B tokens"), 30+ models in the breakdown, mobile chart (scrolls inside its card only
+if unavoidable, never the page).
+
+**Optional personal view** (if the owner enables it): card "My usage" on `/account` — this month's tokens and
+estimated cost, a small sparkline for 30 days, and "By assistant" top 3.
+
 ---
 
 ## B6. Overlays summary (draw each once in both themes)
@@ -813,6 +883,7 @@ Stitch works best with one focused request at a time. Always paste **Part A** fi
 6. B5.1–B5.5 Administration home, users, user, groups, group.
 7. B5.6–B5.10 Assistants admin, providers, provider, embedding profiles.
 8. B5.11–B5.13 Jobs, audit log, mail (+ B5.14 if wanted).
+9. B5.15 Usage and costs (dashboard, price list, billing card on the provider page, personal usage card).
 
 Example request: "Using the design system above, design screens B5.2 and B5.3 at 390, 834 and 1440 px, in light
 and dark themes, in English and Russian, showing every listed state. Buttons must never extend outside their cards;
