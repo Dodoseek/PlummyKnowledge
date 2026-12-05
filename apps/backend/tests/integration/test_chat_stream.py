@@ -218,6 +218,7 @@ async def test_answer_streams_with_validated_citations(chat: Chat) -> None:
     assert text == "До пяти дней [c1] можно перенести."  # [c9] was never issued
     [citation] = named(stream, "citation")
     assert citation["citation_id"] == "c1"
+    assert citation["links"] == []  # the chunk has no addresses (audit SEC-05)
     assert citation["document_id"] in chat.documents.values()
     assert citation["viewer_route"] == (
         f"/viewer/documents/{citation['document_id']}/versions/{citation['document_version_id']}"
@@ -243,10 +244,10 @@ async def test_answer_streams_with_validated_citations(chat: Chat) -> None:
     )
     assert title == QUESTION
     [saved] = await harness.sql(
-        "SELECT citation_key, chunk_id, viewer_route FROM message_citations WHERE message_id = :id",
+        "SELECT citation_key, chunk_id, viewer_route, links FROM message_citations WHERE message_id = :id",
         id=start["assistant_message_id"],
     )
-    assert saved == ("c1", UUID(citation["chunk_id"]), citation["viewer_route"])
+    assert saved == ("c1", UUID(citation["chunk_id"]), citation["viewer_route"], [])
     [run] = await harness.sql(
         "SELECT status, finish_reason, rejected_citation_count, prompt_tokens, completion_tokens, "
         "cardinality(retrieved_chunk_ids), error_code, retrieval_ms IS NOT NULL, total_ms IS NOT NULL, "

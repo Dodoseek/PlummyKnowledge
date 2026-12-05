@@ -257,6 +257,8 @@
   "chat.sourceMarker": "Source {label}: {filename}",
   "chat.image": "Image",
   "chat.imageAlt": "Image: {alt}",
+  "chat.unverifiedLink": "{host}, not from a cited source",
+  "chat.unverifiedLinkHint": "This address does not appear in the cited documents, so it is not a link. Copy it only if you trust it.",
   "chat.stream.provider_timeout": "The answer took too long and was stopped. The partial answer is kept.",
   "chat.stream.client_disconnected": "The connection was lost. The partial answer is kept.",
   "chat.stream.internal_error": "The answer could not be completed.",

@@ -257,6 +257,8 @@
   "chat.sourceMarker": "Источник {label}: {filename}",
   "chat.image": "Изображение",
   "chat.imageAlt": "Изображение: {alt}",
+  "chat.unverifiedLink": "{host}, не из процитированного источника",
+  "chat.unverifiedLinkHint": "Этого адреса нет в процитированных документах, поэтому он не ссылка. Копируйте его, только если доверяете ему.",
   "chat.stream.provider_timeout": "Ответ формировался слишком долго и был остановлен. Частичный ответ сохранён.",
   "chat.stream.client_disconnected": "Соединение потеряно. Частичный ответ сохранён.",
   "chat.stream.internal_error": "Ответ не удалось завершить.",

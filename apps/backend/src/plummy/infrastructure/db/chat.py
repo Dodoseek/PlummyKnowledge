@@ -62,6 +62,7 @@ def _citation(row: MessageCitationModel) -> MessageCitation:
         row=row.row_index,
         snippet=row.snippet,
         viewer_route=row.viewer_route,
+        links=tuple(row.links),
     )
 
 
@@ -282,6 +283,7 @@ class SqlMessageRepository:
                     row_index=citation.row,
                     snippet=citation.snippet,
                     viewer_route=citation.viewer_route,
+                    links=list(citation.links),
                 )
             )
         await self._db.flush()

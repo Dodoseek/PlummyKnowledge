@@ -84,6 +84,8 @@ class CitationResponse(BaseModel):
     row: int | None
     snippet: str
     viewer_route: str
+    # Addresses written in the cited chunk: the client shows only these as clickable links (audit SEC-05).
+    links: list[str] = Field(default_factory=list)
 
     @classmethod
     def build(cls, citation: MessageCitation) -> CitationResponse:
@@ -99,6 +101,7 @@ class CitationResponse(BaseModel):
             row=citation.row,
             snippet=citation.snippet,
             viewer_route=citation.viewer_route,
+            links=list(citation.links),
         )
 
 

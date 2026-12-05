@@ -13,8 +13,11 @@ import { sourceAddress, viewerPath, type Citation } from './chatApi';
  * documents, so:
  * - raw HTML is dropped, never rendered;
  * - images are not loaded (a request could carry data out); they become a link to their address;
- * - links open in a new tab with `rel="noopener noreferrer nofollow"` and show their domain; anything but
- *   http(s) stays plain text;
+ * - a link is clickable only when its address appears verbatim in a chunk the answer cites (`links` of the
+ *   citations, filled by the backend): an address the model composed itself, for example with data from the
+ *   conversation in its query, stays plain text with its domain, so it cannot carry data out by a click
+ *   (audit SEC-05). Clickable links open in a new tab with `rel="noopener noreferrer nofollow"` and show
+ *   their domain; anything but http(s) stays plain text;
  * - `[c1]` markers become links to the protected viewer, only for citations the backend validated.
  */
 
@@ -110,9 +113,28 @@ function CitationMarker({ citation }: { citation: Citation }) {
   );
 }
 
-function ExternalLink({ href, children }: { href: string | undefined; children: ReactNode }) {
+function ExternalLink({
+  href,
+  verified,
+  children,
+}: {
+  href: string | undefined;
+  verified: ReadonlySet<string>;
+  children: ReactNode;
+}) {
+  const { t } = useI18n();
   const url = webUrl(href);
   if (url === null) return <>{children}</>;
+  if (!verified.has(url.href)) {
+    return (
+      <>
+        {children}{' '}
+        <Text as="span" fontSize="xs" color="fg.subtle" title={t('chat.unverifiedLinkHint')}>
+          ({t('chat.unverifiedLink', { host: url.hostname })})
+        </Text>
+      </>
+    );
+  }
   return (
     <>
       <Link href={url.href} target="_blank" rel="noopener noreferrer nofollow" color="fg.accent">
@@ -125,14 +147,30 @@ function ExternalLink({ href, children }: { href: string | undefined; children: 
   );
 }
 
-function components(byId: Map<string, Citation>, t: Translate): Components {
+/** The addresses of the cited chunks, normalized as the browser would resolve a link to them. */
+function verifiedLinks(cited: Citation[]): Set<string> {
+  const verified = new Set<string>();
+  for (const citation of cited) {
+    for (const link of citation.links ?? []) {
+      const url = webUrl(link);
+      if (url !== null) verified.add(url.href);
+    }
+  }
+  return verified;
+}
+
+function components(byId: Map<string, Citation>, verified: ReadonlySet<string>, t: Translate): Components {
   return {
     a: ({ href, children }) => {
       if (href?.startsWith(CITATION_PREFIX)) {
         const citation = byId.get(href.slice(CITATION_PREFIX.length));
         return citation !== undefined ? <CitationMarker citation={citation} /> : <>{children}</>;
       }
-      return <ExternalLink href={href}>{children}</ExternalLink>;
+      return (
+        <ExternalLink href={href} verified={verified}>
+          {children}
+        </ExternalLink>
+      );
     },
     img: ({ src, alt }) => {
       const label = alt ? t('chat.imageAlt', { alt }) : t('chat.image');
@@ -140,7 +178,9 @@ function components(byId: Map<string, Citation>, t: Translate): Components {
       return url === null ? (
         <Text as="span">[{label}]</Text>
       ) : (
-        <ExternalLink href={url.href}>[{label}]</ExternalLink>
+        <ExternalLink href={url.href} verified={verified}>
+          [{label}]
+        </ExternalLink>
       );
     },
     code: ({ children }) => <Code fontSize="sm">{children}</Code>,
@@ -178,7 +218,8 @@ export function AnswerMarkdown({ text, citations: cited }: { text: string; citat
   const { t } = useI18n();
   // Stable components: new ones on every render would remount every link (and lose a click in progress).
   const rendered = useMemo(
-    () => components(new Map(cited.map((citation) => [citation.citation_id, citation])), t),
+    () =>
+      components(new Map(cited.map((citation) => [citation.citation_id, citation])), verifiedLinks(cited), t),
     [cited, t],
   );
   return (

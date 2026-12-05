@@ -1151,6 +1151,10 @@ class MessageCitationModel(Base):
     row_index: Mapped[int | None] = mapped_column(Integer(), nullable=True)
     snippet: Mapped[str] = mapped_column(Text(), nullable=False)
     viewer_route: Mapped[str] = mapped_column(Text(), nullable=False)
+    # Addresses found verbatim in the cited chunk: the only clickable links of the answer (audit SEC-05).
+    links: Mapped[list[str]] = mapped_column(
+        ARRAY(Text()), nullable=False, server_default=text("'{}'::text[]")
+    )
 
 
 class GenerationRunModel(Base):

@@ -31,6 +31,8 @@ export interface Citation {
   row: number | null;
   snippet: string;
   viewer_route: string;
+  /** Addresses written in the cited chunk: the only links an answer shows as clickable (audit SEC-05). */
+  links?: string[];
 }
 
 export type MessageStatus = 'completed' | 'streaming' | 'stopped' | 'failed';

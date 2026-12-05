@@ -98,6 +98,9 @@ logger = logging.getLogger(__name__)
 
 MESSAGES_PER_MINUTE: Final = 20  # API_CONTRACTS.md §5 ``chat``
 MAX_CONCURRENT_GENERATIONS: Final = 2
+# An earlier answer is enough context for a follow-up at this length (audit SEC-04: a long answer is also the
+# easiest way for text planted in a document to persist in the conversation).
+HISTORY_ANSWER_MAX_CHARS: Final = 1500
 STOP_POLL_SECONDS: Final = 0.5  # the stop flag is checked at least this often (ADR-019 §3)
 SLOT_GRACE_SECONDS: Final = 30  # a slot outlives the hard timeout by this much if its process dies
 RETRY_AFTER_SECONDS: Final = 5
@@ -189,16 +192,26 @@ def _question(content: str) -> str:
         raise InvalidInputError(exc.field, exc.code, str(exc)) from None
 
 
+def _shorten(text: str, limit: int) -> str:
+    if len(text) <= limit:
+        return text
+    return text[:limit].rstrip() + " […]"
+
+
 def _history(messages: Sequence[Message], limit: int) -> tuple[ChatMessage, ...]:
     """Earlier turns as plain text: a question with the answer that followed it (completed or stopped, not
-    empty), so roles alternate. Citation markers are removed: their IDs belonged to that generation."""
+    empty), so roles alternate. Citation markers are removed: their IDs belonged to that generation.
+
+    An earlier answer may repeat text a document planted (audit SEC-04): it comes back shortened to
+    :data:`HISTORY_ANSWER_MAX_CHARS`, and the rules tell the model that its own earlier answers are not
+    instructions either."""
     turns: list[ChatMessage] = []
     for question, answer in itertools.pairwise(messages):
         if question.role is not MessageRole.USER or answer.role is not MessageRole.ASSISTANT:
             continue
         if answer.status not in (MessageStatus.COMPLETED, MessageStatus.STOPPED):
             continue
-        text = strip_citation_markers(answer.content)
+        text = _shorten(strip_citation_markers(answer.content), HISTORY_ANSWER_MAX_CHARS)
         if text:
             turns += [ChatMessage("user", question.content), ChatMessage("assistant", text)]
     keep = limit - limit % 2
@@ -516,6 +529,7 @@ def _citation(registry: CitationRegistry, key: str, ordinal: int) -> MessageCita
         row=cited.row,
         snippet=cited.snippet,
         viewer_route=viewer_route(cited.document_id, cited.document_version_id, cited.chunk_id),
+        links=cited.links,
     )
 
 

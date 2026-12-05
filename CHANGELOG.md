@@ -220,6 +220,15 @@ separately.
   `CHAT_MAX_CONCURRENT_GENERATIONS` (default 32) answers are generated at the same time across all API processes.
   A message beyond it gets `429 rate_limited` with `Retry-After`, before the stream starts, and the API logs a
   warning (SEC-03). Spending limits in money follow ADR-031 §9.
+- A link in an answer is clickable only when its address appears verbatim in a chunk the answer cites. Any
+  other address is shown as text with its domain and a note, so a link the model composed, for example with
+  data from the conversation in its query, cannot carry the data out by a click (SEC-05). Images follow the same
+  rule. Citations get a `links` field in the `citation` SSE event and in the message list. This is an additive
+  change; migration `0025` adds `message_citations.links`. Answers written before the upgrade have no `links`,
+  so their links are shown as text.
+- Earlier answers return to the model shortened to 1500 characters, and the rules state that the model's own
+  earlier answers are not instructions either. Text a document planted in one answer no longer persists
+  whole in the conversation (SEC-04).
 
 ## [1.1.0] - 2026-12-03
 

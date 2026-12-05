@@ -1448,9 +1448,15 @@ data: {"delta":"Перенос возможен "}
   "sheet": null,
   "row": null,
   "snippet": "…",
-  "viewer_route": "/viewer/documents/{document_id}/versions/{version_id}?chunk={chunk_id}"
+  "viewer_route": "/viewer/documents/{document_id}/versions/{version_id}?chunk={chunk_id}",
+  "links": ["https://intranet.example.com/hr/leave"]
 }
 ```
+
+`links` (добавлено в 1.2, аудит SEC-05) — http(s)-адреса, записанные в процитированном фрагменте дословно (в порядке
+появления, без повторов, не больше 20, каждый до 2048 символов). Клиент делает ссылку ответа кликабельной, только
+если её адрес совпадает с одним из `links` цитат этого ответа; иначе показывает её текстом. У цитат, сохранённых до
+ревизии `0025`, — `[]`. То же поле — у цитат в `GET /conversations/{id}/messages`.
 
 ### 3.4 Правила цитирования (§6, §12)
 

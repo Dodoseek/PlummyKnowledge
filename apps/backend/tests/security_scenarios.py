@@ -127,8 +127,15 @@ SCENARIOS: dict[str, dict[str, list[str]]] = {
         ],
         "external images in an answer are not loaded": [
             FRONTEND
-            + "features/chat/AnswerMarkdown.test.tsx::does not load images: they become a link to their address",  # noqa: E501
+            + "features/chat/AnswerMarkdown.test.tsx::"
+            + "does not load images: one from a cited chunk becomes a link, any other stays text",
             FRONTEND + "features/chat/AnswerMarkdown.test.tsx::never renders raw HTML from the answer",
+        ],
+        "a link the model composed is not clickable (audit SEC-05)": [
+            FRONTEND
+            + "features/chat/AnswerMarkdown.test.tsx::"
+            + "keeps an address the model composed as text, so a click cannot carry data out",
+            UNIT + "test_retrieval_context.py::test_citation_lists_the_addresses_written_in_its_chunk",
         ],
         "no secret is in the prompt": [
             UNIT + "test_retrieval_context.py::test_no_secret_reaches_the_prompt",

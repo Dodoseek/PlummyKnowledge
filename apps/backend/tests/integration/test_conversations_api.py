@@ -215,8 +215,9 @@ async def test_messages_newest_first_with_citations(chat: Chat) -> None:
     ids = [str(uuid4()) for _ in range(3)]
     await env.harness.sql(
         "INSERT INTO message_citations (message_id, citation_key, ordinal, document_id, document_version_id, "
-        "chunk_id, filename, page, section, snippet, viewer_route) VALUES (:message, 'c1', 1, :d, :v, :c, "
-        "'Policy.pdf', 3, 'Leave', '28 calendar days', '/viewer/x')",
+        "chunk_id, filename, page, section, snippet, viewer_route, links) "
+        "VALUES (:message, 'c1', 1, :d, :v, :c, 'Policy.pdf', 3, 'Leave', '28 calendar days', '/viewer/x', "
+        "ARRAY['https://intranet.example.com/leave'])",
         message=answer,
         d=ids[0],
         v=ids[1],
@@ -244,6 +245,7 @@ async def test_messages_newest_first_with_citations(chat: Chat) -> None:
         "row": None,
         "snippet": "28 calendar days",
         "viewer_route": "/viewer/x",
+        "links": ["https://intranet.example.com/leave"],  # audit SEC-05
     }
     oldest_first = (await chat.member.get(url, params={"sort": "sequence"})).json()
     assert [m["sequence"] for m in oldest_first["items"]] == [1, 2, 3, 4]
