@@ -1,6 +1,6 @@
 import '@testing-library/jest-dom/vitest';
 
-import { cleanup } from '@testing-library/react';
+import { cleanup, configure } from '@testing-library/react';
 import { afterEach } from 'vitest';
 
 import { DESKTOP_WIDTH, setViewportWidth, viewportWidth } from './viewport';
@@ -42,6 +42,10 @@ Object.defineProperty(window, 'matchMedia', {
     dispatchEvent: () => false,
   }),
 });
+
+// findBy*/waitFor give up after 1 s by default: with the test files running in parallel, a slow render of a
+// page with many requests passed or failed by chance (audit QA-01). 5 s is still well below testTimeout.
+configure({ asyncUtilTimeout: 5000 });
 
 // jsdom has no layout, so no scrolling; the chat scrolls to the newest message.
 Element.prototype.scrollIntoView = () => undefined;

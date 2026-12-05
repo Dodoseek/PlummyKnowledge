@@ -44,6 +44,8 @@ export default defineConfig({
     globals: true,
     setupFiles: ['./src/test/setup.ts'],
     restoreMocks: true,
+    // Longer than the Testing Library wait (src/test/setup.ts), so a slow wait fails with its own message.
+    testTimeout: 20000,
     unstubGlobals: true,
     css: false,
   },

@@ -45,7 +45,8 @@ ENV NGINX_ENVSUBST_OUTPUT_DIR=/tmp/nginx-conf \
     NGINX_ENVSUBST_FILTER=PLUMMY_ \
     PLUMMY_SERVER_NAME=_ \
     PLUMMY_CLIENT_MAX_BODY_SIZE=60m \
-    PLUMMY_STREAM_READ_TIMEOUT=660s
+    PLUMMY_STREAM_READ_TIMEOUT=660s \
+    PLUMMY_CONN_PER_IP=100
 USER root
 # Security updates of Alpine packages published after the tag was built (Trivy, SECURITY_MODEL §19).
 RUN apk upgrade --no-cache && rm -f /etc/nginx/conf.d/default.conf

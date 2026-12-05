@@ -34,6 +34,8 @@
 
 ### INFRA-01 = SEC-06 — egress только на уровне приложения (P3)
 
+**Статус:** правила `DOCKER-USER` для сети `egress` описаны в DEPLOYMENT.md §7.2; применяет администратор хоста.
+
 Сеть `egress` у backend, worker и worker-mail — обычная bridge-сеть. Рекомендуемая политика на хосте:
 
 | Направление | Разрешить |
@@ -46,6 +48,9 @@
 
 ### INFRA-02 — Redis без `maxmemory` (P3)
 
+**Статус:** исправлено — `--maxmemory ${REDIS_MAXMEMORY:-384mb} --maxmemory-policy noeviction` аргументами
+`redis-server` (формат `redis_conf` не меняется).
+
 `init-secrets.sh` пишет в `redis_conf` `requirepass`, `appendonly`, `save`, `protected-mode`, но не
 `maxmemory`. При росте (очереди Celery при массовой синхронизации, ключи лимитов) Redis упирается в cgroup
 `mem_limit` (512m) и убивается OOM killer'ом, а не отвечает ошибкой записи. Так как лимиты работают fail
@@ -56,13 +61,19 @@ closed, падение Redis — это отказ входа и чата для
 
 ### INFRA-03 — нет ограничения соединений на Nginx (P4)
 
+**Статус:** исправлено — `limit_conn` по адресу клиента, `PLUMMY_CONN_PER_IP` (100), `429`.
+
 Лимиты запросов — в приложении (Redis, по IP и пользователю). `limit_conn`/`limit_req` в Nginx нет; таймауты
 тела и keepalive заданы. **Рекомендация:** `limit_conn` по `$binary_remote_addr` (например, 50) как первая
 линия против исчерпания воркеров API соединениями SSE.
 
 ### INFRA-04 — `worker-ingestion` и общие учётные данные (P2) — см. SEC-02
 
+**Статус:** исправлено (ADR-033): у `worker-ingestion` только `ingestion_database_url` и `ingestion_redis_url`.
+
 ### INFRA-05 — `PLUMMY_BIND_ADDRESS` по умолчанию `0.0.0.0` (P4)
+
+**Статус:** описано в DEPLOYMENT.md §8.
 
 Ожидаемо для публичного сервиса; для внутрикорпоративной установки за VPN стоит указать в DEPLOYMENT.md
 привязку к внутреннему интерфейсу.

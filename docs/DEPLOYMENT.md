@@ -452,6 +452,39 @@ Nginx и S3-сервера никогда не достаётся другому
 - не давать `worker-ingestion` выхода в интернет;
 - не публиковать порт локальной модели на хосте во внешнюю сеть.
 
+**Рекомендуемый сетевой фильтр egress** (аудит SEC-06 / INFRA-01). Сеть `egress` — обычная bridge-сеть Docker, и
+при исполнении кода в `backend`, `worker` или `worker-mail` (например, через уязвимость зависимости) приложение
+уже ничего не проверяет. Фильтр на хосте оставляет этим контейнерам только то, что им нужно: HTTPS к провайдерам
+и коннекторам и SMTP к relay. Пример для iptables (цепочка `DOCKER-USER`, которую Docker не перезаписывает),
+выполнить на хосте после первого `docker compose … up`:
+
+```bash
+EGRESS=$(docker network inspect plummy_egress -f '{{(index .IPAM.Config 0).Subnet}}')  # проект compose: plummy
+iptables -N PLUMMY-EGRESS 2>/dev/null || iptables -F PLUMMY-EGRESS
+iptables -A PLUMMY-EGRESS -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN
+iptables -A PLUMMY-EGRESS -d 169.254.0.0/16 -j DROP          # облачные metadata и link-local
+# Внутренние адреса — только если ни один провайдер, IdP или relay не находится во внутренней сети;
+# иначе перед этими строками разрешить конкретные адреса: iptables -A PLUMMY-EGRESS -d 10.0.5.20/32 -j RETURN
+iptables -A PLUMMY-EGRESS -d 10.0.0.0/8 -j DROP
+iptables -A PLUMMY-EGRESS -d 172.16.0.0/12 -j DROP
+iptables -A PLUMMY-EGRESS -d 192.168.0.0/16 -j DROP
+iptables -A PLUMMY-EGRESS -p tcp --dport 443 -j RETURN       # провайдеры, Google, Microsoft, IdP
+iptables -A PLUMMY-EGRESS -p tcp -m multiport --dports 465,587 -j RETURN   # SMTP relay (порт из SMTP_PORT)
+iptables -A PLUMMY-EGRESS -j DROP
+iptables -C DOCKER-USER -s "$EGRESS" -j PLUMMY-EGRESS 2>/dev/null || iptables -I DOCKER-USER -s "$EGRESS" -j PLUMMY-EGRESS
+```
+
+- Порт OpenAI-compatible сервера не 443 (например, внешний Ollama на 11434) — добавить его отдельной строкой
+  `RETURN` перед последней `DROP`. Локальная модель в сети `llm` (§7.3) этим правилом не затрагивается: сеть `internal`.
+- Имя сети — `<проект compose>_egress`; подсеть Docker выбирает при создании сети, поэтому её читают из
+  `docker network inspect`, а после `docker compose down` и повторного `up` правило в `DOCKER-USER` обновляют.
+- Правила не переживают перезагрузку хоста: сохранить их (`netfilter-persistent save`, nftables-конфигурация
+  дистрибутива) или выполнять скрипт systemd-юнитом после `docker.service`.
+- Строже — исходящий HTTP-прокси с allowlist доменов; приложение его пока не поддерживает (`SafeHttpClient`
+  соединяется напрямую с проверенным адресом).
+- Проверка: `docker compose exec worker python -c "import socket; socket.create_connection(('1.1.1.1', 80), 3)"`
+  должна завершиться timeout, а проверка соединения провайдера на `/admin/providers` — проходить.
+
 ### 7.3 Локальная модель (Ollama или OpenAI-compatible)
 
 1. Запустить сервис модели в сети `llm` с фиксированной подсетью (или на хосте) без публикации порта наружу.
@@ -603,6 +636,14 @@ SMTP) и `auth.password.reset` в журнале аудита.
 
 ## 8. TLS и Nginx (реализовано, шаг 11.2)
 
+Nginx ограничивает число одновременных запросов с одного адреса клиента: `PLUMMY_CONN_PER_IP` (по умолчанию 100,
+потоки HTTP/2 считаются каждый), сверх — `429` (аудит INFRA-03). Это первая линия против удержания API
+соединениями; лимиты приложения на пользователя и IP остаются основными. Если много пользователей выходят через
+один NAT, значение увеличивают.
+
+Установка только для внутренней сети (за VPN): `PLUMMY_BIND_ADDRESS` — адрес внутреннего интерфейса хоста, а не
+`0.0.0.0` по умолчанию (аудит INFRA-05); тогда порты 80/443 не слушаются на внешних интерфейсах.
+
 Образ — таргет `web` в `apps/frontend/Dockerfile` (официальный `nginx` на Alpine от uid 101, порты `8080`/`8443` внутри контейнера, статика
 из `dist`), конфигурация — `deploy/nginx/`:
 
@@ -648,7 +689,7 @@ worker-сервисов (§8 п.6).
 | `worker-ingestion` (Docling) | Только `--scale worker-ingestion=N`; concurrency внутри контейнера — 1 | Память: `INGESTION_MEMORY_LIMIT` (4 ГБ по умолчанию) **на реплику** |
 | `scheduler` (Celery beat) | **Ровно один** | Второй экземпляр продублирует периодические задачи |
 | `migrate` | Однократный | — |
-| `postgres`, `redis`, `s3` | Вертикально: `POSTGRES_CPUS`, `POSTGRES_MEMORY_LIMIT` и т. д. | Сумма пулов всех процессов должна оставаться ниже `max_connections` PostgreSQL (100 по умолчанию): `реплики backend × 10 + процессы worker × 10 + реплики worker-ingestion × 10 + scheduler` |
+| `postgres`, `redis`, `s3` | Вертикально: `POSTGRES_CPUS`, `POSTGRES_MEMORY_LIMIT` и т. д.; у Redis вместе с `REDIS_MEMORY_LIMIT` (512m) поднимают `REDIS_MAXMEMORY` (384mb, ~75 %: при достижении Redis отвечает ошибкой записи вместо OOM kill, `noeviction` не вытесняет задачи Celery, аудит INFRA-02) | Сумма пулов всех процессов должна оставаться ниже `max_connections` PostgreSQL (100 по умолчанию): `реплики backend × 10 + процессы worker × 10 + реплики worker-ingestion × 10 + scheduler` |
 
 Признаки нехватки: jobs долго в `queued` на `/admin/jobs` — мало worker (`ingestion` — `worker-ingestion`,
 `embeddings` — `worker`); `429 rate_limited` в чате — лимит одновременных генераций пользователя (2) или rate limit, а не число реплик API; `OOMKilled` в

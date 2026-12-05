@@ -108,6 +108,8 @@ services:
       PLUMMY_CLIENT_MAX_BODY_SIZE: ${PLUMMY_CLIENT_MAX_BODY_SIZE:-60m}
       # Longer than CHAT_GENERATION_TIMEOUT_SECONDS.
       PLUMMY_STREAM_READ_TIMEOUT: ${PLUMMY_STREAM_READ_TIMEOUT:-180s}
+      # Open requests per client address (HTTP/2 streams included); beyond it Nginx answers 429.
+      PLUMMY_CONN_PER_IP: ${PLUMMY_CONN_PER_IP:-100}
     secrets: [tls_fullchain.pem, tls_privkey.pem]
     ports:
       - "${PLUMMY_BIND_ADDRESS:-0.0.0.0}:${PLUMMY_HTTP_PORT:-80}:8080"
@@ -167,8 +169,16 @@ services:
     build:
       context: deploy/redis
     image: ${PLUMMY_IMAGE_PREFIX:-plummy}/redis:${PLUMMY_IMAGE_TAG:-local}
-    # requirepass, appendonly and save come from the secret file (deploy/prod/init-secrets.sh).
-    command: ["redis-server", "/run/secrets/redis_conf"]
+    # requirepass, appendonly, save and the ACL user of worker-ingestion come from the secret file
+    # (deploy/prod/init-secrets.sh). maxmemory stays below mem_limit (audit INFRA-02): at the limit Redis refuses
+    # writes with an error instead of being killed by the OOM killer, and noeviction never drops queued tasks.
+    command:
+      - redis-server
+      - /run/secrets/redis_conf
+      - --maxmemory
+      - ${REDIS_MAXMEMORY:-384mb}
+      - --maxmemory-policy
+      - noeviction
     secrets: [redis_conf]
     volumes:
       - redis-data:/data

@@ -53,6 +53,8 @@ S3 keys are the files `s3_access_key_id` and `s3_secret_access_key` in `deploy/p
 | `USAGE_EVENTS_RETENTION_DAYS` | `400` | Age after which `maintenance prune-usage` deletes AI usage events (minimum 35) |
 | `USAGE_ROLLUPS_RETENTION_DAYS` | `1830` | Age after which `maintenance prune-usage` deletes daily usage sums (minimum 35) |
 | `*_CPUS`, `*_MEMORY_LIMIT` | per service | Resource limits, for example `INGESTION_MEMORY_LIMIT=4g` |
+| `REDIS_MAXMEMORY` | `384mb` | Redis memory ceiling, about 75 % of `REDIS_MEMORY_LIMIT`: at the ceiling Redis refuses writes instead of being killed |
+| `PLUMMY_CONN_PER_IP` | `100` | Open requests per client address at Nginx (each HTTP/2 stream counts); beyond it `429` |
 
 Sign-in attempts, the number of simultaneous answers per user (2) and parser limits are fixed in the code.
 

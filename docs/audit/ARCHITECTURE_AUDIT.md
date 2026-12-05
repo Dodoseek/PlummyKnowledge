@@ -71,6 +71,10 @@ flowchart LR
 
 ### ARCH-02 — права процессов не следуют их задачам (P2) — см. SEC-02
 
+**Статус:** исправлено для `worker-ingestion` ([ADR-033](../adr/0033-ingestion-database-role-and-redis-user.md)):
+роль `plummy_ingest` и Redis-пользователь `ingestion`. Отдельная роль `worker-mail` не вводилась — он не разбирает
+недоверенный ввод.
+
 Модель ADR-024 делит «владелец схемы / runtime», но runtime-роль одна для API, workers и разбора файлов.
 **Предложение:** ADR «роли БД по процессам»: `plummy_app` (API, worker), `plummy_ingestion` (только таблицы
 ingestion), `plummy_mail` (outbox и шаблоны); Redis ACL по сервисам.

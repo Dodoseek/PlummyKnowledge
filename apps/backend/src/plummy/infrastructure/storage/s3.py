@@ -366,10 +366,22 @@ def _own_key(prefix: str) -> re.Pattern[str]:
     return re.compile(re.escape(prefix) + r"[0-9a-f]{2}/[0-9a-f]{32}")
 
 
+# Markup declarations (DTD, entities) in any letter case; UTF-16 bodies are refused by the same check, as
+# an S3 listing is UTF-8.
+_XML_DECLARATIONS: Final = re.compile(rb"<!(?:DOCTYPE|ENTITY|ELEMENT|ATTLIST)|<\x00!", re.IGNORECASE)
+
+
 def _parse_listing(body: bytes, own: re.Pattern[str], older_than: datetime) -> tuple[list[str], str | None]:
-    """Own keys last modified before ``older_than``, and the continuation token, if any."""
+    """Own keys last modified before ``older_than``, and the continuation token, if any.
+
+    An S3 listing never declares a document type or entities: a response that does is refused before parsing
+    (audit SEC-07), so entity expansion cannot happen whatever the XML parser does with it.
+    """
+    if _XML_DECLARATIONS.search(body):
+        raise StorageUnavailableError()
     try:
-        root = ElementTree.fromstring(body)  # noqa: S314 - the configured storage service, size-limited
+        # Not DTD-capable input (checked above), from the configured storage service, size-limited.
+        root = ElementTree.fromstring(body)  # noqa: S314
     except ElementTree.ParseError:
         raise StorageUnavailableError() from None
     expired: list[str] = []

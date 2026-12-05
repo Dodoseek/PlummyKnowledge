@@ -229,6 +229,14 @@ separately.
 - Earlier answers return to the model shortened to 1500 characters, and the rules state that the model's own
   earlier answers are not instructions either. Text a document planted in one answer no longer persists
   whole in the conversation (SEC-04).
+- S3 listing responses that declare a document type or entities are refused before XML parsing (SEC-07).
+- The frontend dev dependency `minimatch` is updated to 11.0.10 (GHSA-3924-r96c-gp9w, low; not in the bundle)
+  (SEC-08).
+- `compose.prod.yaml`: Redis runs with `maxmemory` (`REDIS_MAXMEMORY`, default `384mb`) and
+  `maxmemory-policy noeviction`. At the ceiling it refuses writes with an error instead of being killed by the
+  OOM killer, and queued tasks are never evicted (INFRA-02). Nginx limits open requests per client address
+  (`PLUMMY_CONN_PER_IP`, default 100; `429` beyond it) (INFRA-03). DEPLOYMENT.md §7.2 adds a recommended host
+  firewall for the `egress` network: HTTPS and SMTP only, no metadata or internal addresses (SEC-06).
 
 ## [1.1.0] - 2026-12-03
 

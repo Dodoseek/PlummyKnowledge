@@ -1,6 +1,13 @@
 # Rendered at start by the image's envsubst step into /tmp/nginx-conf (only ${PLUMMY_*} variables are
 # substituted, NGINX_ENVSUBST_FILTER). Values come from compose.prod.yaml.
 
+# Open requests per client address (audit INFRA-03): a first line against holding the API with idle or
+# streaming connections. Under HTTP/2 every open stream counts. A corporate NAT puts many people behind one
+# address, hence the generous default; the application's limits per user and per IP stay the real limits.
+limit_conn_zone $binary_remote_addr zone=plummy_per_ip:10m;
+limit_conn_status 429;
+limit_conn_log_level warn;
+
 upstream plummy_api {
   server backend:8000;
   keepalive 16;
@@ -36,6 +43,7 @@ server {
 
   root /usr/share/nginx/html;
   include /etc/nginx/plummy/security-headers.conf;
+  limit_conn plummy_per_ip ${PLUMMY_CONN_PER_IP};
 
   # Uploads go to the API as they arrive (no buffering on disk); the API enforces UPLOAD_MAX_BYTES itself.
   client_max_body_size ${PLUMMY_CLIENT_MAX_BODY_SIZE};

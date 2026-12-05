@@ -255,6 +255,40 @@ def test_broken_listing_is_unavailable() -> None:
         _parse_listing(b"<not xml", _own_key(""), datetime.now(UTC))
 
 
+LAUGHS = (
+    b'<?xml version="1.0"?><!DOCTYPE lolz [<!ENTITY lol "lol"><!ENTITY lol2 "&lol;&lol;&lol;&lol;">]>'
+    b'<ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Contents><Key>&lol2;</Key>'
+    b"</Contents></ListBucketResult>"
+)
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        LAUGHS,
+        LAUGHS.replace(b"DOCTYPE", b"doctype"),
+        b'<!DOCTYPE x SYSTEM "http://169.254.169.254/latest/meta-data/"><ListBucketResult/>',
+        b"<ListBucketResult><!ENTITY x 'y'></ListBucketResult>",
+        '<?xml version="1.0" encoding="UTF-16"?><!DOCTYPE x []><ListBucketResult/>'.encode("utf-16-le"),
+        "<!DOCTYPE x []><ListBucketResult/>".encode("utf-16-be"),
+    ],
+    ids=["billion_laughs", "lower_case", "external_dtd", "entity_in_body", "utf16_le", "utf16_be"],
+)
+def test_a_listing_with_markup_declarations_is_refused_before_parsing(body: bytes) -> None:
+    """Audit SEC-07: no DTD or entity reaches the XML parser."""
+    with pytest.raises(StorageUnavailableError):
+        _parse_listing(body, _own_key(""), datetime.now(UTC))
+
+
+def test_comments_and_cdata_in_a_listing_are_still_accepted() -> None:
+    body = (
+        b'<?xml version="1.0" encoding="UTF-8"?><!-- generated --><ListBucketResult '
+        b'xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><IsTruncated>false</IsTruncated>'
+        b"<Prefix><![CDATA[p/]]></Prefix></ListBucketResult>"
+    )
+    assert _parse_listing(body, _own_key("p/"), datetime.now(UTC)) == ([], None)
+
+
 # --- the adapter against a scripted server ------------------------------------------------------------------
 
 
