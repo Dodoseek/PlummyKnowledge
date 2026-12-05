@@ -50,7 +50,9 @@ export function ForgotPasswordPage() {
 
   return (
     <Stack maxW="md" mx="auto" spacing={6}>
-      <Heading size="lg">{t('forgot.title')}</Heading>
+      <Heading as="h1" size="lg" textAlign="center">
+        {t('forgot.title')}
+      </Heading>
       <Card>
         <CardBody>
           {sent ? (

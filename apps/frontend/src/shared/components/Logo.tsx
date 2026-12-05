@@ -5,13 +5,14 @@ import { useI18n } from '../../i18n/context';
 import { BookIcon } from './icons';
 
 /** The product mark; links to the start page (the chat for users who can chat). */
-export function Logo({ compact = false }: { compact?: boolean }) {
+export function Logo({ compact = false, size = 'md' }: { compact?: boolean; size?: 'md' | 'lg' }) {
+  const mark = size === 'lg' ? '32px' : '28px';
   const { t } = useI18n();
   return (
     <HStack
       as={RouterLink}
       to="/"
-      spacing={2}
+      spacing={size === 'lg' ? 2.5 : 2}
       aria-label={t('common.homeLink')}
       _hover={{ textDecoration: 'none' }}
       minW={0}
@@ -20,13 +21,13 @@ export function Logo({ compact = false }: { compact?: boolean }) {
         bg="brand.500"
         color="white"
         borderRadius="md"
-        boxSize="28px"
+        boxSize={mark}
         display="flex"
         alignItems="center"
         justifyContent="center"
         flexShrink={0}
       >
-        <BookIcon boxSize="18px" />
+        <BookIcon boxSize={size === 'lg' ? '20px' : '18px'} />
       </Box>
       {!compact && (
         <Text fontFamily="heading" fontWeight={600} fontSize="16px" whiteSpace="nowrap" noOfLines={1}>

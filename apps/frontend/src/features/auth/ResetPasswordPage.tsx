@@ -57,7 +57,9 @@ export function ResetPasswordPage() {
   if (token === null || linkInvalid) {
     return (
       <Stack maxW="md" mx="auto" spacing={4}>
-        <Heading size="lg">{t('reset.title')}</Heading>
+        <Heading as="h1" size="lg" textAlign="center">
+          {t('reset.title')}
+        </Heading>
         <Alert status="error" borderRadius="md" role="alert">
           <AlertIcon />
           <AlertDescription>
@@ -90,7 +92,9 @@ export function ResetPasswordPage() {
 
   return (
     <Stack maxW="md" mx="auto" spacing={6}>
-      <Heading size="lg">{t('reset.title')}</Heading>
+      <Heading as="h1" size="lg" textAlign="center">
+        {t('reset.title')}
+      </Heading>
       <Card>
         <CardBody>
           <form onSubmit={(event) => void onSubmit(event)} noValidate>

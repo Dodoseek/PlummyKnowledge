@@ -15,14 +15,16 @@ export function RouteErrorPage() {
 
   return (
     <Container maxW="container.md" py={16}>
-      <Stack spacing={4} align="flex-start">
-        <Heading size="lg">{t('routeError.title')}</Heading>
-        <Text color="gray.500">
+      <Stack spacing={4} align="center" textAlign="center">
+        <Heading as="h1" size="lg">
+          {t('routeError.title')}
+        </Heading>
+        <Text color="fg.muted">
           {status !== undefined ? `${t('routeError.status', { status })} ` : ''}
           {t('routeError.text')}
         </Text>
         <Button
-          colorScheme="brand"
+          variant="primary"
           onClick={() => {
             window.location.assign('/');
           }}

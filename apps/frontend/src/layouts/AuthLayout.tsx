@@ -10,16 +10,27 @@ import { ThemeSegmented } from '../shared/components/ThemeSwitcher';
 export function AuthLayout() {
   return (
     <Flex direction="column" minH="100dvh" bg="bg.sidebar" px={4}>
-      <Flex justify="flex-end" align="center" pt={3} gap={2} wrap="wrap">
+      <Flex
+        justify="flex-end"
+        align="center"
+        pt={{ base: 3, md: 6 }}
+        gap={2}
+        wrap="wrap"
+        w="full"
+        maxW="5xl"
+        mx="auto"
+      >
         <LanguageSelect size="sm" w="auto" />
         <ThemeSegmented />
       </Flex>
-      <Flex justify="center" pt={{ base: 4, md: 10 }} pb={8}>
-        <Logo />
+      <Flex direction="column" flex="1" justify="center" pt={{ base: 6, md: 10 }} pb={12}>
+        <Flex justify="center" pb={6}>
+          <Logo size="lg" />
+        </Flex>
+        <Box as="main" w="full" maxW="2xl" mx="auto">
+          <Outlet />
+        </Box>
       </Flex>
-      <Box as="main" flex="1" w="full" maxW="lg" mx="auto" pb={12}>
-        <Outlet />
-      </Box>
       <Text textAlign="center" fontSize="xs" color="fg.subtle" pb={4} data-testid="app-version">
         v{config.appVersion}
       </Text>

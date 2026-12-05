@@ -140,8 +140,10 @@ export function SetupPage() {
   }
   if (!status.data.web_setup_enabled) {
     return (
-      <Stack maxW="lg" mx="auto" spacing={4}>
-        <Heading size="lg">{t('setup.title')}</Heading>
+      <Stack maxW="2xl" mx="auto" spacing={4}>
+        <Heading as="h1" size="lg" textAlign="center">
+          {t('setup.title')}
+        </Heading>
         <Text>
           {t('setup.webDisabled')} <Code>python -m plummy.cli admin create</Code>.
         </Text>
@@ -151,9 +153,11 @@ export function SetupPage() {
 
   if (state === null) {
     return (
-      <Stack maxW="lg" mx="auto" spacing={6}>
+      <Stack maxW="2xl" mx="auto" spacing={6}>
         <Stack spacing={2}>
-          <Heading size="lg">{t('setup.title')}</Heading>
+          <Heading as="h1" size="lg" textAlign="center">
+            {t('setup.title')}
+          </Heading>
           <Text color="gray.500">{t('setup.wizard.welcome')}</Text>
         </Stack>
         <Card>
@@ -182,7 +186,9 @@ export function SetupPage() {
 
   return (
     <Stack maxW="2xl" mx="auto" spacing={6}>
-      <Heading size="lg">{t('setup.title')}</Heading>
+      <Heading as="h1" size="lg" textAlign="center">
+        {t('setup.title')}
+      </Heading>
       <Stepper index={index} size="sm" colorScheme="brand" aria-label={t('setup.wizard.progress')}>
         {STEPS.map((name, position) => (
           <Step

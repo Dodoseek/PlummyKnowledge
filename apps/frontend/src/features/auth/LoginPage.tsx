@@ -85,7 +85,9 @@ export function LoginPage() {
 
   return (
     <Stack maxW="md" mx="auto" spacing={6}>
-      <Heading size="lg">{t('login.title')}</Heading>
+      <Heading as="h1" size="lg" textAlign="center">
+        {t('login.title')}
+      </Heading>
       <Card>
         <CardBody>
           <Stack spacing={4}>

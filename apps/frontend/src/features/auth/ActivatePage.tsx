@@ -54,7 +54,9 @@ export function ActivatePage() {
   if (token === null) {
     return (
       <Stack maxW="md" mx="auto" spacing={4}>
-        <Heading size="lg">{t('activate.title')}</Heading>
+        <Heading as="h1" size="lg" textAlign="center">
+          {t('activate.title')}
+        </Heading>
         <Alert status="error" borderRadius="md" role="alert">
           <AlertIcon />
           <AlertDescription>{t('activate.needLink')}</AlertDescription>
@@ -85,7 +87,9 @@ export function ActivatePage() {
 
   return (
     <Stack maxW="md" mx="auto" spacing={6}>
-      <Heading size="lg">{t('activate.title')}</Heading>
+      <Heading as="h1" size="lg" textAlign="center">
+        {t('activate.title')}
+      </Heading>
       <Card>
         <CardBody>
           <form onSubmit={(event) => void onSubmit(event)} noValidate>

@@ -6,10 +6,12 @@ import { useI18n } from '../i18n/context';
 export function NotFoundPage() {
   const { t } = useI18n();
   return (
-    <Stack spacing={4} align="flex-start">
-      <Heading size="lg">{t('notFound.title')}</Heading>
-      <Text color="gray.500">{t('notFound.text')}</Text>
-      <Button as={RouterLink} to="/" colorScheme="brand">
+    <Stack spacing={4} align="center" textAlign="center">
+      <Heading as="h1" size="lg">
+        {t('notFound.title')}
+      </Heading>
+      <Text color="fg.muted">{t('notFound.text')}</Text>
+      <Button as={RouterLink} to="/" variant="primary">
         {t('common.goHome')}
       </Button>
     </Stack>
