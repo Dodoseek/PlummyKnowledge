@@ -11,7 +11,7 @@
 > Сверено с кодом: `app/routes.tsx` (все маршруты), все страницы в `features/*` и `pages/`, модальные окна,
 > боковая панель, меню аккаунта, панель источника, тосты и баннеры. Отдельно описана будущая страница
 > «Локальные модели» (`/admin/local-models`, ADR-030, статус Proposed): её можно нарисовать заранее, но
-> реализовывать — только после утверждения ADR. Раздел B5.15 «Usage and costs» (`/admin/usage`) — учёт токенов
+> реализовывать — только после утверждения ADR. Раздел B5.15 «Analytics» (`/admin/usage`, по образцу аналитики платформы OpenAI) — учёт токенов
 > и денег по ТЗ [docs/specs/ai-usage-and-costs.md](../specs/ai-usage-and-costs.md); его тексты предварительные.
 
 ---
@@ -792,74 +792,117 @@ budget bar ("12 of 40 GB used"), installed models list with "Delete" (error "The
 server unavailable, queue full, disk budget exceeded, registry unreachable (offline install), success ("Standard
 search is ready").
 
-### B5.15 (New, spec in progress) `/admin/usage` — Usage and costs
+### B5.15 (New, spec in progress) `/admin/usage` — Analytics (usage and costs)
 
-Spec: `docs/specs/ai-usage-and-costs.md`. Strings below are **proposed copy** (not in the catalogs yet). Who:
-`usage.read` (Administrator, possibly Auditor); price list and billing keys need `providers.manage`. Admin home gets
-a new section card "Usage and costs — Tokens and money spent on AI, by model, assistant and person."
+Spec: `docs/specs/ai-usage-and-costs.md`. Strings are **proposed copy** (not in the catalogs yet). Who: `usage.read`
+(Administrator, possibly Auditor); limits, price list and billing keys need `providers.manage`. Admin home gets a
+section card "Analytics — Tokens and money spent on AI, by model, assistant and person."
 
-**Data honesty is the core of this screen.** Token counts always come from the AI provider's own responses (or the
-local model server). Money comes in two clearly different kinds that must never look the same:
+**Visual reference: the usage dashboard of the OpenAI developer platform** (the owner's screenshot): a dense,
+calm, data-first console. Re-create that *layout and feel* in PlummyKnowledge's own design system (our colors,
+fonts, logo; no OpenAI branding). Its traits to keep:
 
-- **"Billed by provider"** — the amount the provider actually charged (from its billing API). Solid fill, a small
-  "receipt" icon, label "Billed".
-- **"Estimate"** — real tokens × the price list. Hatched or lighter fill, dotted outline, label "Estimate".
-- **Local models** — tokens and compute time only, money "Free (local)" unless an admin set a rate.
+- Dark theme first (near-black #1f1f1f-ish canvas, slightly darker panels, hairline borders), light theme as a mirror.
+- No cards with heavy padding: sections separated by thin horizontal rules; generous white space; small muted
+  labels above big numbers.
+- One accent line color for the main series (in our case brand purple; a blue like the reference is acceptable for
+  charts only if it passes contrast in both themes), additional series in a restrained categorical palette.
+- Compact, outlined toolbar buttons (32–36 px tall, 8 px radius) with chevrons; segmented toggles with a filled
+  active segment.
 
-Layout (desktop): title "Usage and costs", subtitle "Real token counts reported by your AI providers, and what they
-cost." Right of the title: period control (segmented "7 days", "30 days", "90 days", "This month", "Last month",
-"Custom" → date range picker) and secondary "Export CSV". A **filter bar** (wraps; on mobile a "Filters (3)" button
-opening a bottom sheet): Provider, Model, Assistant, Person, Knowledge base, Operation ("Chat answers", "Search
-queries", "Document indexing", "Tests"). Active filters as removable chips + "Reset filters".
+**Page structure (desktop ≥ 1200 px)**
 
-1. **Data freshness strip** (thin, muted, above the KPIs): "Token data: live · OpenAI billing updated 2 h ago ·
-   Anthropic billing: not connected — Connect" (link to the provider page). Warning variant: "Billing sync failed
-   for OpenAI: the key is not an admin key." with "Check settings".
-2. **KPI tiles** (4 on desktop, 2×2 tablet, horizontal scroll-free 1-column stack on mobile): "Spent" (big number
-   "$1,284.50" with a "Billed" or "Estimate" tag and "▲ 12 % vs previous period" — red when spending rose, green when
-   it fell, with arrow + text, not color only), "Tokens" ("48.2 M" with "in 41.0 M · out 7.2 M · cached 9.1 M"),
-   "Requests" ("12,480" with "answers 3,210 · search 8,900 · indexing 370"), "Average per answer" ("$0.021").
-   Numbers use tabular figures; long Russian labels wrap inside the tile.
-3. **Main chart** card "Spending over time": toggle "Cost | Tokens", grouping "By provider | By model | By
-   operation", stacked bars per day (hour for ≤ 2 days, week for > 120 days). Billed days solid, estimated days
-   hatched; a legend that explains both. Tooltip: date, each series value, total, "Billed: $41.20 · Estimate:
-   $43.05". Tokens mode: stacked input / cached input / output / reasoning. Accessible: a "Show as table" ghost
-   toggle under the chart.
-4. **Breakdown** cards (2 columns desktop, 1 mobile), each a ranked horizontal bar list (top 10 + "Others") with
-   value and share %: "By model" (model name + provider chip), "By assistant", "By person" (avatar + name; "Deleted
-   user"), "By knowledge base" (indexing and search costs). Each row clickable → applies the filter. Long names
-   ellipsis with full name on hover.
-5. **Reconciliation** card "Estimate vs billed": table per day × provider/model — "Day", "Model", "Estimate",
-   "Billed", "Difference" (badge: within 5 % neutral, more amber). Explanation text: "The estimate uses token counts
-   from each response and your price list. The billed amount comes from the provider and may include usage of other
-   applications in the same account or project." Empty: "Connect a billing key to compare with the amounts the
-   provider actually charged."
-6. **Recent requests** card: table "Time", "Operation", "Model", "Person", "Assistant / knowledge base", "Tokens in /
-   out", "Cost", "Status" (succeeded / failed / cancelled). Badges for quality: "Tokens unknown" (grey, tooltip "The
-   provider did not report token counts for this request."), "No price" (amber, tooltip "No price is set for this
-   model, so its cost is not counted.", link "Set price"). Cursor pager "Previous / Next". Mobile: card list.
-7. **Price list** (tab or sub-page `/admin/usage/prices`, `providers.manage` to edit): table "Provider", "Model",
-   "Input / 1M", "Cached input / 1M", "Output / 1M", "Valid from", "Source" ("Built-in" / "Set by admin"), actions
-   "Edit" and "New price from date". Banner "Built-in prices were checked on {date}. Check your provider's price page
-   and your contract." Edit dialog: four money inputs with "$" prefix, "Valid from" date, primary "Save price",
-   secondary "Save and recalculate from this date" → info toast "Recalculation queued — see Jobs". Local models: row
-   "Ollama · any model — Free (local)" with "Set a rate" (e.g. server cost).
-8. **Billing connection** (on the provider page B5.9, new card "Billing"): text "Connect an admin key to see the
-   amounts the provider actually charged.", field "Admin API key" (write-only, "Key set"), optional "Project" /
-   "Workspace" filter, primary "Save", secondary "Test", ghost "Sync now", status "Last sync: {time} — succeeded",
-   errors ("The key is not an admin key.", "The provider's billing service is not reachable.", "The server's network
-   policy blocks the billing service."). For Ollama / OpenAI-compatible: muted "This provider has no billing service:
-   costs come from your price list."
+1. **Top bar** of the page (sticky inside the content area): title "Analytics" + icon button "Hide panel" (toggles
+   the left analytics panel). Right side, all in one row that **wraps** when narrow:
+   - date range control: "‹" previous period · calendar icon + "1 Dec – 5 Dec" with chevrons (opens a range picker
+     with presets "Today", "7 days", "30 days", "This month", "Last month", "Custom") · "›" next period (disabled at
+     today);
+   - granularity segmented control "Auto | 1 h | 1 d | 1 w | 1 mo" ("Auto" active);
+   - icon buttons with tooltips: "Compare with previous period", "Split view" (two charts side by side), "Refresh",
+     "Export CSV".
+2. **Left analytics panel** (~360 px, own scroll, collapsible; separate from the main app sidebar, which stays as in
+   A7.1 or collapses to the icon rail on this page):
+   - Collapsible group **"Dashboards"** — nav list, active item filled: "Overview", "Usage" (tokens), "Costs",
+     "Limits", "Errors" (provider errors and timeouts), "Prompt caching" (cached input tokens and savings), "Local
+     models" (tokens and compute time), "Data quality" (requests without token counts, models without a price,
+     billing sync state).
+   - Collapsible group **"Filters"** — label left, select right (each select "All …" by default, multi-select with
+     search inside): "Providers", "Models", "Assistants", "People", "Knowledge bases", "Operations" ("Chat answers",
+     "Search queries", "Document indexing", "Tests"). A ghost "Reset filters" when any is set.
+3. **Main column — "Costs" dashboard** (draw this one fully; the others reuse the same blocks):
+   - Section title "Costs".
+   - Row: left — muted label "Total spend" and the big number "$1,284.50" (tabular figures; tiny amounts are shown
+     with enough precision, e.g. "$0.00000014", never rounded to "$0.00" when non-zero) + a small tag "Billed" or
+     "Estimate" (see the data honesty rule below) + "▲ 12 % vs previous period". Right — toolbar: "Metrics (1)"
+     (dropdown with checkboxes: "Total spend", "Billed by provider", "Estimate", "Input tokens", "Output tokens",
+     "Cached tokens"), "Group by" (None, Provider, Model, Assistant, Person, Knowledge base, Operation), chart type
+     segmented "Line | Bars".
+   - **Chart** full width, ~300 px tall: smooth line (or stacked bars when grouped), dotted horizontal grid lines,
+     y-axis money labels on the left, date ticks on the bottom ("1 Dec … 5 Dec"), legend centered under the chart
+     with a colored square per series. Hover: vertical guide line + tooltip with date, each series, total, and
+     "Billed $41.20 · Estimate $43.05". Days with estimate only are drawn with a dashed line / hatched bars.
+   - Section **"Spending limits"** (header row: title left; right — muted month "December 2026" and a gear icon
+     button "Limit settings"): one row per limit — name ("Whole installation", or a provider / assistant), a lock
+     icon when the limit is hard (requests stop) vs a bell when it only notifies, right-aligned "$0.00025 / $100.00",
+     and a full-width thin progress bar under it (accent fill; amber at 80 %, red at 100 %). Empty: "No limits yet"
+     + "Set limit".
+   - **Breakdown tabs** under a rule: "Providers", "Models", "Assistants", "People", "Knowledge bases", "Operations"
+     (underline on the active tab; tabs scroll horizontally only within their own strip on mobile). Table columns:
+     name (e.g. "OpenAI — production"), "Trend" (a small sparkline for the period, no axes), "Spend in period" (sort
+     arrow, default descending), "Spend this month", "Tokens", "Limit" (value with a tiny progress bar, or a link
+     button "Set limit"). Rows are clickable → apply the filter. "Others" row when more than 20. Long names ellipsis
+     with full name on hover. Deleted items: "Deleted user", "Deleted assistant".
+4. **Other dashboards** (layout identical: big number + toolbar + chart + breakdown tabs):
+   - **Overview** — four small stat blocks in one row ("Spend", "Tokens", "Requests", "Errors", each with a sparkline
+     and change vs previous period), then the cost chart and the top-5 models list.
+   - **Usage** — tokens instead of money; metrics "Input", "Cached input", "Output", "Reasoning"; group by as above;
+     breakdown tab "Requests" count.
+   - **Limits** — list of limits with editing: dialog "Spending limit": "Applies to" (Whole installation / Provider /
+     Assistant / Person), "Monthly amount, $", "When reached" radio ("Only notify administrators" / "Stop new
+     requests"), "Notify at" (50 / 80 / 100 % checkboxes), primary "Save limit", danger "Remove limit". A banner shown
+     to chat users when a hard limit stopped requests is part of chat B2.2: "The monthly AI budget is used up. Ask
+     your administrator." (draw it there too).
+   - **Errors** — chart of failed requests by code ("Timeout", "Rate limited", "Key rejected", "Provider
+     unavailable"), table by provider/model.
+   - **Prompt caching** — share of cached input tokens over time and "Saved ≈ $12.40" from the price difference.
+   - **Local models** — tokens and "Compute time" (hours) per model; money column "Free (local)" or the admin's rate.
+   - **Data quality** — rows with status icons: "Token counts reported: 99.7 % of requests" (link to the requests
+     without counts), "Models without a price: 2" + "Set price", per provider "Billing: updated 2 h ago" / "Not
+     connected — Connect" / "Sync failed: the key is not an admin key — Check settings".
+   - **Price list** (reachable from "Data quality" and from the gear menu; `/admin/usage/prices`): table "Provider",
+     "Model", "Input / 1M", "Cached input / 1M", "Output / 1M", "Valid from", "Source" ("Built-in" / "Set by
+     admin"), actions "Edit", "New price from date"; note "Built-in prices were checked on {date}. Check your
+     provider's price page and your contract."; edit dialog with "$" inputs, "Valid from", primary "Save price",
+     secondary "Save and recalculate from this date". Local models: "Ollama · any model — Free (local)" + "Set a
+     rate".
+   - **Recent requests** (a tab "Requests" in the breakdown of Usage): "Time", "Operation", "Model", "Person",
+     "Assistant / knowledge base", "Tokens in / out", "Cost", "Status", badges "Tokens unknown" and "No price".
 
-States to draw: loading (skeleton tiles and chart), empty period ("No AI requests in this period."), first day
-after install (one bar), only local models (all money "Free (local)", tokens and compute time shown), only estimates
-(no billing key), billed + estimate mixed, partial data warning ("3 % of requests have no token counts from the
-provider."), "No price" warnings, billing sync failed, API error, no permission, filters with no match, very large
-numbers ("$1,204,331.08", "12.4 B tokens"), 30+ models in the breakdown, mobile chart (scrolls inside its card only
-if unavoidable, never the page).
+**Data honesty rule (must be visible everywhere money is shown).** Token counts always come from the provider's
+own responses (or the local model server). Money is either **"Billed"** (the provider's billing API; solid line /
+solid bars, small receipt icon) or **"Estimate"** (real tokens × price list; dashed line / hatched bars). A legend
+or tag always says which; a mixed period says "Billed for 3 of 5 days, estimate for the rest".
+
+**Billing card on the provider page (B5.9)**: "Billing" — "Connect an admin key to see the amounts the provider
+actually charged.", "Admin API key" (write-only, "Key set"), optional "Project" / "Workspace", primary "Save",
+secondary "Test", ghost "Sync now", "Last sync: {time} — succeeded", errors ("The key is not an admin key.", "The
+provider's billing service is not reachable.", "The server's network policy blocks the billing service."). Ollama /
+OpenAI-compatible: "This provider has no billing service: costs come from your price list."
+
+**Responsive.** Tablet: the analytics panel becomes a drawer opened by "Hide panel"/"Filters"; toolbar wraps into two
+rows. Mobile: top bar shows title + "Filters (n)" button + date range; granularity and icon buttons go into a "⋯"
+menu; big number, then chart (full width, fewer ticks), limits, then the breakdown table becomes a card list (name +
+sparkline on the first line, spend values below, "Set limit" full-width button). Nothing may overflow the screen.
+
+**States to draw:** loading (skeleton number, chart and rows), empty period ("No AI requests in this period."),
+tiny amounts (like "$0.00000014" on the y-axis — labels must not collide), very large amounts ("$1,204,331.08",
+"12.4 B tokens"), only local models, only estimates (no billing key), billed + estimate mixed, limit at 80 % and
+exceeded, billing sync failed, partial data warning ("3 % of requests have no token counts from the provider."), API
+error, no permission, filters with no match, 30+ models, both themes, Russian labels ("Расходы за выбранный
+период", "Установить лимит").
 
 **Optional personal view** (if the owner enables it): card "My usage" on `/account` — this month's tokens and
-estimated cost, a small sparkline for 30 days, and "By assistant" top 3.
+estimated cost, a 30-day sparkline, and "By assistant" top 3.
 
 ---
 
@@ -883,7 +926,8 @@ Stitch works best with one focused request at a time. Always paste **Part A** fi
 6. B5.1–B5.5 Administration home, users, user, groups, group.
 7. B5.6–B5.10 Assistants admin, providers, provider, embedding profiles.
 8. B5.11–B5.13 Jobs, audit log, mail (+ B5.14 if wanted).
-9. B5.15 Usage and costs (dashboard, price list, billing card on the provider page, personal usage card).
+9. B5.15 Analytics in the style of the OpenAI platform usage dashboard: first "Costs" with the panel and toolbar,
+   then the other dashboards, limits dialog, price list, billing card, mobile.
 
 Example request: "Using the design system above, design screens B5.2 and B5.3 at 390, 834 and 1440 px, in light
 and dark themes, in English and Russian, showing every listed state. Buttons must never extend outside their cards;
