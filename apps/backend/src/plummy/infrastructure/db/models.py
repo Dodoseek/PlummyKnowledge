@@ -6,7 +6,7 @@ Every change here needs an Alembic revision; a test compares the models with the
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 from uuid import UUID
@@ -16,6 +16,7 @@ from sqlalchemy import (
     Boolean,
     CheckConstraint,
     Computed,
+    Date,
     DateTime,
     ForeignKey,
     Index,
@@ -1359,3 +1360,32 @@ class AIUsageRollupModel(Base):
     cached_savings: Mapped[Decimal] = mapped_column(MONEY, nullable=False)
     unpriced_input_tokens: Mapped[int] = mapped_column(BigInteger(), nullable=False)
     unpriced_output_tokens: Mapped[int] = mapped_column(BigInteger(), nullable=False)
+
+
+class UsageRecalculationJobModel(Base):
+    """``POST /usage/prices/recalculate`` (ADR-031 §4); at most one queued or running."""
+
+    __tablename__ = "usage_recalculation_jobs"
+    __table_args__ = (
+        CheckConstraint("status IN ('queued', 'running', 'succeeded', 'failed')", name="status"),
+        CheckConstraint("period_to >= period_from", name="period"),
+        CheckConstraint("events_updated >= 0", name="events_updated"),
+        Index("ix_usage_recalculation_jobs_created_at", "created_at", "id"),
+        Index(
+            "uq_usage_recalculation_jobs_active",
+            text("(true)"),
+            unique=True,
+            postgresql_where=text("status IN ('queued', 'running')"),
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), primary_key=True)
+    status: Mapped[str] = mapped_column(Text(), nullable=False)
+    period_from: Mapped[date] = mapped_column(Date(), nullable=False)
+    period_to: Mapped[date] = mapped_column(Date(), nullable=False)
+    requested_by: Mapped[UUID | None] = _set_null("users.id")
+    events_updated: Mapped[int] = mapped_column(Integer(), nullable=False, server_default=text("0"))
+    error_code: Mapped[str | None] = mapped_column(Text(), nullable=True)
+    created_at: Mapped[datetime] = _ts(nullable=False, default_now=True)
+    started_at: Mapped[datetime | None] = _ts()
+    finished_at: Mapped[datetime | None] = _ts()

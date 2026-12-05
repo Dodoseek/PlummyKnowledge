@@ -1039,7 +1039,7 @@ assistant_unavailable`; `404 not_found` (чужой или несуществу�
 | POST | `/api/v1/jobs/{type}/{id}/retry` | Повтор `failed`/`dead` или отменённого администратором ingestion job | `jobs.manage` | auth | — | `job.retried` | expensive |
 | POST | `/api/v1/jobs/{type}/{id}/cancel` | Отмена `queued`/`running` | `jobs.manage` | auth | — | `job.cancelled` | — |
 
-`{type}`: `ingestion` \| `sync`. Список без `type` содержит ingestion jobs; `type=sync` — sync jobs (DTO как в ответе
+`{type}`: `ingestion` \| `sync` \| `usage` (пересчёт стоимости, §2.19). Список без `type` содержит ingestion jobs; `type=sync` — sync jobs (DTO как в ответе
 `POST /data-sources/{id}/sync`, §2.9), фильтры `status`, `knowledge_base_id`, `data_source_id` и сортировка те же: у
 каждого типа своя keyset-пагинация, смешанного списка нет. `GET /jobs/sync/{id}` — карточка sync job. Sync jobs не
 повторяются через `/retry` (`409 job_not_retryable`, неизвестный ID — `404`): синхронизация запускается снова
@@ -1192,6 +1192,42 @@ false` и `null` в остальных полях (`configured` требует �
   email); администратор без пароля (только SSO) → `409 password_not_set` и меняет почту через `SMTP_*`.
 - `POST /mail/test` — `{ "send_to": "…" }`; письмо на языке администратора (`users.locale`); ошибки как у
   `POST /setup/mail/test`, без настроек — `409 mail_not_configured`.
+
+### 2.19 `usage` — расход AI и стоимость ([ADR-031](adr/0031-ai-usage-and-cost-accounting.md) §8) — реализовано
+
+Деньги и цены — **десятичные строки** (`"0.000675000000"`, цены за 1 млн токенов — `"0.250000"`), валюта `USD`;
+float не используется. Токены — целые числа провайдера; `null` — провайдер не сообщил.
+
+| Метод | Путь | Назначение | Permission | Scope | Idem | Audit | RL |
+|---|---|---|---|---|---|---|---|
+| GET | `/api/v1/usage/prices` | Прайс-лист: действующие строки (`include_closed=true` — с историей) и `unpriced` — модели с событиями без цены за 90 дней | `usage.read` | auth | — | — | general |
+| POST | `/api/v1/usage/prices` | Цена модели (`source=admin`); действующая строка того же ключа закрывается на `effective_from` | `providers.manage` | auth | — | `usage.price.created` | general |
+| PATCH | `/api/v1/usage/prices/{id}` | Новая цена с `effective_from` (по умолчанию сейчас); старая строка закрывается, возвращается новая | `providers.manage` | auth | — | `usage.price.updated` | general |
+| POST | `/api/v1/usage/prices/recalculate` | `{ "from", "to" }` (даты UTC, ≤ 400 дней) → `202` и job `usage` | `providers.manage` | auth | — | `usage.recalculate.requested` | general |
+
+**`ModelPrice`:** `{ "id", "provider_type", "model_id", "match": "exact" | "prefix" | "any", "min_prompt_tokens",
+"input_per_mtok", "cached_input_per_mtok", "cache_write_per_mtok", "output_per_mtok", "currency": "USD",
+"effective_from", "effective_to", "source": "builtin" | "admin" }`. Ключ строки — `provider_type`, `model_id`,
+`match`, `min_prompt_tokens` (ступень длинного промпта, как у Claude Haiku 5.5 свыше 100 000 токенов); у `any`
+`model_id` пустой. Части цены `null` считаются по `input_per_mtok`. Тело `POST`: `{ "provider_type", "model_id",
+"match"?, "min_prompt_tokens"?, "input_per_mtok", "cached_input_per_mtok"?, "cache_write_per_mtok"?,
+"output_per_mtok"?, "effective_from"? }`; `PATCH` — только части цены и `effective_from`, не переданные части
+становятся `null`. Цены — от 0 до 1 000 000, не больше 6 знаков после запятой (`422`). Начало раньше или равно
+началу действующей строки → `409 price_conflict`; изменение закрытой строки → `409 price_closed`.
+
+Стоимость события считается при записи — по цене, действовавшей в его время (exact → самый длинный prefix → any,
+затем наибольшая ступень ≤ входных токенов, строка администратора раньше встроенной). Новая цена прошлые события не
+меняет: для этого — пересчёт. Один пересчёт на инсталляцию: второй, пока первый `queued`/`running`, —
+`409 usage_recalculation_running`.
+
+**Job пересчёта** (`/jobs?type=usage`, `GET /jobs/usage/{id}`; retry → `409 job_not_retryable`, cancel →
+`409 job_not_cancellable`):
+
+```json
+{ "id": "…", "type": "usage", "kind": "cost_recalculation", "status": "queued" | "running" | "succeeded" | "failed",
+  "period_from": "2026-12-01", "period_to": "2026-12-05", "events_updated": 1520, "error_code": null,
+  "queued_at": "…", "started_at": "…", "finished_at": "…" }
+```
 
 ---
 

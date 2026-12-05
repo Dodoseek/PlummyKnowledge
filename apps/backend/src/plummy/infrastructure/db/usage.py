@@ -61,6 +61,54 @@ _ROLLUP_INSERT: Final = text(
 )
 
 
+# Prices the given events (ADR-031 §4): the row valid at ``occurred_at``; exact before prefix (longest first)
+# before any, then the highest tier the prompt reaches; an administrator's row before a built-in one. Missing
+# part prices fall back to the input price; unknown tokens or no price leave the cost NULL. The runtime role
+# may update exactly these three columns.
+_PRICE_EVENTS: Final = text(
+    """
+    UPDATE ai_usage_events e
+    SET price_id = c.price_id, estimated_cost = c.cost, cost_calculated_at = :now
+    FROM (
+        SELECT ev.id,
+            CASE WHEN ev.tokens_unknown THEN NULL ELSE p.id END AS price_id,
+            CASE WHEN ev.tokens_unknown OR p.id IS NULL THEN NULL ELSE (
+                greatest(coalesce(ev.input_tokens, 0) - coalesce(ev.cached_input_tokens, 0)
+                    - coalesce(ev.cache_write_tokens, 0), 0) * p.input_per_mtok
+                + coalesce(ev.cached_input_tokens, 0) * coalesce(p.cached_input_per_mtok, p.input_per_mtok)
+                + coalesce(ev.cache_write_tokens, 0) * coalesce(p.cache_write_per_mtok, p.input_per_mtok)
+                + coalesce(ev.output_tokens, 0) * coalesce(p.output_per_mtok, p.input_per_mtok)
+            ) / 1000000 END AS cost
+        FROM ai_usage_events ev
+        LEFT JOIN LATERAL (
+            SELECT mp.id, mp.input_per_mtok, mp.cached_input_per_mtok, mp.cache_write_per_mtok,
+                mp.output_per_mtok
+            FROM model_prices mp
+            WHERE mp.provider_type = ev.provider_type
+                AND mp.effective_from <= ev.occurred_at
+                AND (mp.effective_to IS NULL OR mp.effective_to > ev.occurred_at)
+                AND mp.min_prompt_tokens <= coalesce(ev.input_tokens, 0)
+                AND (mp.match = 'any' OR (mp.match = 'exact' AND mp.model_id = ev.model_id)
+                    OR (mp.match = 'prefix' AND starts_with(ev.model_id, mp.model_id)))
+            ORDER BY CASE mp.match WHEN 'exact' THEN 0 WHEN 'prefix' THEN 1 ELSE 2 END,
+                char_length(mp.model_id) DESC, mp.min_prompt_tokens DESC, mp.effective_from DESC,
+                (mp.source = 'admin') DESC
+            LIMIT 1
+        ) p ON true
+        WHERE ev.id = ANY(CAST(:ids AS uuid[]))
+    ) c
+    WHERE e.id = c.id
+    """
+)
+
+
+async def price_events(session: AsyncSession, ids: list[UUID], now: datetime) -> int:
+    if not ids:
+        return 0
+    result = await session.execute(_PRICE_EVENTS, {"ids": ids, "now": now})
+    return int(getattr(result, "rowcount", 0) or 0)
+
+
 def _bounded(value: str | None, limit: int) -> str | None:
     return None if value is None else value[:limit]
 
@@ -111,6 +159,8 @@ class SqlUsageRecorder:
                 .returning(AIUsageEventModel.id)
             )
             stored = (await session.execute(statement)).scalar_one_or_none()
+            if stored is not None:
+                await price_events(session, [stored], self._clock.now())
             await session.commit()
         return stored
 
@@ -216,3 +266,36 @@ class SqlUsageRetention:
             deleted += removed
             if removed < self._batch:
                 return deleted
+
+
+class SqlUsageCosts:
+    """Batch recalculation of estimated costs (ADR-031 §4), each batch its own transaction."""
+
+    def __init__(
+        self, sessions: async_sessionmaker[AsyncSession], clock: Clock, *, batch: int = 5000
+    ) -> None:
+        self._sessions, self._clock, self._batch = sessions, clock, batch
+        self._rollups = SqlUsageRollups(sessions, clock)
+
+    async def recalculate(
+        self, since: datetime, until: datetime, *, after: UUID | None
+    ) -> tuple[int, UUID | None]:
+        async with self._sessions() as session:
+            statement = (
+                select(AIUsageEventModel.id)
+                .where(AIUsageEventModel.occurred_at >= since, AIUsageEventModel.occurred_at < until)
+                .order_by(AIUsageEventModel.id)
+                .limit(self._batch)
+            )
+            if after is not None:
+                statement = statement.where(AIUsageEventModel.id > after)
+            ids = list((await session.scalars(statement)).all())
+            await price_events(session, ids, self._clock.now())
+            await session.commit()
+        last = ids[-1] if len(ids) == self._batch else None
+        return len(ids), last
+
+    async def rebuild_rollups(self, since: datetime, until: datetime) -> None:
+        kept = (self._clock.now() - HOURLY_ROLLUP_RETENTION).replace(minute=0, second=0, microsecond=0)
+        hours_from = max(since, kept + timedelta(hours=1))  # whole hours only: a bucket is rebuilt whole
+        await self._rollups.rebuild(hours_from, until, since)

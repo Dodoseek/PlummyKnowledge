@@ -64,6 +64,7 @@ from plummy.application.ports import (
     UserQuery,
     UserRepository,
 )
+from plummy.application.usage.ports import UsageRepository
 from plummy.core.ids import new_id
 from plummy.core.logging import request_id_var
 from plummy.domain.ai import (
@@ -156,6 +157,7 @@ from plummy.infrastructure.db.paging import paginate
 from plummy.infrastructure.db.retrieval import SqlChunkSearch
 from plummy.infrastructure.db.sources import SqlSourceCredentialRepository, SqlSyncJobRepository
 from plummy.infrastructure.db.types import Vector, vector_literal
+from plummy.infrastructure.db.usage_repository import SqlUsageRepository
 
 INSTANCE_STATE_ID = 1
 
@@ -2923,6 +2925,7 @@ class SqlAlchemyUnitOfWork:
     chunks: ChunkRepository
     search: ChunkSearch
     audit: AuditLog
+    usage: UsageRepository
 
     def __init__(self, session_factory: async_sessionmaker[AsyncSession]) -> None:
         self._session_factory = session_factory
@@ -2959,6 +2962,7 @@ class SqlAlchemyUnitOfWork:
         self.chunks = SqlChunkRepository(session)
         self.search = SqlChunkSearch(session)
         self.audit = SqlAuditLog(session)
+        self.usage = SqlUsageRepository(session)
         return self
 
     async def __aexit__(

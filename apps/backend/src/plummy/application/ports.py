@@ -12,6 +12,7 @@ from uuid import UUID
 from plummy.application.ingestion.chunking import ChunkDraft
 from plummy.application.pagination import Page, PageRequest
 from plummy.application.retrieval.model import ChunkHit, RetrievalScope
+from plummy.application.usage.ports import UsageRepository
 from plummy.domain.ai import AIProvider, EmbeddingProfile, ModelConfig, TestStatus
 from plummy.domain.assistants import Assistant
 from plummy.domain.audit import AuditEntry, AuditEvent, AuditRecord
@@ -1316,6 +1317,10 @@ class JobQueue(Protocol):
         """A sync job on the ``connectors`` queue (the worker with network and secrets, ADR-020 §8)."""
         ...
 
+    async def enqueue_usage_recalculation(self, job_id: UUID) -> str:
+        """A cost recalculation on the ``maintenance`` queue (ADR-031 §4)."""
+        ...
+
 
 class MailQueue(Protocol):
     """Hands a message to ``worker-mail`` (ADR-028 §4). ``params`` are identifiers and canonical addresses
@@ -1356,6 +1361,7 @@ class UnitOfWork(Protocol):
     chunks: ChunkRepository
     search: ChunkSearch
     audit: AuditLog
+    usage: UsageRepository
 
     async def __aenter__(self) -> Self: ...
 

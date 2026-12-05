@@ -43,6 +43,7 @@ SWEEP_CHAT_TASK = "plummy.maintenance.sweep_chat"
 SCHEDULE_SYNCS_TASK = "plummy.maintenance.schedule_syncs"
 PRUNE_VERSIONS_TASK = "plummy.maintenance.prune_document_versions"
 USAGE_ROLLUP_TASK = "plummy.maintenance.usage_rollup"  # ADR-031 §3
+USAGE_RECALCULATE_TASK = "plummy.maintenance.usage_recalculate"  # ADR-031 §4
 MAINTENANCE_TASKS = (
     VECTOR_INDEX_TASK,
     PURGE_TASK,
@@ -53,6 +54,7 @@ MAINTENANCE_TASKS = (
     SCHEDULE_SYNCS_TASK,
     PRUNE_VERSIONS_TASK,
     USAGE_ROLLUP_TASK,
+    USAGE_RECALCULATE_TASK,
 )
 # (task, interval in seconds). A run that is still waiting when the next one is due is dropped (``expires``).
 BEAT_SCHEDULE = (

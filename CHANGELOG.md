@@ -36,6 +36,13 @@ separately.
   pages. `maintenance prune-usage [--dry-run]` deletes events older than `USAGE_EVENTS_RETENTION_DAYS` (400) and
   daily sums older than `USAGE_ROLLUPS_RETENTION_DAYS` (1830) as the schema owner and records the new audit event
   `maintenance.usage_pruned`.
+- Estimated cost of every AI call (ADR-031 §4, migration `0025`): an event is priced when it is written, with
+  the price valid at its time (exact model, then prefix, then any model of the provider type; the long-prompt
+  tier of Claude Haiku 5.5). `GET /api/v1/usage/prices` lists the price list and the models used without a
+  price; `POST /api/v1/usage/prices` and `PATCH /api/v1/usage/prices/{id}` add or change a price
+  (`providers.manage`) without rewriting history; `POST /api/v1/usage/prices/recalculate` prices a period again
+  as a job listed in `/api/v1/jobs?type=usage`. Money is returned as decimal strings. New audit events
+  `usage.price.created`, `usage.price.updated`, `usage.recalculate.requested`.
 - Recommended chat models. A new OpenAI, Anthropic or Ollama provider gets its best-value chat model on its own
   (GPT-5 mini, Claude Sonnet, Qwen3 8B), checked against the provider's model list; the provider page says
   whether it is ready or which `ollama pull` is needed. The provider page lists three recommendations per

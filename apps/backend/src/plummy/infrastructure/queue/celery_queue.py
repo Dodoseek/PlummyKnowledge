@@ -24,6 +24,7 @@ from plummy.workers.app import (
     MAINTENANCE_QUEUE,
     PURGE_TASK,
     SYNC_TASK,
+    USAGE_RECALCULATE_TASK,
     VECTOR_INDEX_TASK,
     close_celery_app,
     create_celery_app,
@@ -48,6 +49,9 @@ class CeleryJobQueue:
 
     async def enqueue_sync(self, job_id: UUID) -> str:
         return await self._send(SYNC_TASK, job_id, CONNECTORS_QUEUE)
+
+    async def enqueue_usage_recalculation(self, job_id: UUID) -> str:
+        return await self._send(USAGE_RECALCULATE_TASK, job_id, MAINTENANCE_QUEUE)
 
     async def enqueue_mail(self, template: MailTemplate, params: Mapping[str, str]) -> None:
         """The only messages with something other than an ID (ADR-028 §4): the parameters (addresses) are

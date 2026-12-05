@@ -345,3 +345,21 @@ class UpstreamTimeoutError(UpstreamProviderError):
 
 class UpstreamEgressDeniedError(UpstreamProviderError):
     code = "egress_denied"
+
+
+class UsageRecalculationRunningError(ConflictError):
+    """Another cost recalculation is queued or running (ADR-031 §4)."""
+
+    code = "usage_recalculation_running"
+
+
+class PriceConflictError(ConflictError):
+    """A price of the same model and tier already starts at or after this date."""
+
+    code = "price_conflict"
+
+
+class PriceClosedError(ConflictError):
+    """The price has ended; change the current one."""
+
+    code = "price_closed"

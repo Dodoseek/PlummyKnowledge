@@ -207,7 +207,7 @@ async def test_an_event_keeps_the_providers_counters_and_is_written_once(
         )
         assert tuple(row) == (
             first, NOW, "chat_answer", "succeeded", "openai", "gpt-5-mini", user_id, 1200, 300, 1000, None,
-            100, None, False, "req_1", None, "USD",
+            100, None, False, "req_1", Decimal("0.000675"), "USD",
         )  # fmt: skip
 
         # Without a key every call is its own event; unknown counters stay NULL, not zero.

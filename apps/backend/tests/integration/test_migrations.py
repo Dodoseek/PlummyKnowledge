@@ -138,6 +138,7 @@ async def test_identity_tables_are_created(migrator: Migrator, database_url: str
         "secret_references",
         "sessions",
         "sync_jobs",
+        "usage_recalculation_jobs",
         "user_activation_tokens",
         "user_groups",
         "user_identities",

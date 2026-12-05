@@ -1523,6 +1523,110 @@
         "title": "CreateModelRequest",
         "type": "object"
       },
+      "CreatePriceRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "cache_write_per_mtok": {
+            "anyOf": [
+              {
+                "maximum": 1000000.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cache Write Per Mtok"
+          },
+          "cached_input_per_mtok": {
+            "anyOf": [
+              {
+                "maximum": 1000000.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cached Input Per Mtok"
+          },
+          "effective_from": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effective From"
+          },
+          "input_per_mtok": {
+            "anyOf": [
+              {
+                "maximum": 1000000.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Input Per Mtok"
+          },
+          "match": {
+            "$ref": "#/components/schemas/PriceMatch",
+            "default": "exact"
+          },
+          "min_prompt_tokens": {
+            "default": 0,
+            "maximum": 10000000.0,
+            "minimum": 0.0,
+            "title": "Min Prompt Tokens",
+            "type": "integer"
+          },
+          "model_id": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Model Id",
+            "type": "string"
+          },
+          "output_per_mtok": {
+            "anyOf": [
+              {
+                "maximum": 1000000.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Per Mtok"
+          },
+          "provider_type": {
+            "$ref": "#/components/schemas/ProviderType"
+          }
+        },
+        "required": [
+          "input_per_mtok",
+          "provider_type"
+        ],
+        "title": "CreatePriceRequest",
+        "type": "object"
+      },
       "CreateProviderRequest": {
         "additionalProperties": false,
         "properties": {
@@ -3453,6 +3557,109 @@
         "title": "ModelListResponse",
         "type": "object"
       },
+      "ModelPriceResponse": {
+        "properties": {
+          "cache_write_per_mtok": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cache Write Per Mtok"
+          },
+          "cached_input_per_mtok": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cached Input Per Mtok"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "effective_from": {
+            "format": "date-time",
+            "title": "Effective From",
+            "type": "string"
+          },
+          "effective_to": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effective To"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "input_per_mtok": {
+            "title": "Input Per Mtok",
+            "type": "string"
+          },
+          "match": {
+            "$ref": "#/components/schemas/PriceMatch"
+          },
+          "min_prompt_tokens": {
+            "title": "Min Prompt Tokens",
+            "type": "integer"
+          },
+          "model_id": {
+            "title": "Model Id",
+            "type": "string"
+          },
+          "output_per_mtok": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Per Mtok"
+          },
+          "provider_type": {
+            "title": "Provider Type",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "provider_type",
+          "model_id",
+          "match",
+          "min_prompt_tokens",
+          "input_per_mtok",
+          "cached_input_per_mtok",
+          "cache_write_per_mtok",
+          "output_per_mtok",
+          "currency",
+          "effective_from",
+          "effective_to",
+          "source"
+        ],
+        "title": "ModelPriceResponse",
+        "type": "object"
+      },
       "ModelResponse": {
         "properties": {
           "context_window": {
@@ -3800,6 +4007,123 @@
         "title": "PermissionResponse",
         "type": "object"
       },
+      "PriceListResponse": {
+        "description": "``unpriced``: models with events of the last 90 days that no price covers (\"Data quality\").",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ModelPriceResponse"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "unpriced": {
+            "items": {
+              "$ref": "#/components/schemas/UnpricedModelResponse"
+            },
+            "title": "Unpriced",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items",
+          "unpriced"
+        ],
+        "title": "PriceListResponse",
+        "type": "object"
+      },
+      "PriceMatch": {
+        "enum": [
+          "exact",
+          "prefix",
+          "any"
+        ],
+        "title": "PriceMatch",
+        "type": "string"
+      },
+      "PricePartsRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "cache_write_per_mtok": {
+            "anyOf": [
+              {
+                "maximum": 1000000.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cache Write Per Mtok"
+          },
+          "cached_input_per_mtok": {
+            "anyOf": [
+              {
+                "maximum": 1000000.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cached Input Per Mtok"
+          },
+          "effective_from": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effective From"
+          },
+          "input_per_mtok": {
+            "anyOf": [
+              {
+                "maximum": 1000000.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Input Per Mtok"
+          },
+          "output_per_mtok": {
+            "anyOf": [
+              {
+                "maximum": 1000000.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Per Mtok"
+          }
+        },
+        "required": [
+          "input_per_mtok"
+        ],
+        "title": "PricePartsRequest",
+        "type": "object"
+      },
       "PrincipalType": {
         "enum": [
           "user",
@@ -4038,6 +4362,37 @@
         ],
         "title": "ReadinessResponse",
         "type": "object"
+      },
+      "RecalculateRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "from": {
+            "format": "date",
+            "title": "From",
+            "type": "string"
+          },
+          "to": {
+            "format": "date",
+            "title": "To",
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "to"
+        ],
+        "title": "RecalculateRequest",
+        "type": "object"
+      },
+      "RecalculationStatus": {
+        "enum": [
+          "queued",
+          "running",
+          "succeeded",
+          "failed"
+        ],
+        "title": "RecalculationStatus",
+        "type": "string"
       },
       "ReindexResponse": {
         "description": "``created`` is ``false`` when a queued or running job of the document is returned instead.",
@@ -5185,6 +5540,45 @@
         "title": "Unavailability",
         "type": "string"
       },
+      "UnpricedModelResponse": {
+        "properties": {
+          "events": {
+            "title": "Events",
+            "type": "integer"
+          },
+          "input_tokens": {
+            "title": "Input Tokens",
+            "type": "integer"
+          },
+          "last_seen_at": {
+            "format": "date-time",
+            "title": "Last Seen At",
+            "type": "string"
+          },
+          "model_id": {
+            "title": "Model Id",
+            "type": "string"
+          },
+          "output_tokens": {
+            "title": "Output Tokens",
+            "type": "integer"
+          },
+          "provider_type": {
+            "title": "Provider Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider_type",
+          "model_id",
+          "events",
+          "input_tokens",
+          "output_tokens",
+          "last_seen_at"
+        ],
+        "title": "UnpricedModelResponse",
+        "type": "object"
+      },
       "UpdateDataSourceRequest": {
         "additionalProperties": false,
         "properties": {
@@ -5720,6 +6114,131 @@
           "processing_status"
         ],
         "title": "UploadedDocument",
+        "type": "object"
+      },
+      "UsageJobListResponse": {
+        "properties": {
+          "has_more": {
+            "title": "Has More",
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/UsageJobResponse"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor",
+          "has_more"
+        ],
+        "title": "UsageJobListResponse",
+        "type": "object"
+      },
+      "UsageJobResponse": {
+        "description": "A cost recalculation in ``/jobs?type=usage`` (ADR-031 §4).",
+        "properties": {
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "events_updated": {
+            "title": "Events Updated",
+            "type": "integer"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "const": "cost_recalculation",
+            "default": "cost_recalculation",
+            "title": "Kind",
+            "type": "string"
+          },
+          "period_from": {
+            "format": "date",
+            "title": "Period From",
+            "type": "string"
+          },
+          "period_to": {
+            "format": "date",
+            "title": "Period To",
+            "type": "string"
+          },
+          "queued_at": {
+            "format": "date-time",
+            "title": "Queued At",
+            "type": "string"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "status": {
+            "$ref": "#/components/schemas/RecalculationStatus"
+          },
+          "type": {
+            "const": "usage",
+            "default": "usage",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "period_from",
+          "period_to",
+          "events_updated",
+          "error_code",
+          "queued_at",
+          "started_at",
+          "finished_at"
+        ],
+        "title": "UsageJobResponse",
         "type": "object"
       },
       "UserDetailsResponse": {
@@ -9751,7 +10270,8 @@
                 {
                   "enum": [
                     "ingestion",
-                    "sync"
+                    "sync",
+                    "usage"
                   ],
                   "type": "string"
                 },
@@ -9872,6 +10392,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/SyncJobListResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UsageJobListResponse"
                     }
                   ],
                   "title": "Response List Jobs Api V1 Jobs Get"
@@ -9908,7 +10431,8 @@
             "schema": {
               "enum": [
                 "ingestion",
-                "sync"
+                "sync",
+                "usage"
               ],
               "title": "Job Type",
               "type": "string"
@@ -9936,6 +10460,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/SyncJobResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/UsageJobResponse"
                     }
                   ],
                   "title": "Response Get Job Api V1 Jobs  Job Type   Job Id  Get"
@@ -9972,7 +10499,8 @@
             "schema": {
               "enum": [
                 "ingestion",
-                "sync"
+                "sync",
+                "usage"
               ],
               "title": "Job Type",
               "type": "string"
@@ -10036,7 +10564,8 @@
             "schema": {
               "enum": [
                 "ingestion",
-                "sync"
+                "sync",
+                "usage"
               ],
               "title": "Job Type",
               "type": "string"
@@ -11523,6 +12052,183 @@
         "summary": "Get Instance Settings",
         "tags": [
           "system"
+        ]
+      }
+    },
+    "/api/v1/usage/prices": {
+      "get": {
+        "operationId": "list_prices_api_v1_usage_prices_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "include_closed",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Closed",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PriceListResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Prices",
+        "tags": [
+          "usage"
+        ]
+      },
+      "post": {
+        "operationId": "create_price_api_v1_usage_prices_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreatePriceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelPriceResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Price",
+        "tags": [
+          "usage"
+        ]
+      }
+    },
+    "/api/v1/usage/prices/recalculate": {
+      "post": {
+        "operationId": "recalculate_api_v1_usage_prices_recalculate_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecalculateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UsageJobResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Recalculate",
+        "tags": [
+          "usage"
+        ]
+      }
+    },
+    "/api/v1/usage/prices/{price_id}": {
+      "patch": {
+        "description": "Ends the current price at ``effective_from`` (now by default) and returns the new row.",
+        "operationId": "update_price_api_v1_usage_prices__price_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "price_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Price Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PricePartsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelPriceResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Price",
+        "tags": [
+          "usage"
         ]
       }
     },

@@ -110,6 +110,9 @@ export const AUDIT_ACTIONS = [
   'maintenance.deletion_reapplied',
   'maintenance.audit_pruned',
   'maintenance.usage_pruned',
+  'usage.price.created',
+  'usage.price.updated',
+  'usage.recalculate.requested',
 ] as const;
 
 export const AUDIT_TARGET_TYPES = [

@@ -23,6 +23,7 @@ from plummy.workers.app import (
     SCHEDULE_SYNCS_TASK,
     SWEEP_CHAT_TASK,
     SWEEP_DELETED_TASK,
+    USAGE_RECALCULATE_TASK,
     USAGE_ROLLUP_TASK,
     VECTOR_INDEX_TASK,
 )
@@ -93,7 +94,17 @@ def _usage_rollup(task: Any) -> int:
 
 async def _rollups(services: MaintenanceServices) -> int:
     report = await services.usage_rollups.refresh_recent()
+    await services.usage_resend.execute()  # recalculation jobs the broker lost
     return report.hourly_rows + report.daily_rows
+
+
+def _usage_recalculate(task: Any, job_id: str) -> str | None:
+    """ADR-031 §4. The ID comes from a committed job row; the use case re-checks its state."""
+    target = UUID(job_id)
+    status = _retrying(
+        task, lambda: _maintenance(lambda s: s.usage_recalculate.execute(target)), countdown=60
+    )
+    return status.value if status is not None else None
 
 
 run_ensure_vector_index = shared_task(
@@ -109,3 +120,6 @@ run_sweep_chat = shared_task(name=SWEEP_CHAT_TASK, bind=True, max_retries=2)(_sw
 run_schedule_syncs = shared_task(name=SCHEDULE_SYNCS_TASK, bind=True, max_retries=1)(_schedule_syncs)
 run_prune_versions = shared_task(name=PRUNE_VERSIONS_TASK, bind=True, max_retries=2)(_prune_versions)
 run_usage_rollup = shared_task(name=USAGE_ROLLUP_TASK, bind=True, max_retries=2)(_usage_rollup)
+run_usage_recalculate = shared_task(
+    name=USAGE_RECALCULATE_TASK, bind=True, max_retries=3, soft_time_limit=60 * 60, time_limit=61 * 60
+)(_usage_recalculate)

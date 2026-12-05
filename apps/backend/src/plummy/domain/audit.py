@@ -103,6 +103,10 @@ class AuditAction(StrEnum):
     MAINTENANCE_DELETION_REAPPLIED = "maintenance.deletion_reapplied"
     MAINTENANCE_AUDIT_PRUNED = "maintenance.audit_pruned"
     MAINTENANCE_USAGE_PRUNED = "maintenance.usage_pruned"
+    # AI usage and costs (ADR-031 §8): prices, recalculation; amounts and token counts are never details.
+    USAGE_PRICE_CREATED = "usage.price.created"
+    USAGE_PRICE_UPDATED = "usage.price.updated"
+    USAGE_RECALCULATE_REQUESTED = "usage.recalculate.requested"
 
 
 @dataclass(frozen=True, slots=True)

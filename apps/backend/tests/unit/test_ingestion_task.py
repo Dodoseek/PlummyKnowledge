@@ -27,6 +27,7 @@ from plummy.workers.app import (
     SWEEP_CHAT_TASK,
     SWEEP_DELETED_TASK,
     SYNC_TASK,
+    USAGE_RECALCULATE_TASK,
     USAGE_ROLLUP_TASK,
     VECTOR_INDEX_TASK,
     celery_config,
@@ -111,6 +112,7 @@ def test_tasks_are_routed_to_their_queues() -> None:
         SCHEDULE_SYNCS_TASK: {"queue": MAINTENANCE_QUEUE},
         PRUNE_VERSIONS_TASK: {"queue": MAINTENANCE_QUEUE},
         USAGE_ROLLUP_TASK: {"queue": MAINTENANCE_QUEUE},
+        USAGE_RECALCULATE_TASK: {"queue": MAINTENANCE_QUEUE},
         SYNC_TASK: {"queue": CONNECTORS_QUEUE},  # the worker with network and secrets (ADR-020 §8)
         MAIL_TASK: {"queue": MAIL_QUEUE},  # worker-mail, the SMTP relay (ADR-028 §4)
         PASSWORD_RESET_MAIL_TASK: {"queue": MAIL_QUEUE},  # messages queued before 1.2

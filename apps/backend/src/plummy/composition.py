@@ -177,6 +177,16 @@ from plummy.application.system.use_cases import (
     SecretsSettingsView,
     SmtpSettingsView,
 )
+from plummy.application.usage.prices import (
+    CreatePrice,
+    GetRecalculation,
+    ListPrices,
+    ListRecalculations,
+    RequestRecalculation,
+    ResendRecalculations,
+    RunRecalculation,
+    UpdatePrice,
+)
 from plummy.application.usage.retention import PruneUsage
 from plummy.application.users.mail import UserMailer, UserMailNotices
 from plummy.application.users.use_cases import (
@@ -209,7 +219,12 @@ from plummy.infrastructure.db import create_engine, create_session_factory
 from plummy.infrastructure.db.checks import DatabaseCheck, MigrationsCheck, SecretsCheck
 from plummy.infrastructure.db.migrations import get_expected_heads
 from plummy.infrastructure.db.unit_of_work import SqlAlchemyUnitOfWorkFactory
-from plummy.infrastructure.db.usage import SqlUsageRecorder, SqlUsageRetention, SqlUsageRollups
+from plummy.infrastructure.db.usage import (
+    SqlUsageCosts,
+    SqlUsageRecorder,
+    SqlUsageRetention,
+    SqlUsageRollups,
+)
 from plummy.infrastructure.db.vector_index import PgVectorIndexManager
 from plummy.infrastructure.http.egress_audit import EgressDenialAuditor
 from plummy.infrastructure.http.safe_client import SafeHttpClient
@@ -414,6 +429,18 @@ class JobServices:
 
 
 @dataclass(frozen=True, slots=True)
+class UsageServices:
+    """AI usage and costs (ADR-031): ``usage.read`` to read, ``providers.manage`` to change prices."""
+
+    list_prices: ListPrices
+    create_price: CreatePrice
+    update_price: UpdatePrice
+    recalculate: RequestRecalculation
+    list_jobs: ListRecalculations
+    get_job: GetRecalculation
+
+
+@dataclass(frozen=True, slots=True)
 class MailServices:
     get: GetMailSettings
     update: UpdateMailSettings
@@ -452,6 +479,7 @@ class Resources:
     sources: SourceServices
     job_admin: JobServices
     audit: AuditServices
+    usage: UsageServices
     secrets: SecretVault
     http: SafeHttpClient
     storage: DocumentStorage
@@ -640,6 +668,8 @@ class MaintenanceServices:
     schedule_syncs: ScheduleSyncs
     prune_versions: PruneDocumentVersions
     usage_rollups: SqlUsageRollups
+    usage_recalculate: RunRecalculation
+    usage_resend: ResendRecalculations
 
 
 @asynccontextmanager
@@ -661,6 +691,8 @@ async def maintenance_runner(settings: Settings) -> AsyncIterator[MaintenanceSer
             schedule_syncs=ScheduleSyncs(uow, jobs, clock),
             prune_versions=PruneDocumentVersions(uow, storage, clock),
             usage_rollups=SqlUsageRollups(session_factory, clock),
+            usage_recalculate=RunRecalculation(uow, SqlUsageCosts(session_factory, clock), clock),
+            usage_resend=ResendRecalculations(uow, jobs, clock),
         )
     finally:
         jobs.close()
@@ -1198,6 +1230,14 @@ def build_resources(
             cancel_sync=CancelSyncJob(uow, clock),
         ),
         audit=AuditServices(list=ListAuditEvents(uow), get=GetAuditEvent(uow)),
+        usage=UsageServices(
+            list_prices=ListPrices(uow, clock),
+            create_price=CreatePrice(uow, clock),
+            update_price=UpdatePrice(uow, clock),
+            recalculate=RequestRecalculation(uow, jobs, clock),
+            list_jobs=ListRecalculations(uow),
+            get_job=GetRecalculation(uow),
+        ),
         secrets=vault,
         http=http,
         storage=storage,

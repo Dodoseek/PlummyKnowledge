@@ -184,10 +184,14 @@ ROUTES: dict[tuple[str, str], Rule] = {
     ("GET", "/mail/settings"): perm(P.SYSTEM_MAIL_MANAGE),
     ("PUT", "/mail/settings"): perm(P.SYSTEM_MAIL_MANAGE),
     ("POST", "/mail/test"): perm(P.SYSTEM_MAIL_MANAGE),
+    # AI usage and costs (ADR-031 §7): reading with usage.read, the price list changed with providers.manage.
+    ("GET", "/usage/prices"): perm(P.USAGE_READ),
+    ("POST", "/usage/prices"): perm(P.PROVIDERS_MANAGE),
+    ("PATCH", "/usage/prices/{price_id}"): perm(P.PROVIDERS_MANAGE),
+    ("POST", "/usage/prices/recalculate"): perm(P.PROVIDERS_MANAGE),
 }
 
 # Permissions no route requires yet, with the reason; anything else unused is a mistake in the catalog.
 RESERVED: dict[Permission, str] = {
     P.SETTINGS_MANAGE: "Application Settings are not implemented yet",
-    P.USAGE_READ: "the usage and cost API comes in step 17.4 (ADR-031 §8)",
 }

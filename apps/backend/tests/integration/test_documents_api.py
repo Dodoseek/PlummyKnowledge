@@ -30,11 +30,12 @@ from plummy.application.ingestion.maintenance import (
 from plummy.application.ingestion.pipeline import RunOutcome
 from plummy.application.sources.sync import ScheduleSyncs
 from plummy.application.storage import StorageArea, StorageKey
+from plummy.application.usage.prices import ResendRecalculations, RunRecalculation
 from plummy.composition import MaintenanceServices
 from plummy.infrastructure.clock import SystemClock
 from plummy.infrastructure.db.engine import create_engine, create_session_factory
 from plummy.infrastructure.db.unit_of_work import SqlAlchemyUnitOfWorkFactory
-from plummy.infrastructure.db.usage import SqlUsageRollups
+from plummy.infrastructure.db.usage import SqlUsageCosts, SqlUsageRollups
 from plummy.workers.app import (
     EMBEDDINGS_QUEUE,
     INDEXING_TASK,
@@ -90,6 +91,8 @@ async def maintenance(env: Env) -> AsyncIterator[MaintenanceServices]:
             schedule_syncs=ScheduleSyncs(uow, jobs, clock),
             prune_versions=PruneDocumentVersions(uow, env.storage, clock),
             usage_rollups=SqlUsageRollups(sessions, clock),
+            usage_recalculate=RunRecalculation(uow, SqlUsageCosts(sessions, clock), clock),
+            usage_resend=ResendRecalculations(uow, jobs, clock),
         )
     finally:
         await engine.dispose()
