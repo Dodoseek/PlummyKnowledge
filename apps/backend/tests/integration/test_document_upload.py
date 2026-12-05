@@ -37,6 +37,7 @@ from plummy.infrastructure.db.unit_of_work import SqlAlchemyUnitOfWorkFactory
 from plummy.infrastructure.parsing.text import PlainTextParser
 from plummy.infrastructure.storage.local import LocalFileStorage
 from plummy.workers.app import EMBEDDINGS_QUEUE, INDEXING_TASK, INGESTION_QUEUE, INGESTION_TASK
+from tests.integration.conftest import ingestion_settings
 from tests.integration.harness import Harness, running_auth_app
 from tests.integration.rbac import CSRF_HEADER, active_user, audit_actions, login, setup_admin_client
 
@@ -160,7 +161,8 @@ async def run(
     env: Env, job_id: str, storage: Any = None, office: StubOfficeParser | None = None
 ) -> RunOutcome:
     """What the worker task does, against the harness database and storage."""
-    engine = create_engine(env.harness.settings, application_name="plummy-test-worker")
+    # As worker-ingestion: its own database role (ADR-033).
+    engine = create_engine(ingestion_settings(env.harness.settings), application_name="plummy-test-worker")
     uow = SqlAlchemyUnitOfWorkFactory(create_session_factory(engine))
     parsers = ParserRegistry([PlainTextParser(), office or StubOfficeParser()])
     try:

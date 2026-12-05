@@ -21,11 +21,12 @@ from typing import TYPE_CHECKING
 import pytest
 from alembic import command
 from alembic.config import Config
+from pydantic import SecretStr
 from sqlalchemy import make_url, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
-from plummy.core.config import get_settings
+from plummy.core.config import Settings, get_settings
 from plummy.core.version import BACKEND_ROOT
 
 if TYPE_CHECKING:
@@ -35,6 +36,7 @@ if TYPE_CHECKING:
 # Read once: the Migrator points DATABASE_URL at a test database while a test runs.
 _OWNER_URL = os.environ.get("TEST_OWNER_DATABASE_URL")
 _RUNTIME_URL = os.environ.get("DATABASE_URL")
+_INGESTION_URL = os.environ.get("TEST_INGESTION_DATABASE_URL")
 
 
 def _base_url() -> str:
@@ -59,6 +61,29 @@ def runtime_url(owner_url: str) -> str:
     runtime = make_url(_RUNTIME_URL)
     url = make_url(owner_url).set(username=runtime.username, password=runtime.password)
     return url.render_as_string(hide_password=False)
+
+
+def ingestion_role() -> str | None:
+    """The role of worker-ingestion (ADR-033), or ``None`` when the environment has no such role."""
+    if not _INGESTION_URL or runtime_role() is None:
+        return None
+    return make_url(_INGESTION_URL).username
+
+
+def ingestion_url(database_url: str) -> str:
+    """The database of ``database_url`` (any role) through the ingestion role when there is one, else
+    unchanged: the extract phase of the tests then runs with exactly the privileges of worker-ingestion."""
+    if ingestion_role() is None or _INGESTION_URL is None:
+        return database_url
+    ingestion = make_url(_INGESTION_URL)
+    url = make_url(database_url).set(username=ingestion.username, password=ingestion.password)
+    return url.render_as_string(hide_password=False)
+
+
+def ingestion_settings(settings: Settings) -> Settings:
+    """``settings`` of a test application, connected as worker-ingestion's role (ADR-033)."""
+    url = ingestion_url(settings.database_url.get_secret_value())
+    return settings.model_copy(update={"database_url": SecretStr(url)})
 
 
 async def _drop_database(admin: AsyncEngine, name: str, attempts: int = 5) -> None:
@@ -147,8 +172,9 @@ TEST_ORIGIN = "https://testserver"
 
 
 async def grant_runtime_privileges(owner_url: str) -> None:
-    """What ``migrate`` does after the upgrade: ``python -m plummy.cli db grant-runtime`` (ADR-024 §2)."""
-    from plummy.infrastructure.db.roles import grant_runtime
+    """What ``migrate`` does after the upgrade: ``python -m plummy.cli db grant-runtime`` (ADR-024 §2,
+    ADR-033)."""
+    from plummy.infrastructure.db.roles import grant_ingestion, grant_runtime
 
     role = runtime_role()
     if role is None:
@@ -156,6 +182,9 @@ async def grant_runtime_privileges(owner_url: str) -> None:
     engine = create_async_engine(owner_url)
     try:
         await grant_runtime(engine, role)
+        ingestion = ingestion_role()
+        if ingestion is not None:
+            await grant_ingestion(engine, ingestion, runtime_role=role)
     finally:
         await engine.dispose()
 

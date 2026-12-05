@@ -38,6 +38,7 @@ from plummy.infrastructure.parsing.text import PlainTextParser
 from plummy.workers.app import CONNECTORS_QUEUE, INGESTION_QUEUE, MAINTENANCE_QUEUE, PURGE_TASK, SYNC_TASK
 from tests.fake_google import CLIENT_ID, CLIENT_SECRET, FakeGoogle, connector_config
 from tests.fake_http import FakeHttpServer, Reply, serve
+from tests.integration.conftest import ingestion_settings
 from tests.integration.harness import Harness, running_auth_app
 from tests.integration.rbac import active_user, login, setup_admin_client
 from tests.integration.test_document_upload import StubOfficeParser, docx_bytes
@@ -445,10 +446,12 @@ async def _process(env: Env) -> None:
     settings, resources = env.harness.settings, env.harness.resources
     engine = create_engine(settings, application_name="plummy-test-worker")
     uow = SqlAlchemyUnitOfWorkFactory(create_session_factory(engine))
+    # The extract phase as worker-ingestion: its own database role (ADR-033).
+    ingestion_engine = create_engine(ingestion_settings(settings), application_name="plummy-test-worker")
     try:
         for (job_id,) in await env.harness.sql("SELECT id FROM ingestion_jobs WHERE status = 'queued'"):
             extract = RunIngestionJob(
-                uow,
+                SqlAlchemyUnitOfWorkFactory(create_session_factory(ingestion_engine)),
                 resources.storage,
                 SystemClock(),
                 ParserRegistry([PlainTextParser(), StubOfficeParser()]),
@@ -467,6 +470,7 @@ async def _process(env: Env) -> None:
             )
             assert await index.execute(job_id) is RunOutcome.SUCCEEDED
     finally:
+        await ingestion_engine.dispose()
         await engine.dispose()
 
 

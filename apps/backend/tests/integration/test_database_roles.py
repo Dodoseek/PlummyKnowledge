@@ -29,15 +29,17 @@ from plummy.infrastructure.db.engine import create_session_factory
 from plummy.infrastructure.db.roles import (
     EXECUTABLE_FUNCTIONS,
     FULL_DML,
+    INGESTION_PRIVILEGES,
     RESTRICTED_TABLES,
     RuntimeRoleError,
+    grant_ingestion,
     grant_runtime,
     inspect_role,
 )
 from plummy.infrastructure.db.unit_of_work import SqlAlchemyUnitOfWorkFactory
 from plummy.main import check_database_role
 from tests.conftest import make_settings
-from tests.integration.conftest import runtime_role, runtime_url
+from tests.integration.conftest import ingestion_role, ingestion_url, runtime_role, runtime_url
 
 pytestmark = pytest.mark.integration
 
@@ -66,6 +68,23 @@ async def owner(migrated_database_url: str) -> AsyncIterator[AsyncEngine]:
 @pytest.fixture
 async def runtime(migrated_database_url: str, role: str) -> AsyncIterator[AsyncEngine]:
     engine = create_async_engine(runtime_url(migrated_database_url))
+    try:
+        yield engine
+    finally:
+        await engine.dispose()
+
+
+@pytest.fixture
+def ingest_role(role: str) -> str:
+    name = ingestion_role()
+    if name is None:
+        pytest.skip("needs the ingestion role of the dev stack (ADR-033): TEST_INGESTION_DATABASE_URL")
+    return name
+
+
+@pytest.fixture
+async def ingestion(migrated_database_url: str, ingest_role: str) -> AsyncIterator[AsyncEngine]:
+    engine = create_async_engine(ingestion_url(migrated_database_url))
     try:
         yield engine
     finally:
@@ -229,7 +248,7 @@ async def test_a_production_service_refuses_the_owner_role(
     production = make_settings(
         app_env="production",
         database_url=migrated_database_url,
-        process_role="ingestion",
+        process_role="scheduler",
         session_cookie_secure=True,
     )
     with pytest.raises(ConfigurationError, match="runtime role"):
@@ -267,6 +286,141 @@ async def test_an_unreachable_database_is_left_to_readiness(caplog: pytest.LogCa
     finally:
         await engine.dispose()
     assert "database unavailable" in caplog.text
+
+
+# --- the ingestion role (ADR-033) ------------------------------------------------------------------------
+
+# What a parser exploit in worker-ingestion must not reach: accounts, roles, access grants, sessions, chunks,
+# secrets, the audit log and the conversations.
+FORBIDDEN_READS = (
+    "users",
+    "user_roles",
+    "user_identities",
+    "user_activation_tokens",
+    "password_reset_tokens",
+    "groups",
+    "sessions",
+    "mail_settings",
+    "data_source_credentials",
+    "embeddings",
+    "message_citations",
+    "knowledge_base_access",
+    "document_chunks",
+    "secret_references",
+    "audit_logs",
+    "conversations",
+    "messages",
+    "assistants",
+    "ai_providers",
+)
+
+
+@pytest.mark.parametrize("table", FORBIDDEN_READS)
+async def test_the_ingestion_role_cannot_read_accounts_access_or_chunks(
+    owner: AsyncEngine, ingestion: AsyncEngine, table: str
+) -> None:
+    exists = await run(owner, "SELECT to_regclass(:t) IS NOT NULL", t=f"public.{table}")
+    if exists != [(True,)]:
+        pytest.skip(f"no table {table} in this schema")
+    # The table name comes from FORBIDDEN_READS above, not from input.
+    assert await denied(ingestion, f"SELECT 1 FROM {table} LIMIT 1")  # noqa: S608
+
+
+async def test_the_ingestion_role_cannot_grant_access_or_write_chunks(ingestion: AsyncEngine) -> None:
+    assert await denied(
+        ingestion,
+        "INSERT INTO knowledge_base_access (id, knowledge_base_id, principal_type, user_id, access_level) "
+        "VALUES (gen_random_uuid(), gen_random_uuid(), 'user', gen_random_uuid(), 'manage')",
+    )
+    assert await denied(ingestion, "DELETE FROM document_chunks")
+    assert await denied(ingestion, "INSERT INTO documents (id) VALUES (gen_random_uuid())")
+    assert await denied(ingestion, "DELETE FROM ingestion_jobs")
+    assert await denied(ingestion, "UPDATE knowledge_bases SET name = 'x'")
+    # Only the status columns of the extract phase: not the document's source, name or stored file.
+    assert await denied(ingestion, "UPDATE documents SET data_source_id = NULL")
+    assert await denied(ingestion, "UPDATE documents SET deleted_at = now()")
+    assert await denied(ingestion, "UPDATE document_versions SET storage_key = 'x'")
+    assert await denied(ingestion, "CREATE TABLE stolen (id int)")
+    await run(ingestion, "SELECT count(*) FROM ingestion_jobs")  # what it needs stays allowed
+    await run(ingestion, "UPDATE documents SET updated_at = updated_at WHERE false")
+
+
+async def test_grant_ingestion_is_exactly_the_listed_privileges_and_idempotent(
+    owner: AsyncEngine, role: str, ingest_role: str
+) -> None:
+    await run(owner, f'GRANT SELECT ON users TO "{ingest_role}"')  # a manual change is undone
+    for _ in range(2):
+        report = await grant_ingestion(owner, ingest_role, runtime_role=role)
+    assert set(report.restricted) == set(INGESTION_PRIVILEGES)
+    assert await privileges(owner, ingest_role, "users") == set()
+    assert await privileges(owner, ingest_role, "knowledge_bases") == {"SELECT"}
+    rows = await run(
+        owner,
+        "SELECT DISTINCT table_name FROM information_schema.role_table_grants "
+        "WHERE grantee = :role AND table_schema = 'public'",
+        role=ingest_role,
+    )
+    assert {row[0] for row in rows} <= set(INGESTION_PRIVILEGES)
+
+
+async def test_grant_ingestion_refuses_the_runtime_role_and_a_missing_role(
+    owner: AsyncEngine, role: str
+) -> None:
+    with pytest.raises(RuntimeRoleError, match="runtime role"):
+        await grant_ingestion(owner, role, runtime_role=role)
+    with pytest.raises(RuntimeRoleError):
+        await grant_ingestion(owner, "plummy_no_such_role", runtime_role=role)
+
+
+async def test_inspect_role_tells_the_ingestion_role_apart(
+    runtime: AsyncEngine, ingestion: AsyncEngine
+) -> None:
+    runtime_status = await inspect_role(runtime)
+    ingestion_status = await inspect_role(ingestion)
+    assert runtime_status is not None
+    assert ingestion_status is not None
+    assert runtime_status.separated
+    assert not runtime_status.ingestion_only
+    assert ingestion_status.separated
+    assert ingestion_status.ingestion_only
+
+
+async def test_production_worker_ingestion_refuses_the_runtime_role(
+    runtime: AsyncEngine, ingestion: AsyncEngine, migrated_database_url: str
+) -> None:
+    production = make_settings(
+        app_env="production",
+        database_url=migrated_database_url,
+        process_role="ingestion",
+        session_cookie_secure=True,
+    )
+    with pytest.raises(ConfigurationError, match="ingestion role"):
+        await check_database_role(production, runtime)
+    await check_database_role(production, ingestion)  # its own role: starts
+    scheduler = make_settings(
+        app_env="production",
+        database_url=migrated_database_url,
+        process_role="scheduler",
+        session_cookie_secure=True,
+    )
+    await check_database_role(scheduler, runtime)  # the other services keep the runtime role
+
+
+async def test_outside_production_worker_ingestion_with_the_runtime_role_only_warns(
+    runtime: AsyncEngine, ingestion: AsyncEngine, migrated_database_url: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    development = make_settings(
+        app_env="development", database_url=migrated_database_url, process_role="ingestion"
+    )
+    with caplog.at_level(logging.WARNING, logger="plummy"):
+        await check_database_role(development, runtime)
+    assert "ingestion role" in caplog.text
+
+
+def test_the_ingestion_role_name_is_validated() -> None:
+    with pytest.raises(ConfigurationError, match="DATABASE_INGESTION_ROLE"):
+        make_settings(database_ingestion_role='bad"role')
+    assert make_settings(database_ingestion_role="plummy_ingest").database_ingestion_role == "plummy_ingest"
 
 
 # --- audit retention -------------------------------------------------------------------------------------

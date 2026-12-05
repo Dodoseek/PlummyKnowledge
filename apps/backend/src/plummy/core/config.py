@@ -189,6 +189,10 @@ class Settings(BaseSettings):
     # Runtime role of the services (ADR-024): `migrate` runs as the schema owner and grants this role its
     # privileges (`python -m plummy.cli db grant-runtime`). Needed by that command only.
     database_runtime_role: str | None = None
+    # Role of worker-ingestion (ADR-033): read access to the extract phase's tables and updates of their
+    # status columns only. When set, `db grant-runtime` also resets its privileges; a missing role stops
+    # `migrate`.
+    database_ingestion_role: str | None = None
     # Audit records older than this are deleted by `maintenance prune-audit` (schema owner role, ADR-024 §6).
     audit_retention_days: int = Field(default=365, ge=MIN_AUDIT_RETENTION_DAYS, le=36500)
     # AI usage events and their daily sums older than these are deleted by `maintenance prune-usage`
@@ -312,7 +316,7 @@ class Settings(BaseSettings):
             raise ValueError("must include a host and a database name")
         return value
 
-    @field_validator("database_runtime_role")
+    @field_validator("database_runtime_role", "database_ingestion_role")
     @classmethod
     def _check_database_runtime_role(cls, value: str | None) -> str | None:
         if value is not None and not _ROLE_NAME.fullmatch(value):

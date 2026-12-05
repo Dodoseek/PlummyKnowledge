@@ -64,10 +64,48 @@ for container in $(docker compose ps -aq); do
 done
 psql_su() { docker compose exec -T postgres psql -X -U postgres -d "${PLUMMY_DB_NAME:-plummy}" -Atc "$1"; }
 runtime=${PLUMMY_DB_RUNTIME_USER:-plummy_app}
+ingestion=${PLUMMY_DB_INGESTION_USER:-plummy_ingest}
 users=$(psql_su "SELECT DISTINCT usename FROM pg_stat_activity
-  WHERE datname = current_database() AND application_name LIKE 'plummy-%' ORDER BY 1")
+  WHERE datname = current_database() AND application_name LIKE 'plummy-%'
+  AND application_name NOT LIKE 'plummy-worker-ingestion%' AND application_name NOT LIKE 'plummy-ingestion-%'
+  ORDER BY 1")
 if [ "$users" != "$runtime" ]; then
   echo "FAILED: service connections use the roles: $(echo "$users" | tr '\n' ' ')" >&2
+  status=1
+fi
+
+echo "- worker-ingestion has only its own database role and Redis user (ADR-033)"
+mounts=$(docker inspect -f '{{range .Mounts}}{{.Destination}} {{end}}' "$(docker compose ps -q worker-ingestion)")
+for secret in database_url redis_url migration_database_url keyring.json secret_key; do
+  case " $mounts " in
+    *" /run/secrets/$secret "*) echo "FAILED: worker-ingestion has the secret $secret" >&2; status=1 ;;
+  esac
+done
+users=$(psql_su "SELECT DISTINCT usename FROM pg_stat_activity
+  WHERE datname = current_database() AND (application_name LIKE 'plummy-worker-ingestion%'
+  OR application_name LIKE 'plummy-ingestion-%') ORDER BY 1")
+if [ -n "$users" ] && [ "$users" != "$ingestion" ]; then
+  echo "FAILED: worker-ingestion connects with the roles: $(echo "$users" | tr '\n' ' ')" >&2
+  status=1
+fi
+grants=$(psql_su "SELECT has_table_privilege('$ingestion', 'users', 'SELECT')
+  OR has_table_privilege('$ingestion', 'knowledge_base_access', 'INSERT')
+  OR has_table_privilege('$ingestion', 'document_chunks', 'SELECT')
+  OR has_table_privilege('$ingestion', 'sessions', 'SELECT')")
+if [ "$grants" != "f" ]; then
+  echo "FAILED: the ingestion role can read accounts or chunks, or grant access" >&2
+  status=1
+fi
+denied=$(docker compose exec -T worker-ingestion python -c '
+import os, redis
+r = redis.Redis.from_url(open(os.environ["REDIS_URL_FILE"]).read().strip())
+try:
+    r.get("plummy:rl:smoke")
+except redis.exceptions.NoPermissionError:
+    print("denied")
+')
+if [ "$denied" != denied ]; then
+  echo "FAILED: the Redis user of worker-ingestion can read keys outside the Celery namespace" >&2
   status=1
 fi
 audit=$(psql_su "SELECT has_table_privilege('$runtime', 'audit_logs', 'UPDATE')

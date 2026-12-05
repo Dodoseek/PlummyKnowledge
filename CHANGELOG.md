@@ -205,6 +205,17 @@ separately.
   of relying on the defaults of the multipart parser, and requires `python-multipart` 0.0.34 or later. A part
   with more or longer headers is refused with `422 malformed_multipart` before anything is stored
   (docs/audit/SECURITY_AUDIT.md, SEC-01).
+- `worker-ingestion`, which parses untrusted files, connects with its own database role `plummy_ingest` and its own
+  Redis user `ingestion` ([ADR-033](docs/adr/0033-ingestion-database-role-and-redis-user.md), SEC-02). The role
+  reads only the tables of the extract phase and updates their status columns: no accounts, sessions, access
+  grants, chunks, secrets or audit log. The Redis user reaches only the Celery keys, without administrative or
+  key-listing commands. `migrate` grants the role its privileges with `db grant-runtime` when
+  `DATABASE_INGESTION_ROLE` is set. In production `worker-ingestion` refuses to start with a role that can read
+  `users`. The container no longer mounts `database_url` or `redis_url`. **Upgrade:** once, after a backup, run
+  `sudo sh deploy/prod/init-secrets.sh` and then `sudo sh deploy/scripts/split-db-roles.sh` before
+  `docker compose … up`. The first creates the new secrets and adds the Redis user to `redis_conf`; the second
+  creates the role. With an external PostgreSQL, run the SQL of DEPLOYMENT.md §6.1. A development volume created
+  before this change gets the role from the same script, or it can be recreated.
 
 ## [1.1.0] - 2026-12-03
 

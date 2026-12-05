@@ -55,10 +55,15 @@ SEPARATED_ROLE_REQUIRED = (
     "UPDATE/DELETE on audit_logs): the services must connect with the runtime role "
     "(ADR-024, DEPLOYMENT.md §6.1)"
 )
+INGESTION_ROLE_REQUIRED = (
+    "worker-ingestion parses untrusted files but its database role can read user accounts: it must "
+    "connect with the ingestion role (ADR-033, DEPLOYMENT.md §6.1)"
+)
 
 
 async def check_database_role(settings: Settings, engine: AsyncEngine) -> None:
-    """ADR-024 §4: a service must not run with a role that can rewrite the audit log.
+    """ADR-024 §4: a service must not run with a role that can rewrite the audit log; ADR-033:
+    worker-ingestion must not run with a role that can read user accounts.
 
     Production refuses to start; elsewhere a warning. ``migrate`` is the owner by design. A database that is
     not reachable or not migrated yet is left to readiness.
@@ -70,11 +75,18 @@ async def check_database_role(settings: Settings, engine: AsyncEngine) -> None:
     except DATABASE_UNAVAILABLE_ERRORS:
         logger.warning("database role not checked: database unavailable")
         return
-    if status is None or status.separated:
+    if status is None:
+        return
+    problem = None
+    if not status.separated:
+        problem = SEPARATED_ROLE_REQUIRED
+    elif settings.process_role is ProcessRole.INGESTION and not status.ingestion_only:
+        problem = INGESTION_ROLE_REQUIRED
+    if problem is None:
         return
     if settings.is_production:
-        raise ConfigurationError(SEPARATED_ROLE_REQUIRED)
-    logger.warning("%s (allowed outside production)", SEPARATED_ROLE_REQUIRED)
+        raise ConfigurationError(problem)
+    logger.warning("%s (allowed outside production)", problem)
 
 
 async def _check_database_role_once(settings: Settings) -> None:

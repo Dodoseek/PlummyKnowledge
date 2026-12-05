@@ -3,6 +3,8 @@
 - **Status:** Accepted
 - **Date:** 2026-11-27
 - **Amends:** [ADR-011](0011-database-roles-and-extensions.md) §3 (роли) и пункт «Отложено»
+- **Amended by:** [ADR-033](0033-ingestion-database-role-and-redis-user.md) — третья роль `plummy_ingest` для
+  `worker-ingestion`; `db grant-runtime` выдаёт права и ей
 
 ## Context
 

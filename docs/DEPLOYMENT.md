@@ -34,13 +34,17 @@
   [ADR-024](adr/0024-database-owner-and-runtime-roles.md)): суперпользователь `postgres` (`POSTGRES_PASSWORD`)
   используется только init-скриптом `deploy/postgres/initdb` при создании volume. Скрипт создаёт владельца схемы
   `PLUMMY_DB_USER` (без `SUPERUSER`; `CREATEDB` — только для integration-тестов) и его БД `PLUMMY_DB_NAME`,
-  runtime-роль `PLUMMY_DB_RUNTIME_USER` (`plummy_app`, без собственных прав) и устанавливает расширения из
+  runtime-роль `PLUMMY_DB_RUNTIME_USER` (`plummy_app`, без собственных прав), роль разбора документов
+  `PLUMMY_DB_INGESTION_USER` (`plummy_ingest`, [ADR-033](adr/0033-ingestion-database-role-and-redis-user.md)) и устанавливает расширения из
   `deploy/postgres/extensions.sql`. `migrate` подключается владельцем и выдаёт runtime-роли права
-  (`db grant-runtime`); `backend` и workers — под runtime-ролью. Integration-тесты создают и мигрируют БД владельцем
+  (`db grant-runtime`, вместе с ролью `plummy_ingest`); `backend` и workers — под runtime-ролью, `worker-ingestion`
+  — под `plummy_ingest`. Integration-тесты создают и мигрируют БД владельцем
   (`TEST_OWNER_DATABASE_URL` у `backend`, только dev), а приложение в тестах работает под runtime-ролью. Volume,
   созданный до ADR-024, получает runtime-роль командой
   `COMPOSE_FILE=compose.yaml PLUMMY_DB_RUNTIME_PASSWORD_FILE=<файл с plummy_app_dev_password> sh deploy/scripts/split-db-roles.sh`
-  или пересоздаётся (`docker compose down -v`).
+  или пересоздаётся (`docker compose down -v`). Volume, созданный до ADR-033, так же получает роль `plummy_ingest`
+  (скрипт создаёт недостающие роли; для dev задать ещё `PLUMMY_DB_INGESTION_PASSWORD_FILE=<файл с
+  plummy_ingest_dev_password>`) — иначе `migrate` останавливается с ошибкой «role does not exist».
 - `backend` (dev) перед `uvicorn --reload` выполняет `python -m plummy.check_config`: при невалидной конфигурации
   контейнер завершается с кодом 1 и не перезапускается (как `prod`-таргет).
 - Volumes: `postgres-data`, `redis-data`, `bootstrap-data` (файл setup token; монтируется только в `migrate`, не в
@@ -326,7 +330,8 @@ docker compose -f compose.prod.yaml --env-file deploy/prod/.env run --rm migrate
 ### 6.1 PostgreSQL: роли и расширения (ADR-011, ADR-024, реализовано)
 
 Выполняется администратором БД **до** первого запуска `migrate`. Ни приложение, ни миграции не получают прав
-суперпользователя. Ролей две ([ADR-024](adr/0024-database-owner-and-runtime-roles.md)):
+суперпользователя. Ролей три ([ADR-024](adr/0024-database-owner-and-runtime-roles.md),
+[ADR-033](adr/0033-ingestion-database-role-and-redis-user.md)):
 
 - **владелец схемы** (`PLUMMY_DB_USER`, по умолчанию `plummy`) — владеет БД и таблицами; под ним работают только
   `migrate`, backup/restore и `maintenance prune-audit`;
@@ -334,7 +339,12 @@ docker compose -f compose.prod.yaml --env-file deploy/prod/.env run --rm migrate
   `audit_logs` только `SELECT`/`INSERT`, без DDL, `TRUNCATE` и `TEMPORARY`. Права выдаёт `migrate` после каждого
   `alembic upgrade` (`python -m plummy.cli db grant-runtime`): команда сбрасывает их к списку ADR-024 §2, в том числе
   после restore и новых ревизий. В production API и workers отказываются стартовать, если их роль может изменить
-  журнал аудита.
+  журнал аудита;
+- **роль разбора документов** (`PLUMMY_DB_INGESTION_USER`, по умолчанию `plummy_ingest`) — только `worker-ingestion`:
+  чтение `ingestion_jobs`, `documents`, `document_versions`, `data_sources`, `knowledge_bases`,
+  `knowledge_base_sources` и обновление их столбцов состояния; ни учётных записей, ни прав доступа, ни чанков.
+  Права выдаёт та же команда, если у `migrate` задан `DATABASE_INGESTION_ROLE`. В production `worker-ingestion` не
+  стартует, если его роль может читать `users`.
 
 `compose.prod.yaml` делает всё это сам (`deploy/prod/postgres-initdb`). Для внешнего или управляемого PostgreSQL:
 
@@ -345,9 +355,12 @@ docker compose -f compose.prod.yaml --env-file deploy/prod/.env run --rm migrate
      NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
    CREATE ROLE plummy_app LOGIN PASSWORD '<из менеджера секретов>'
      NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT;
+   CREATE ROLE plummy_ingest LOGIN PASSWORD '<из менеджера секретов>'
+     NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT;
    CREATE DATABASE plummy OWNER plummy;
    REVOKE ALL ON DATABASE plummy FROM PUBLIC;
    GRANT CONNECT ON DATABASE plummy TO plummy_app;
+   GRANT CONNECT ON DATABASE plummy TO plummy_ingest;
    ```
 
    `plummy_app` не должна входить в роль `plummy` (`GRANT plummy TO plummy_app` запрещён): `db grant-runtime` это
@@ -359,8 +372,9 @@ docker compose -f compose.prod.yaml --env-file deploy/prod/.env run --rm migrate
    ```
 
    В управляемых сервисах сначала разрешить расширения `vector` и `citext` в настройках провайдера.
-3. `migrate`: `DATABASE_URL_FILE` с ролью `plummy` и `DATABASE_RUNTIME_ROLE=plummy_app`. Остальным сервисам —
-   `DATABASE_URL_FILE` с ролью `plummy_app`. Учётные данные администратора в окружение приложения не передаются.
+3. `migrate`: `DATABASE_URL_FILE` с ролью `plummy`, `DATABASE_RUNTIME_ROLE=plummy_app` и
+   `DATABASE_INGESTION_ROLE=plummy_ingest`. `worker-ingestion` — `DATABASE_URL_FILE` с ролью `plummy_ingest`,
+   остальным сервисам — с ролью `plummy_app`. Учётные данные администратора в окружение приложения не передаются.
 4. Запустить `migrate`. Если расширения не установлены, ревизия `0001` завершается ошибкой со списком недостающих
    расширений и ссылкой на `extensions.sql`; если нет runtime-роли — `db grant-runtime` завершается ошибкой со
    ссылкой на этот раздел. В обоих случаях сервисы не стартуют.
@@ -371,6 +385,14 @@ docker compose -f compose.prod.yaml --env-file deploy/prod/.env run --rm migrate
 runtime-роль суперпользователем контейнера `postgres` через локальный сокет; повтор безопасен) → `docker compose …
 up -d --build --wait`. Для внешнего PostgreSQL вместо скрипта выполнить `CREATE ROLE plummy_app …`, `REVOKE` и
 `GRANT CONNECT` из п.1. С 1.0.0 обновление с версий до 0.5.0 — через 0.5.0 ([ADR-025](adr/0025-semver-and-contract-stability.md) §4).
+
+**Обновление инсталляции, созданной до ADR-033** (роль разбора документов и пользователь Redis `ingestion`), —
+однократно: backup (§10) → `sudo sh deploy/prod/init-secrets.sh` (создаёт `db_ingestion_password`,
+`ingestion_database_url`, `redis_ingestion_password`, `ingestion_redis_url` и переписывает `redis_conf` с
+пользователем `ingestion`) → `sudo sh deploy/scripts/split-db-roles.sh` (создаёт `plummy_ingest`) → `docker compose
+… up -d --build --wait` (Redis перечитывает `redis_conf` при пересоздании контейнера). Для внешнего PostgreSQL —
+`CREATE ROLE plummy_ingest …` и `GRANT CONNECT` из п.1; для внешнего Redis — строка ACL из
+[ADR-033](adr/0033-ingestion-database-role-and-redis-user.md) §3 и свой `ingestion_redis_url`.
 
 **Retention журнала аудита** (1 год, `AUDIT_RETENTION_DAYS`) — задача хоста, не `scheduler`: удалять записи
 может только владелец схемы. Пример systemd timer (или строка cron с той же командой):

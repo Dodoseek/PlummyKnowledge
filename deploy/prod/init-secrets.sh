@@ -26,6 +26,7 @@ fi
 
 DB_USER=${PLUMMY_DB_USER:-plummy}
 DB_RUNTIME_USER=${PLUMMY_DB_RUNTIME_USER:-plummy_app}
+DB_INGESTION_USER=${PLUMMY_DB_INGESTION_USER:-plummy_ingest}
 DB_NAME=${PLUMMY_DB_NAME:-plummy}
 
 random() { # URL-safe random string of $1 bytes of entropy
@@ -60,6 +61,8 @@ write postgres_password $POSTGRES_UID "$(random 32)"
 # Two database roles (ADR-024): the schema owner for migrate only, the runtime role for the services.
 write db_password $POSTGRES_UID "$(random 32)"
 write db_runtime_password $POSTGRES_UID "$(random 32)"
+# The document parser's own role (ADR-033): only the tables of the extract phase.
+write db_ingestion_password $POSTGRES_UID "$(random 32)"
 # Before 0.5.0 database_url was the owner's connection: it becomes migration_database_url.
 if [ -e "$DIR/database_url" ] && [ ! -e "$DIR/migration_database_url" ] \
   && grep -q "^postgresql+asyncpg://$DB_USER:" "$DIR/database_url"; then
@@ -69,9 +72,24 @@ fi
 write migration_database_url $APP_UID "postgresql+asyncpg://$DB_USER:$(value db_password)@postgres:5432/$DB_NAME"
 write database_url $APP_UID \
   "postgresql+asyncpg://$DB_RUNTIME_USER:$(value db_runtime_password)@postgres:5432/$DB_NAME"
+write ingestion_database_url $APP_UID \
+  "postgresql+asyncpg://$DB_INGESTION_USER:$(value db_ingestion_password)@postgres:5432/$DB_NAME"
 write redis_password 0 "$(random 32)"
 write redis_url $APP_UID "redis://:$(value redis_password)@redis:6379/0"
-write redis_conf $REDIS_UID "$(printf 'requirepass %s\nappendonly yes\nsave ""\nprotected-mode yes\n' "$(value redis_password)")"
+# worker-ingestion's Redis user (ADR-033): the Celery keys only, no administrative or key-listing commands.
+write redis_ingestion_password 0 "$(random 32)"
+write ingestion_redis_url $APP_UID "redis://ingestion:$(value redis_ingestion_password)@redis:6379/0"
+redis_conf() {
+  printf 'requirepass %s\nappendonly yes\nsave ""\nprotected-mode yes\n' "$(value redis_password)"
+  printf 'user ingestion on >%s resetkeys ~plummy:celery:* resetchannels &* nocommands +@all -@dangerous\n' \
+    "$(value redis_ingestion_password)"
+}
+# A redis_conf from before ADR-033 has no ingestion user: written again from the same passwords.
+if [ -e "$DIR/redis_conf" ] && ! grep -q '^user ingestion ' "$DIR/redis_conf"; then
+  rm -f "$DIR/redis_conf"
+  echo "rewrote   secrets/redis_conf (Redis user of worker-ingestion, ADR-033)"
+fi
+write redis_conf $REDIS_UID "$(redis_conf)"
 write secret_key $APP_UID "$(random 48)"
 write keyring.json $APP_UID "$(printf '{"primary": "k1", "keys": {"k1": "%s"}}' "$(random 32)")"
 # Bundled S3 server (profile s3): the root key administers it; the application key owns only its bucket.

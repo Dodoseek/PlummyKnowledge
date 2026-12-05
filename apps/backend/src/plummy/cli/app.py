@@ -74,7 +74,7 @@ from plummy.core.config import ConfigurationError, Settings, get_settings
 from plummy.domain.secrets import is_valid_key_id
 from plummy.infrastructure.db.engine import create_engine
 from plummy.infrastructure.db.errors import DATABASE_UNAVAILABLE_ERRORS
-from plummy.infrastructure.db.roles import RuntimeRoleError, grant_runtime
+from plummy.infrastructure.db.roles import RuntimeRoleError, grant_ingestion, grant_runtime
 from plummy.infrastructure.security.secret_cipher import (
     KeyRingError,
     create_keyring_file,
@@ -188,7 +188,8 @@ def _parser() -> argparse.ArgumentParser:
     database = groups.add_parser("db", help="database roles (ADR-024)")
     database_commands = database.add_subparsers(dest="command", required=True)
     database_commands.add_parser(
-        "grant-runtime", help="reset the privileges of DATABASE_RUNTIME_ROLE; run by migrate after upgrades"
+        "grant-runtime",
+        help="reset the privileges of DATABASE_RUNTIME_ROLE (and DATABASE_INGESTION_ROLE); run by migrate",
     )
     oidc = groups.add_parser("oidc", help="sign-in through the identity provider (ADR-026)")
     oidc.add_subparsers(dest="command", required=True).add_parser(
@@ -507,6 +508,9 @@ async def _grant_runtime(settings: Settings, out: TextIO) -> None:
     engine = create_engine(settings, application_name="plummy-migrate")
     try:
         report = await grant_runtime(engine, role)
+        ingestion = None
+        if settings.database_ingestion_role is not None:
+            ingestion = await grant_ingestion(engine, settings.database_ingestion_role, runtime_role=role)
     except RuntimeRoleError as exc:
         raise CliError(str(exc)) from None
     finally:
@@ -516,6 +520,11 @@ async def _grant_runtime(settings: Settings, out: TextIO) -> None:
         f"restricted on {', '.join(report.restricted) or 'none'}",
         file=out,
     )
+    if ingestion is not None:
+        print(
+            f"Privileges of {ingestion.role}: the extract phase only ({', '.join(ingestion.restricted)})",
+            file=out,
+        )
 
 
 async def _oidc_check(settings: Settings, out: TextIO) -> None:

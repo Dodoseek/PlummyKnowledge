@@ -141,7 +141,9 @@ services:
       PLUMMY_DB_PASSWORD_FILE: /run/secrets/db_password
       PLUMMY_DB_RUNTIME_USER: ${PLUMMY_DB_RUNTIME_USER:-plummy_app}
       PLUMMY_DB_RUNTIME_PASSWORD_FILE: /run/secrets/db_runtime_password
-    secrets: [postgres_password, db_password, db_runtime_password]
+      PLUMMY_DB_INGESTION_USER: ${PLUMMY_DB_INGESTION_USER:-plummy_ingest}
+      PLUMMY_DB_INGESTION_PASSWORD_FILE: /run/secrets/db_ingestion_password
+    secrets: [postgres_password, db_password, db_runtime_password, db_ingestion_password]
     volumes:
       - postgres-data:/var/lib/postgresql/data
       - ./deploy/prod/postgres-initdb:/docker-entrypoint-initdb.d:ro
@@ -240,8 +242,8 @@ services:
         condition: service_healthy
     restart: "no"
 
-  # One-shot: migrations, the runtime role's privileges (ADR-024 §2), then the setup token while the instance
-  # is not initialized (ADR-006). The only service with the schema owner's credentials; no key ring,
+  # One-shot: migrations, the privileges of the runtime and ingestion roles (ADR-024 §2, ADR-033), then the
+  # setup token while the instance is not initialized (ADR-006). The only service with the schema owner's credentials; no key ring,
   # SECRET_KEY or storage access. Also runs the audit retention from the host's timer (DEPLOYMENT.md §6.1):
   #   docker compose run --rm migrate python -m plummy.cli maintenance prune-audit
   migrate:
@@ -257,6 +259,7 @@ services:
       PROCESS_ROLE: migrate
       DATABASE_URL_FILE: /run/secrets/migration_database_url
       DATABASE_RUNTIME_ROLE: ${PLUMMY_DB_RUNTIME_USER:-plummy_app}
+      DATABASE_INGESTION_ROLE: ${PLUMMY_DB_INGESTION_USER:-plummy_ingest}
       AUDIT_RETENTION_DAYS: ${AUDIT_RETENTION_DAYS:-365}
       USAGE_EVENTS_RETENTION_DAYS: ${USAGE_EVENTS_RETENTION_DAYS:-400}
       USAGE_ROLLUPS_RETENTION_DAYS: ${USAGE_ROLLUPS_RETENTION_DAYS:-1830}
@@ -388,7 +391,11 @@ services:
       <<: [*common-env, *storage-env]
       PROCESS_ROLE: ingestion
       HOME: /tmp
-    secrets: [database_url, redis_url, s3_access_key_id, s3_secret_access_key]
+      # Its own database role and Redis user (ADR-033): a parser exploit reaches neither accounts, access grants
+      # and chunks nor the other Redis keys.
+      DATABASE_URL_FILE: /run/secrets/ingestion_database_url
+      REDIS_URL_FILE: /run/secrets/ingestion_redis_url
+    secrets: [ingestion_database_url, ingestion_redis_url, s3_access_key_id, s3_secret_access_key]
     configs:
       - source: plummy_toml
         target: /run/configs/plummy.toml
@@ -459,9 +466,13 @@ secrets:
   postgres_password: {file: ./deploy/prod/secrets/postgres_password}
   db_password: {file: ./deploy/prod/secrets/db_password}
   db_runtime_password: {file: ./deploy/prod/secrets/db_runtime_password}
+  db_ingestion_password: {file: ./deploy/prod/secrets/db_ingestion_password}
   # The services connect as the runtime role; only migrate gets the schema owner (ADR-024 §3).
   database_url: {file: ./deploy/prod/secrets/database_url}
   migration_database_url: {file: ./deploy/prod/secrets/migration_database_url}
+  # worker-ingestion only (ADR-033).
+  ingestion_database_url: {file: ./deploy/prod/secrets/ingestion_database_url}
+  ingestion_redis_url: {file: ./deploy/prod/secrets/ingestion_redis_url}
   redis_conf: {file: ./deploy/prod/secrets/redis_conf}
   redis_url: {file: ./deploy/prod/secrets/redis_url}
   secret_key: {file: ./deploy/prod/secrets/secret_key}

@@ -343,12 +343,16 @@ docker compose run --rm migrate python -m plummy.cli secrets generate-key   # н
 ```
 
 Роли БД ([ADR-024](docs/adr/0024-database-owner-and-runtime-roles.md); `migrate` — владелец схемы, остальные
-сервисы — runtime-роль):
+сервисы — runtime-роль; `worker-ingestion` — роль `plummy_ingest` и пользователь Redis `ingestion`,
+[ADR-033](docs/adr/0033-ingestion-database-role-and-redis-user.md)):
 
 ```bash
 docker compose run --rm migrate python -m plummy.cli db grant-runtime                  # права runtime-роли (migrate делает сам)
 docker compose run --rm migrate python -m plummy.cli maintenance prune-audit --dry-run # retention audit (таймер хоста)
-sh deploy/scripts/split-db-roles.sh                                                    # однократно для БД до 0.5.0
+sh deploy/scripts/split-db-roles.sh                                                    # однократно для БД до 0.5.0 / ADR-033
+# dev-volume до ADR-033 (иначе migrate: role "plummy_ingest" does not exist):
+printf plummy_app_dev_password > /tmp/rt; printf plummy_ingest_dev_password > /tmp/ig
+COMPOSE_FILE=compose.yaml PLUMMY_DB_RUNTIME_PASSWORD_FILE=/tmp/rt PLUMMY_DB_INGESTION_PASSWORD_FILE=/tmp/ig sh deploy/scripts/split-db-roles.sh
 ```
 
 Живые contract tests провайдеров (тратят токены, в CI не запускаются; в `apps/backend`):
