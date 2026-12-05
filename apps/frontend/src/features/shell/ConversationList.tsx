@@ -116,6 +116,7 @@ function ConversationRow({
         py={2}
         fontSize="sm"
         fontWeight={active ? 700 : 400}
+        color="fg.default"
         display="block"
         whiteSpace="nowrap"
         overflow="hidden"
@@ -141,7 +142,7 @@ function ConversationRow({
         />
         <MenuList minW="160px">
           <MenuItem onClick={onRename}>{t('common.rename')}</MenuItem>
-          <MenuItem onClick={onDelete} color="red.500">
+          <MenuItem onClick={onDelete} color="status.danger">
             {t('common.delete')}
           </MenuItem>
         </MenuList>
@@ -169,7 +170,7 @@ function DeleteDialog({
   return (
     <AlertDialog isOpen={conversation !== null} leastDestructiveRef={cancel} onClose={close} isCentered>
       <AlertDialogOverlay>
-        <AlertDialogContent borderRadius="2xl" mx={4}>
+        <AlertDialogContent>
           <AlertDialogHeader fontSize="lg">{t('chats.deleteTitle')}</AlertDialogHeader>
           <AlertDialogBody>
             <Stack spacing={3}>
@@ -184,7 +185,7 @@ function DeleteDialog({
               {t('common.cancel')}
             </Button>
             <Button
-              colorScheme="red"
+              variant="dangerSolid"
               isLoading={removal.isLoading}
               onClick={() => {
                 if (conversation === null) return;

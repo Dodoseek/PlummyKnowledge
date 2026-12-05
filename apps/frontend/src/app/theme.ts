@@ -168,7 +168,7 @@ export const theme = extendTheme({
       },
       sizes: {
         lg: { h: 'auto', minH: 12, px: 6, py: 2, fontSize: 'md' },
-        md: { h: 'auto', minH: { base: 11, md: 10 }, px: 4, py: 2, fontSize: 'sm' },
+        md: { h: 'auto', minH: { base: '44px', md: '40px' }, px: 4, py: 2, fontSize: 'sm' },
         sm: { h: 'auto', minH: { base: 10, md: 9 }, px: 3, py: 1.5, fontSize: 'sm' },
         xs: { h: 'auto', minH: 7, px: 2, py: 1, fontSize: 'xs' },
       },

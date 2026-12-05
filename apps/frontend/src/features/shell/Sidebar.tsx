@@ -56,18 +56,19 @@ export function Sidebar({ collapsed, onToggle, onNavigate, drawer = false }: Sid
 
   return (
     <Flex direction="column" h="full" minW={0}>
-      <Flex align="center" justify="space-between" pl={4} pr={2} pt={4} pb={3} gap={1}>
+      <Flex align="center" justify="space-between" px={drawer ? 4 : 3} pt={3} pb={3} gap={2}>
         <Logo />
         <IconButton
           aria-label={drawer ? t('shell.closeMenu') : t('shell.collapseSidebar')}
           icon={drawer ? <CloseIcon /> : <SidebarIcon />}
           variant="ghost"
           size="sm"
+          color="fg.muted"
           onClick={onToggle}
         />
       </Flex>
       {canChat && (
-        <Box px={3} pb={4}>
+        <Box px={drawer ? 4 : 3} pb={4}>
           <Button
             as={RouterLink}
             to="/chat"
@@ -75,7 +76,6 @@ export function Sidebar({ collapsed, onToggle, onNavigate, drawer = false }: Sid
             leftIcon={<AddIcon />}
             variant="primary"
             w="full"
-            justifyContent="flex-start"
           >
             {t('shell.newChat')}
           </Button>
@@ -84,7 +84,7 @@ export function Sidebar({ collapsed, onToggle, onNavigate, drawer = false }: Sid
       <Stack flex="1" overflowY="auto" px={2} pb={4} minH={0}>
         {canChat && <ConversationList activeId={conversationId} onNavigate={onNavigate} />}
       </Stack>
-      <Box px={2} py={3} borderTopWidth="1px" borderColor="border.subtle">
+      <Box px={drawer ? 3 : 2} py={3} borderTopWidth="1px" borderColor="border.subtle">
         <UserMenu onNavigate={onNavigate} />
       </Box>
     </Flex>

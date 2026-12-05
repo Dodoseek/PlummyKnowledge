@@ -66,8 +66,10 @@ export function ChatShell() {
             as="header"
             align="center"
             justify="space-between"
+            gap={2}
             px={2}
-            py={2}
+            py={1}
+            bg="bg.sidebar"
             borderBottomWidth="1px"
             borderColor="border.subtle"
             flexShrink={0}
@@ -76,6 +78,7 @@ export function ChatShell() {
               aria-label={t('shell.openMenu')}
               icon={<MenuIcon />}
               variant="ghost"
+              boxSize="44px"
               onClick={drawer.onOpen}
             />
             <Logo />
@@ -86,9 +89,11 @@ export function ChatShell() {
                 aria-label={t('shell.newChat')}
                 icon={<EditIcon />}
                 variant="ghost"
+                boxSize="44px"
+                color="fg.accent"
               />
             ) : (
-              <Box w="40px" />
+              <Box w="44px" flexShrink={0} />
             )}
           </Flex>
         )}
