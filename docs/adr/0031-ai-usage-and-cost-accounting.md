@@ -101,15 +101,15 @@ OpenAI-compatible: финальный чанк; Ollama: строка `done`). П
 - **`ai_usage_events`** — одно событие на вызов провайдера: `id`, `occurred_at`, `operation`, `status`,
   `provider_id` (FK `SET NULL`), `provider_type`, `model_id` (строка — история переживает удаление модели),
   `model_config_id`, `embedding_profile_id`, `user_id`, `assistant_id`, `conversation_id`, `knowledge_base_id`,
-  `document_id`, `job_id` (все FK `SET NULL`), токены и `compute_ms` из §1, `tokens_unknown`,
-  `estimated_cost_micros bigint NULL`, `currency char(3)` (`USD`), `price_id` (FK `model_prices`, `NULL` = цены
+  `document_id`, `job_id` (все FK `SET NULL`), токены и `compute_ms` из §1, `tokens_unknown`, `error_code`
+  (типизированный код провайдера для дашборда «Ошибки», `NULL` при успехе), `estimated_cost numeric(24,12) NULL`, `currency char(3)` (`USD`), `price_id` (FK `model_prices`, `NULL` = цены
   нет), `cost_calculated_at`, `provider_request_id`, `idempotency_key` (`UNIQUE NULL`). **Никакого текста**
   запросов, ответов, документов и prompts. Индексы: `(occurred_at)` BRIN, `(provider_id, occurred_at)`,
   `(user_id, occurred_at)`, `(assistant_id, occurred_at)`.
   Привязка к KB: `query_embedding` в поиске по KB и `document_embedding` — к своей KB; `chat_answer` и
   `query_embedding` чата — к ассистенту (KB ассистента несколько, деление токенов между ними было бы выдумкой).
 - **Права runtime-роли (поправка к ADR-024):** `SELECT`, `INSERT` и `UPDATE` **только** колонок
-  `estimated_cost_micros`, `price_id`, `cost_calculated_at` (колоночный grant; `RESTRICTED_TABLES` в
+  `estimated_cost`, `price_id`, `cost_calculated_at` (колоночный grant; `RESTRICTED_TABLES` в
   `infrastructure/db/roles.py` получает поддержку списка колонок). Факты события (токены, кто, когда) неизменяемы;
   `DELETE` — только владелец схемы (retention).
 - **`model_prices`** — прайс-лист: `provider_type`, `model_id`, `match` (`exact` | `prefix`),
@@ -122,7 +122,8 @@ OpenAI-compatible: финальный чанк; Ollama: строка `done`). П
 - **`ai_usage_rollups`** — агрегаты для графиков: `granularity` (`hour` | `day`), `bucket_start`, измерения
   `provider_id`, `provider_type`, `model_id`, `operation`, `status`, `assistant_id`, `user_id`,
   `knowledge_base_id`, суммы токенов, `compute_ms`, `event_count`, `tokens_unknown_count`,
-  `priced_cost_micros`, `unpriced_input_tokens`/`unpriced_output_tokens`. Задача `usage.rollup` (beat раз в
+  `estimated_cost numeric(24,12)`, `cached_savings numeric(24,12)` (разница цены обычного и кэшированного входа),
+  `error_count`, `unpriced_input_tokens`/`unpriced_output_tokens`. Задача `usage.rollup` (beat раз в
   5 минут, очередь `maintenance`) пересчитывает окна «последние 2 часа» и «последние 2 дня» удалением и вставкой
   (события чата приходят с опозданием до таймаута генерации). Часовые строки хранятся 8 дней, дневные — до
   retention агрегатов. API берёт закрытые бакеты из rollups, а текущий час — из событий напрямую, поэтому расход
@@ -134,7 +135,7 @@ OpenAI-compatible: финальный чанк; Ollama: строка `done`). П
   `last_sync_status`, `last_error_code`, `data_complete_until` (Anthropic `data_refreshed_at`; OpenAI — начало
   текущих суток UTC).
 - **`provider_billing_costs`** — `provider_id`, `day` (UTC), `model_id NULL`, `line_item`, `token_type NULL`,
-  `scope` (проект/workspace), `amount_micros bigint`, `currency`, `fetched_at`; `UNIQUE (provider_id, day,
+  `scope` (проект/workspace), `amount numeric(24,12)`, `currency`, `fetched_at`; `UNIQUE (provider_id, day,
   line_item, token_type, scope)`. Синхронизация перезаписывает дни своего окна целиком (удаление + вставка в одной
   транзакции): провайдер досчитывает дни задним числом.
 - **Retention:** Instance Settings `USAGE_EVENTS_RETENTION_DAYS` (по умолчанию 400) и
@@ -143,20 +144,22 @@ OpenAI-compatible: финальный чанк; Ollama: строка `done`). П
 
 ### 4. Расчёт стоимости
 
-Деньги — целые **микро-единицы валюты** (`bigint`), вычисления в `Decimal`, округление `ROUND_HALF_EVEN` один раз
-на событие; float не используется.
+Деньги — `numeric(24,12)` в БД и `Decimal` в коде, **без округления при хранении**: один эмбеддинг запроса к
+дешёвой модели стоит порядка $0.00000014 и не должен превращаться в ноль. Округление — только при отображении
+(клиент); в JSON суммы передаются **строками** (`"0.000000140000"`), чтобы не терять точность в JavaScript. float не
+используется нигде, включая разбор ответов billing API.
 
 ```
 uncached = input − cached_input − cache_write          (не меньше 0)
 cost     = (uncached × input_per_mtok + cached_input × cached_input_per_mtok
-            + cache_write × cache_write_per_mtok + output × output_per_mtok) / 10⁶   → микро-USD
+            + cache_write × cache_write_per_mtok + output × output_per_mtok) / 10⁶   → USD, numeric(24,12)
 ```
 
 - OpenAI: `cache_write` = 0; reasoning-токены уже внутри `output`.
 - Anthropic: `cache_write` по цене записи 5 минут (запросы приложения кэш не задают; 1-часовой кэш — вне объёма);
   ступень Haiku 5.5 выбирается по `input_tokens` (все входные), как на странице цен.
 - Нет цены у части токенов (например, у модели нет `cached_input_per_mtok`) → берётся `input_per_mtok`; нет строки
-  цены → `estimated_cost_micros = NULL`, в статистике «цена не задана».
+  цены → `estimated_cost = NULL`, в статистике «цена не задана».
 - Локальные модели (Ollama, OpenAI-compatible): встроенная цена `0` по префиксу `*` для `provider_type=ollama`;
   администратор может задать свою ставку. `compute_ms` показывается отдельно.
 - **Пересчёт:** `POST /usage/prices/recalculate {from, to}` → `202` и job `usage_recalculation` (новая таблица
@@ -186,11 +189,11 @@ cost     = (uncached × input_per_mtok + cached_input × cached_input_per_mtok
   запись allowlist не нужна; примеры `CONFIG_FILE` показывают запись для инсталляций с выходом через внутренний
   прокси.
 - OpenAI: `GET /v1/organization/costs`, `bucket_width=1d`, `group_by=line_item,project_id`, `project_ids` из
-  `scope_filter`; `amount.value` разбирается из JSON как `Decimal` (не float) и переводится в микро-доллары; модель
+  `scope_filter`; `amount.value` разбирается из JSON как `Decimal` (не float), доллары; модель
   выделяется из `line_item` («gpt-5-mini, input»), иначе `model_id = NULL`.
 - Anthropic: `GET /v1/organizations/analytics/cost` с `anthropic-beta: analytics-usage-cost-2026-08-24`,
-  `time_bucket_width=1d`, `group_by=model,token_type`, `workspace_ids` из `scope_filter`; `amount` — центы ×
-  10 000 = микро-доллары; `data_refreshed_at` → `data_complete_until`; HTTP 410 — перезапуск пагинации один раз.
+  `time_bucket_width=1d`, `group_by=model,token_type`, `workspace_ids` из `scope_filter`; `amount` — центы / 100 =
+  доллары (`Decimal`); `data_refreshed_at` → `data_complete_until`; HTTP 410 — перезапуск пагинации один раз.
   Beta-заголовок вынесен в константу; смена версии beta — правка адаптера с contract-тестом.
 - **Расписание:** beat раз в час — окно «последние 3 дня» (Anthropic — 8 дней: правки задним числом); ручная
   синхронизация `POST /providers/{id}/billing/sync` (не чаще раза в 5 минут на провайдера, `429`). Очередь —
@@ -230,9 +233,22 @@ cost     = (uncached × input_per_mtok + cached_input × cached_input_per_mtok
 | GET | `/me/usage/summary`, `/me/usage/timeseries` (если согласовано) | своя сессия | — |
 
 - Параметры: `from`, `to` — даты UTC (`to` включительно), период ≤ 400 дней (`timeseries` с `interval=hour` —
-  ≤ 7 дней); `interval` ∈ {`hour`, `day`, `week`, `month`}; `group_by` и `metric` — закрытые `Literal`; фильтры
+  ≤ 7 дней); `interval` ∈ {`auto`, `hour`, `day`, `week`, `month`}; `group_by` (`provider`, `model`, `operation`, `assistant`,
+  `user`, `knowledge_base`, `status`, `error_code`) и `metrics` — закрытые `Literal`; фильтры
   `provider_id`, `model_id`, `assistant_id`, `user_id`, `knowledge_base_id`, `operation`, `status` (повторяемые).
   Часовой пояс отображения — забота клиента; `week` начинается в понедельник UTC.
+- По макету `/admin/usage` (Stitch B5.15, ТЗ §3.8): `interval=auto` — сервер выбирает гранулярность по длине
+  периода (≤ 2 дней — `hour`, ≤ 90 — `day`, ≤ 400 — `week`) и возвращает выбранную; `compare=previous` — тот же ряд
+  за предыдущий период той же длины; `metrics=` — набор из `cost_total`, `cost_billed`, `cost_estimate`,
+  `input_tokens`, `cached_input_tokens`, `output_tokens`, `reasoning_tokens`, `requests`, `errors`, `compute_ms`,
+  `cached_savings`; у каждой денежной точки — `source` ∈ {`billed`, `estimate`, `mixed`} (сплошная или пунктирная
+  линия). `cost_total` = billed за закрытые дни + estimate за остальные (§4).
+- `breakdown` отдаёт на строку сумму за период, сумму за текущий календарный месяц, токены, спарклайн (≤ 31 точки)
+  и, если лимиты в этой фазе (вопрос §7 п.4), лимит и его заполнение — одним запросом из rollups, без N+1.
+- Дашборды макета не получают своих маршрутов: «Обзор», «Использование», «Расходы», «Кэширование промптов»
+  (`cached_input_tokens`, `cached_savings`), «Локальные модели» (фильтр `provider_type=ollama,openai_compatible`,
+  `compute_ms`), «Ошибки» (`metrics=errors`, `group_by=error_code`) — это параметры `timeseries`/`breakdown`;
+  «Качество данных» — блок полноты ниже и `GET /usage/prices?unpriced=true` (модели с событиями без цены).
 - Каждый ответ статистики содержит блок полноты: `currency`, `tokens_unknown_share`, `unpriced_token_share`,
   `billing` по провайдерам (`last_sync_at`, `data_complete_until`, `scope`, `status`).
 - `summary` — итоги периода и предыдущего периода той же длины; `breakdown` — top N (≤ 50) + «остальные»;
@@ -242,7 +258,24 @@ cost     = (uncached × input_per_mtok + cached_input × cached_input_per_mtok
 - Ошибки: `422` на неверный период/фильтр, `404` на чужие ID не требуется (фильтр по несуществующему ID даёт
   пустой результат), `409 usage_recalculation_running`, `409 billing_not_supported`, `503 secrets_not_configured`.
 
-### 9. Наблюдаемость
+### 9. Лимиты расходов (ТЗ §3.8; в этой фазе или следующей — вопрос владельцу §7 п.4)
+
+Схема событий и rollups рассчитана на лимиты уже сейчас; сами лимиты — шаг 17.8, если владелец включит их в фазу.
+
+- Таблица `usage_limits`: `scope` (`instance` | `provider` | `assistant` | `user`), `scope_id`, `period` (`month`,
+  календарный UTC), `amount numeric(24,12)`, `currency`, `mode` (`notify` | `block`), `thresholds` (по умолчанию
+  50/80/100 %), `notified_levels` за текущий месяц, `updated_by`. Маршруты `GET/POST/PATCH/DELETE /usage/limits`
+  (чтение `usage.read`, изменение `providers.manage`), audit `usage.limit.created|updated|deleted|reached`.
+- Расход для лимита — **оценка в реальном времени** (billing приходит с задержкой до суток): сумма rollups за
+  месяц + события открытого бакета; кэш в Redis на 60 с.
+- `block`: use case чата и индексации проверяет лимит **до** вызова провайдера → ошибка `usage_limit_reached`
+  (`429`, новое значение в API_CONTRACTS, SSE `error`, job индексации — `failed` с этим кодом, без повторов до
+  смены месяца или лимита). Начатый ответ не обрывается. Модели без цены лимит не расходуют — это видно в «Качестве
+  данных».
+- Уведомления: письмо администраторам через существующую очередь `mail` (ADR-028) при пересечении порога, один раз
+  на порог в месяц; без почты — только баннер в UI.
+
+### 10. Наблюдаемость
 
 Метрика и периодическое предупреждение в логе: доля событий `tokens_unknown` по `provider_type` за час (сигнал, что
 адаптер перестал получать usage). Задачи rollup и billing — в `/jobs` не попадают (служебные), их состояние — в
@@ -255,6 +288,7 @@ cost     = (uncached × input_per_mtok + cached_input × cached_input_per_mtok
 | Оценка токенов токенизатором (tiktoken и т. п.) | Нарушает главное требование: числа не от провайдера; плюс новая зависимость |
 | Только billing API, без событий | Нет разбивки по пользователям, ассистентам и KB; данные с задержкой до суток; нет у локальных моделей |
 | Только оценка, без billing API | Не видно реально начисленных денег, скидок и расходов других приложений на том же ключе |
+| Деньги в целых микро-единицах (`bigint`) | Сверхмалые суммы ($0.00000014 за эмбеддинг запроса) округлялись бы в ноль и терялись в итогах |
 | Хранить стоимость только в rollups, события без денег | Нельзя показать «по какой цене посчитано» в списке событий; пересчёт всё равно нужен |
 | Материализованное представление вместо `ai_usage_rollups` | Обновляется только целиком: 10 млн строк раз в 5 минут; окно пересчёта нельзя ограничить |
 | Писать usage в `generation_runs` и `ingestion_jobs` | Разные таблицы на каждый вид операции, embeddings чата и поиска некуда писать, агрегаты по UNION |
@@ -300,7 +334,7 @@ cost     = (uncached × input_per_mtok + cached_input × cached_input_per_mtok
 План — [DEVELOPMENT_ROADMAP.md, Фаза 17](../DEVELOPMENT_ROADMAP.md). Коммиты (ТЗ §8): 17.1 usage в портах и
 адаптерах; 17.2 миграция `0024`, запись событий, rollups, retention; 17.3 прайс-лист, расчёт, пересчёт; 17.4 API
 статистики; 17.5 billing-синхронизация и фейковые billing-серверы в `deploy/e2e`; 17.6 личная статистика (если
-согласована); 17.7 документация. Frontend (`/admin/usage`, Stitch B5.15) — отдельная задача.
+согласована); 17.7 документация; 17.8 лимиты расходов (если включены в фазу). Frontend (`/admin/usage`, Stitch B5.15) — отдельная задача.
 
 ## Related documents
 
