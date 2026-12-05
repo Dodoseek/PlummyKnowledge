@@ -118,6 +118,9 @@ export const AUDIT_ACTIONS = [
   'usage.price.updated',
   'usage.recalculate.requested',
   'usage.exported',
+  'usage.limit.created',
+  'usage.limit.updated',
+  'usage.limit.deleted',
 ] as const;
 
 export const AUDIT_TARGET_TYPES = [

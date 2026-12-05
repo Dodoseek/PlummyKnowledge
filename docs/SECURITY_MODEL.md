@@ -589,7 +589,7 @@ append-only обеспечивает runtime-роль без `UPDATE`/`DELETE` �
 | KB и документы | `kb.created`, `kb.updated`, `kb.deleted`, `kb.source.attached`, `kb.source.detached`, `kb.reindex.requested`, `document.uploaded`, `document.deleted`, `document.reindex.requested`, `document.file_opened` (открыт исходный PDF, [ADR-032](adr/0032-original-pdf-viewing.md)) |
 | Ассистенты и чат | `assistant.created`, `assistant.updated`, `assistant.deleted`, `conversation.deleted` |
 | Jobs | `job.retried`, `job.cancelled` |
-| Расход AI ([ADR-031](adr/0031-ai-usage-and-cost-accounting.md) §8; суммы и токены в details не пишутся) | `usage.price.created`, `usage.price.updated`, `usage.recalculate.requested`, `usage.exported` (период и число строк) |
+| Расход AI ([ADR-031](adr/0031-ai-usage-and-cost-accounting.md) §8; суммы и токены в details не пишутся) | `usage.price.created`, `usage.price.updated`, `usage.recalculate.requested`, `usage.exported` (период и число строк), `usage.limit.created`, `usage.limit.updated` (изменённые поля), `usage.limit.deleted` (область и ID объекта, без сумм) |
 | Обслуживание (CLI на сервере, `actor_type = system`) | `maintenance.deletions_exported`, `maintenance.deletion_reapplied` (§16.2), `maintenance.audit_pruned` (ADR-024 §6), `maintenance.usage_pruned` (ADR-031 §3) |
 | Безопасность | Отказы доступа (`outcome = denied`) на чувствительных операциях; срабатывание rate limit на login; `network.egress.denied` |
 | Опционально (открытый вопрос 4, §20) | `document.viewed`, `audit.viewed` |

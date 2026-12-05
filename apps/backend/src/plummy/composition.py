@@ -115,6 +115,13 @@ from plummy.application.mail.settings import (
 from plummy.application.maintenance.audit_retention import PruneAuditLog
 from plummy.application.maintenance.deletions import ExportDeletions, ReapplyDeletions
 from plummy.application.maintenance.objects import ExportObjects, ImportObjects
+from plummy.application.notifications import (
+    CountUnreadNotifications,
+    ListMyNotifications,
+    MarkAllNotificationsRead,
+    MarkNotificationRead,
+    Notifier,
+)
 from plummy.application.ports import (
     Clock,
     OutgoingMail,
@@ -186,6 +193,16 @@ from plummy.application.usage.billing import (
     SetBilling,
     TestBilling,
 )
+from plummy.application.usage.limits import (
+    CheckUsageLimits,
+    CreateUsageLimit,
+    DeleteUsageLimit,
+    GetMyUsageLimit,
+    ListUsageLimits,
+    UpdateUsageLimit,
+    UsageLimitGuard,
+)
+from plummy.application.usage.notice_mail import UsageMailNotices
 from plummy.application.usage.prices import (
     CreatePrice,
     GetRecalculation,
@@ -471,6 +488,22 @@ class UsageServices:
     my_summary: GetUsageSummary
     my_timeseries: GetUsageTimeseries
     my_breakdown: GetUsageBreakdown
+    my_limit: GetMyUsageLimit
+    list_limits: ListUsageLimits
+    create_limit: CreateUsageLimit
+    update_limit: UpdateUsageLimit
+    delete_limit: DeleteUsageLimit
+    notifications: NotificationServices
+
+
+@dataclass(frozen=True, slots=True)
+class NotificationServices:
+    """One's own in-app notifications (ADR-031 §9)."""
+
+    list: ListMyNotifications
+    unread: CountUnreadNotifications
+    read: MarkNotificationRead
+    read_all: MarkAllNotificationsRead
 
 
 @dataclass(frozen=True, slots=True)
@@ -600,6 +633,7 @@ async def indexing_runner(settings: Settings) -> AsyncIterator[RunIndexingJob]:
             indexes=PgVectorIndexManager(engine),
             jobs=jobs,
             usage=SqlUsageRecorder(session_factory, clock),
+            limits=UsageLimitGuard(uow, SqlUsageStats(session_factory, clock), clock),
         )
     finally:
         jobs.close()
@@ -658,9 +692,11 @@ async def billing_sync_runner(settings: Settings) -> AsyncIterator[RunBillingSyn
     engine = create_engine(settings, application_name="plummy-worker")
     uow = SqlAlchemyUnitOfWorkFactory(create_session_factory(engine))
     http = SafeHttpClient(load_egress_policy(settings), on_denied=EgressDenialAuditor(uow))
+    jobs = CeleryJobQueue(settings)
     try:
-        yield RunBillingSync(uow, clock, vault, HttpBillingGateway(http))
+        yield RunBillingSync(uow, clock, vault, HttpBillingGateway(http), notifier=Notifier(clock, jobs))
     finally:
+        jobs.close()
         await http.aclose()
         await engine.dispose()
 
@@ -701,6 +737,7 @@ async def mail_dispatcher(settings: Settings) -> AsyncIterator[DispatchMail]:
                 MailTemplate.SETUP_CODE: setup_code.execute,
                 MailTemplate.INVITATION: notices.invitation,
                 MailTemplate.EMAIL_CHANGED: notices.email_changed,
+                MailTemplate.USAGE_NOTICE: UsageMailNotices(uow, sender, public_url=settings.public_url).send,
             }
         )
     finally:
@@ -720,6 +757,7 @@ class MaintenanceServices:
     usage_recalculate: RunRecalculation
     usage_resend: ResendRecalculations
     billing_schedule: ScheduleBillingSyncs
+    usage_limits: CheckUsageLimits
 
 
 @asynccontextmanager
@@ -744,6 +782,9 @@ async def maintenance_runner(settings: Settings) -> AsyncIterator[MaintenanceSer
             usage_recalculate=RunRecalculation(uow, SqlUsageCosts(session_factory, clock), clock),
             usage_resend=ResendRecalculations(uow, jobs, clock),
             billing_schedule=ScheduleBillingSyncs(uow, jobs, clock),
+            usage_limits=CheckUsageLimits(
+                uow, SqlUsageStats(session_factory, clock), clock, Notifier(clock, jobs)
+            ),
         )
     finally:
         jobs.close()
@@ -1096,7 +1137,8 @@ def build_resources(
     gateway = HttpProviderGateway(http)
     usage = SqlUsageRecorder(session_factory, clock)
     stats = SqlUsageStats(session_factory, clock)
-    retrieve = RetrieveChunks(uow, gateway, vault, usage)
+    limits = UsageLimitGuard(uow, stats, clock)
+    retrieve = RetrieveChunks(uow, gateway, vault, usage, limits=limits)
     generation_control = RedisGenerationControl(redis)
     clients = oauth_clients(settings, http)
     connectors = source_connectors(settings, http, max_attempts=API_CONNECTOR_ATTEMPTS)
@@ -1250,6 +1292,7 @@ def build_resources(
                 clock,
                 timeout_seconds=chat_timeout,
                 usage=usage,
+                limits=limits,
             ),
             stop=StopGeneration(uow, generation_control, timeout_seconds=chat_timeout),
         ),
@@ -1303,6 +1346,17 @@ def build_resources(
             my_summary=GetUsageSummary(uow, stats, clock, personal=True),
             my_timeseries=GetUsageTimeseries(uow, stats, clock, personal=True),
             my_breakdown=GetUsageBreakdown(uow, stats, clock, personal=True),
+            my_limit=GetMyUsageLimit(uow, stats, clock),
+            list_limits=ListUsageLimits(uow, stats, clock),
+            create_limit=CreateUsageLimit(uow, stats, clock),
+            update_limit=UpdateUsageLimit(uow, stats, clock),
+            delete_limit=DeleteUsageLimit(uow),
+            notifications=NotificationServices(
+                list=ListMyNotifications(uow),
+                unread=CountUnreadNotifications(uow),
+                read=MarkNotificationRead(uow, clock),
+                read_all=MarkAllNotificationsRead(uow, clock),
+            ),
         ),
         secrets=vault,
         http=http,

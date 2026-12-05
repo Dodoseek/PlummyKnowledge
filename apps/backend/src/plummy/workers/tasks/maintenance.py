@@ -96,6 +96,7 @@ def _usage_rollup(task: Any) -> int:
 async def _rollups(services: MaintenanceServices) -> int:
     report = await services.usage_rollups.refresh_recent()
     await services.usage_resend.execute()  # recalculation jobs the broker lost
+    await services.usage_limits.execute()  # thresholds of spending limits (ADR-031 §9)
     return report.hourly_rows + report.daily_rows
 
 

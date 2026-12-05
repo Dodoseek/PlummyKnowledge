@@ -204,6 +204,15 @@ ROUTES: dict[tuple[str, str], Rule] = {
     ("GET", "/me/usage/summary"): own(),
     ("GET", "/me/usage/timeseries"): own(),
     ("GET", "/me/usage/breakdown"): own(),
+    ("GET", "/usage/limits"): perm(P.USAGE_READ),
+    ("POST", "/usage/limits"): perm(P.PROVIDERS_MANAGE),
+    ("PATCH", "/usage/limits/{limit_id}"): perm(P.PROVIDERS_MANAGE),
+    ("DELETE", "/usage/limits/{limit_id}"): perm(P.PROVIDERS_MANAGE),
+    # One's own notifications (ADR-031 §9).
+    ("GET", "/me/notifications"): own(),
+    ("GET", "/me/notifications/unread-count"): own(),
+    ("POST", "/me/notifications/read-all"): own(),
+    ("POST", "/me/notifications/{notification_id}/read"): own(),
 }
 
 # Permissions no route requires yet, with the reason; anything else unused is a mistake in the catalog.

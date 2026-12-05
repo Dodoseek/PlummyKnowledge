@@ -44,6 +44,7 @@ from plummy.infrastructure.redis.generation_control import KEY_PREFIX as CHAT_PR
 from plummy.infrastructure.redis.rate_limiter import KEY_PREFIX as LIMIT_PREFIX
 from plummy.infrastructure.storage.local import LocalFileStorage
 from tests.integration.harness import running_auth_app
+from tests.integration.spending import limit, spend
 from tests.integration.test_assistants_api import Env, create, make_env, signed_in
 from tests.integration.test_conversations_api import grant_read, problem
 from tests.integration.test_document_upload import Env as DocumentEnv
@@ -708,3 +709,32 @@ async def test_a_citation_opens_in_the_viewer_only_while_access_lasts(chat: Chat
     assert opened.json()["chunk"]["id"] == citation["chunk_id"]
     await grant_read(chat.env, chat.env.hr)  # access revoked: the citation in the history grants nothing
     problem(await chat.member.get(api), 404, "not_found")
+
+
+# --- spending limits (ADR-031 §9) ---------------------------------------------------------------------------
+
+
+async def test_a_used_up_hard_limit_refuses_the_message_before_the_stream(chat: Chat) -> None:
+    env = chat.env
+    created = await limit(env.admin, "assistant", chat.assistant, amount="1", hard=True)
+    await spend(env.harness, "1", assistant_id=chat.assistant)
+    response = await send(chat)
+    problem(response, 429, "usage_limit_reached")
+    assert response.json()["limit_scope"] == "assistant"
+    assert chat.llm.requests == []
+    [(messages,)] = await env.harness.sql("SELECT count(*) FROM messages")
+    assert messages == 0  # nothing saved
+    soft = await env.admin.patch(f"/api/v1/usage/limits/{created['id']}", json={"hard": False})
+    assert soft.status_code == 200
+    assert named(events(await send(chat)), "message_complete")
+
+
+async def test_another_users_limit_does_not_stop_the_caller(chat: Chat) -> None:
+    env = chat.env
+    [(admin_id,)] = await env.harness.sql("SELECT id FROM users WHERE email = 'admin@example.com'")
+    await limit(env.admin, "user", admin_id, amount="1", hard=True)
+    await spend(env.harness, "5", user_id=admin_id)
+    assert named(events(await send(chat)), "message_complete")
+    await limit(env.admin, "user", chat.member_id, amount="1", hard=True)
+    await spend(env.harness, "1", user_id=chat.member_id)
+    problem(await send(chat), 429, "usage_limit_reached")

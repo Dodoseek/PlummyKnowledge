@@ -34,6 +34,7 @@ from plummy.application.errors import (
     UnsupportedMediaTypeError,
     UpstreamProviderError,
     UpstreamTimeoutError,
+    UsageLimitReachedError,
 )
 from plummy.infrastructure.db.errors import DATABASE_UNAVAILABLE_ERRORS
 
@@ -150,6 +151,7 @@ _APPLICATION_STATUS: tuple[tuple[type[ApplicationError], int], ...] = (
     (UnsupportedMediaTypeError, 415),
     (InvalidInputError, 422),
     (RateLimitedError, 429),
+    (UsageLimitReachedError, 429),
     (ServiceUnavailableError, 503),
     (UpstreamTimeoutError, 504),
     (UpstreamProviderError, 502),

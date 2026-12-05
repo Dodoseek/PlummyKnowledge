@@ -68,6 +68,7 @@ from plummy.application.retrieval.model import (
 from plummy.application.retrieval.use_cases import RetrieveChunks, normalize_query, scope_of
 from plummy.application.secret_storage.vault import SecretVault
 from plummy.application.security import SecurityContext
+from plummy.application.usage.limits import UsageLimitGuard, guard
 from plummy.application.usage.model import UsageAttribution, UsageEvent
 from plummy.application.usage.recording import NullUsageRecorder, UsageRecorder, record_usage
 from plummy.core.ids import new_id
@@ -229,7 +230,9 @@ class SendMessage:
         *,
         timeout_seconds: int,
         usage: UsageRecorder | None = None,
+        limits: UsageLimitGuard | None = None,
     ) -> None:
+        self._limits = limits
         self._uow, self._retrieve, self._gateway, self._vault = uow, retrieve, gateway, vault
         self._limiter, self._control, self._clock = limiter, control, clock
         self.timeout_seconds = timeout_seconds
@@ -249,6 +252,10 @@ class SendMessage:
                 knowledge_bases = await self._knowledge_bases(uow, assistant)
                 scope = await scope_of(uow, knowledge_bases) if knowledge_bases else None
                 model = await self._model(uow, assistant)
+                # ADR-031 §9: a used-up hard limit refuses the message before anything is saved or called.
+                await guard(
+                    self._limits, provider_ids=(model[2],), assistant_id=assistant.id, user_id=context.user_id
+                )
                 await self._take_limit(context)
                 slot = await self._take_slot(context, run_id)
                 plan = await self._save_question(

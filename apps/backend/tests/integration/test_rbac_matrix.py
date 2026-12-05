@@ -87,6 +87,8 @@ BODIES: dict[tuple[str, str], dict[str, Any]] = {
     ("POST", "/usage/prices"): {"provider_type": "openai", "model_id": "matrix", "input_per_mtok": "1"},
     ("PATCH", "/usage/prices/{price_id}"): {"input_per_mtok": "1"},
     ("POST", "/usage/prices/recalculate"): {"from": "2026-01-01", "to": "2026-01-31"},
+    ("POST", "/usage/limits"): {"scope": "instance", "amount": "100"},
+    ("PATCH", "/usage/limits/{limit_id}"): {"amount": "50"},
 }
 
 PERMISSION_ROUTES = sorted(key for key, rule in ROUTES.items() if rule.access is Access.PERMISSION)

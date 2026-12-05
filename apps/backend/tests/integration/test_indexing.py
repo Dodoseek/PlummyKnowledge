@@ -34,15 +34,18 @@ from plummy.application.ai.ports import (
 from plummy.application.ingestion.indexing import RunIndexingJob
 from plummy.application.ingestion.pipeline import RunOutcome
 from plummy.application.knowledge.vector_index import EnsureVectorIndex, index_name, index_spec
+from plummy.application.usage.limits import UsageLimitGuard
 from plummy.domain.ai import EmbeddingProfile
 from plummy.infrastructure.chunking.structured import StructuredChunker
 from plummy.infrastructure.clock import SystemClock
 from plummy.infrastructure.db.engine import create_engine, create_session_factory
 from plummy.infrastructure.db.unit_of_work import SqlAlchemyUnitOfWorkFactory
 from plummy.infrastructure.db.usage import SqlUsageRecorder
+from plummy.infrastructure.db.usage_stats import SqlUsageStats
 from plummy.infrastructure.db.vector_index import PgVectorIndexManager
 from plummy.workers.app import MAINTENANCE_QUEUE, VECTOR_INDEX_TASK
 from tests.integration.harness import running_auth_app
+from tests.integration.spending import limit, spend
 from tests.integration.test_document_upload import FAKE_KEY, Env, docx_bytes, job_row, make_env, run, uploaded
 
 pytestmark = pytest.mark.integration
@@ -129,6 +132,9 @@ async def index(env: Env, job_id: str, embedder: FakeEmbedder) -> RunOutcome:
             indexes=PgVectorIndexManager(engine),
             jobs=env.harness.resources.jobs,
             usage=SqlUsageRecorder(sessions, SystemClock()),
+            limits=UsageLimitGuard(
+                SqlAlchemyUnitOfWorkFactory(sessions), SqlUsageStats(sessions, SystemClock()), SystemClock()
+            ),
         )
         return await runner.execute(UUID(job_id))
     finally:
@@ -305,6 +311,21 @@ async def test_disabled_provider_fails_the_job(env: Env) -> None:
     assert await index(env, job_id, embedder) is RunOutcome.FAILED
     assert (await job_row(env, job_id))[4] == "provider_unavailable"
     assert embedder.calls == []
+
+
+async def test_a_used_up_hard_limit_fails_the_job_without_calling_the_provider(env: Env) -> None:
+    """ADR-031 §9: failed with ``usage_limit_reached``, no retries; a soft limit lets it through."""
+    job_id, _ = await extracted(env)
+    created = await limit(env.admin, amount="1", hard=True)
+    await spend(env.harness, "1")
+    embedder = FakeEmbedder()
+    assert await index(env, job_id, embedder) is RunOutcome.FAILED
+    assert (await job_row(env, job_id))[4] == "usage_limit_reached"
+    assert embedder.calls == []
+    soft = await env.admin.patch(f"/api/v1/usage/limits/{created['id']}", json={"hard": False})
+    assert soft.status_code == 200
+    job_id, _ = await extracted(env, "other.md")
+    assert await index(env, job_id, FakeEmbedder()) is RunOutcome.SUCCEEDED
 
 
 async def test_state_is_rechecked_before_indexing(env: Env) -> None:

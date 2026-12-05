@@ -19,6 +19,7 @@ from fastapi.responses import StreamingResponse
 from plummy.api.dependencies import ResourcesDep
 from plummy.api.security import CurrentContext, client_info, require_permission
 from plummy.api.v1.common import allow_query, no_store, page_request
+from plummy.api.v1.usage.limits_router import UsageLimitResponse
 from plummy.api.v1.usage.stats_schemas import (
     ALL_METRICS,
     BreakdownResponse,
@@ -284,13 +285,26 @@ async def usage_reconciliation(
 # --- one's own usage ------------------------------------------------------------------------------------
 
 
+class MySummaryResponse(SummaryResponse):
+    """The summary of one's own usage and one's own monthly limit, if an administrator set one."""
+
+    limit: UsageLimitResponse | None
+
+
 @me_router.get(
-    "/summary", response_model=SummaryResponse, dependencies=[Depends(allow_query(*PERIOD, *MY_FILTERS))]
+    "/summary", response_model=MySummaryResponse, dependencies=[Depends(allow_query(*PERIOD, *MY_FILTERS))]
 )
 async def my_usage_summary(
     request: Request, context: CurrentContext, resources: ResourcesDep
-) -> SummaryResponse:
-    return SummaryResponse.build(await resources.usage.my_summary.execute(context, stats_request(request)))
+) -> MySummaryResponse:
+    summary = SummaryResponse.build(await resources.usage.my_summary.execute(context, stats_request(request)))
+    limit = await resources.usage.my_limit.execute(context)
+    return MySummaryResponse(
+        current=summary.current,
+        previous=summary.previous,
+        completeness=summary.completeness,
+        limit=None if limit is None else UsageLimitResponse.build(limit),
+    )
 
 
 @me_router.get(

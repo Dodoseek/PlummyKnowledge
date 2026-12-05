@@ -24,6 +24,7 @@ from plummy.application.errors import (
     RateLimitedError,
     ServiceUnavailableError,
 )
+from plummy.application.notifications import Notifier
 from plummy.application.ports import (
     Clock,
     JobQueue,
@@ -39,6 +40,7 @@ from plummy.domain.ai import AIProvider, ProviderType
 from plummy.domain.audit import ActorType, AuditAction, AuditEntry, AuditOutcome
 from plummy.domain.billing import (
     BILLING_SUPPORTED,
+    FAILURES_TO_NOTIFY,
     MAX_SCOPE_FILTER_LENGTH,
     SYNC_WINDOW_DAYS,
     BillingCost,
@@ -48,6 +50,7 @@ from plummy.domain.billing import (
 )
 from plummy.domain.identity import Permission
 from plummy.domain.secrets import SecretKind, SecretValue
+from plummy.domain.usage_limits import NotificationKind
 
 SYNC_PER_PROVIDER: Final = 5 * 60
 SYNC_INTERVAL: Final = timedelta(minutes=55)
@@ -386,9 +389,16 @@ class RunBillingSync:
     ``last_error_code``; a manual sync is audited for the user who asked (without amounts)."""
 
     def __init__(
-        self, uow: UnitOfWorkFactory, clock: Clock, vault: SecretVault, gateway: BillingGateway
+        self,
+        uow: UnitOfWorkFactory,
+        clock: Clock,
+        vault: SecretVault,
+        gateway: BillingGateway,
+        *,
+        notifier: Notifier | None = None,
     ) -> None:
         self._uow, self._clock, self._vault, self._gateway = uow, clock, vault, gateway
+        self._notifier = notifier
 
     async def execute(self, provider_id: UUID, *, requested_by: UUID | None) -> BillingSyncResult:
         async with self._uow() as uow:
@@ -432,6 +442,23 @@ class RunBillingSync:
                 current.last_sync_status = BillingStatus.FAILED
                 current.last_error_code = error
                 current.consecutive_failures += 1
+            notified: list[UUID] = []
+            if (
+                self._notifier is not None
+                and report is None
+                and current.consecutive_failures == FAILURES_TO_NOTIFY
+            ):
+                # ADR-031 §9: once per run of failures, to the holders of providers.manage.
+                notified = await self._notifier.add(
+                    uow,
+                    await uow.notifications.holders(Permission.PROVIDERS_MANAGE),
+                    NotificationKind.BILLING_SYNC_FAILED,
+                    {
+                        "provider_id": str(provider_id),
+                        "failures": current.consecutive_failures,
+                        "error_code": error,
+                    },
+                )
             current.last_sync_at = now
             current.updated_at = now
             await uow.usage.save_billing(current)
@@ -455,4 +482,6 @@ class RunBillingSync:
                     )
                 )
             await uow.commit()
+        if notified and self._notifier is not None:
+            await self._notifier.mail(notified)
         return BillingSyncResult(current.last_sync_status, error, len(lines), current.consecutive_failures)

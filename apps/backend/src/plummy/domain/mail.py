@@ -15,6 +15,7 @@ class MailTemplate(StrEnum):
     SETUP_CODE = "setup_code"
     INVITATION = "invitation"
     EMAIL_CHANGED = "email_changed"
+    USAGE_NOTICE = "usage_notice"  # a spending limit threshold or failing billing sync (ADR-031 §9)
 
 
 class MailSecurity(StrEnum):

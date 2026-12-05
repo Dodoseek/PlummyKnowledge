@@ -63,6 +63,19 @@ class RateLimitedError(ApplicationError):
         self.retry_after_seconds = max(1, retry_after_seconds)
 
 
+class UsageLimitReachedError(ApplicationError):
+    """A hard spending limit is used up for this month (ADR-031 §9): no new provider calls."""
+
+    code = "usage_limit_reached"
+
+    def __init__(self, scope: str) -> None:
+        super().__init__("The monthly spending limit is reached. Contact your administrator.")
+        self.scope = scope
+
+    def extensions(self) -> dict[str, str]:
+        return {"limit_scope": self.scope}
+
+
 class PayloadTooLargeError(ApplicationError):
     """The upload exceeds the size limit."""
 

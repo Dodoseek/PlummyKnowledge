@@ -36,6 +36,13 @@ class _Texts:
     reset_subject: str
     reset_body: str
     minutes: Callable[[int], str]
+    limit_threshold_subject: str
+    limit_reached_subject: str
+    limit_body: str
+    limit_hard_note: str
+    limit_scopes: Mapping[str, str]
+    billing_failed_subject: str
+    billing_failed_body: str
 
 
 def _en_minutes(count: int) -> str:
@@ -101,6 +108,36 @@ _TEXTS: Final[Mapping[str, _Texts]] = {
             "If you did not ask for this, ignore this message: your password stays the same.\n"
         ),
         minutes=_en_minutes,
+        limit_threshold_subject=f"{PRODUCT}: {{percent}}% of a spending limit used",
+        limit_reached_subject=f"{PRODUCT}: a spending limit is reached",
+        limit_body=(
+            "{greeting}\n"
+            "\n"
+            "The monthly spending limit of {scope} is {percent}% used in {month}: about {spent} of {amount} "
+            "{currency}, by the estimated cost.\n"
+            "{hard_note}"
+            "\n"
+            "Usage and limits: {link}\n"
+        ),
+        limit_hard_note=(
+            "\nThis limit is hard: new AI requests it covers are refused until the next month or until an "
+            "administrator raises or removes the limit.\n"
+        ),
+        limit_scopes={
+            "instance": "the installation",
+            "provider": "an AI provider",
+            "assistant": "an assistant",
+            "user": "a user",
+        },
+        billing_failed_subject=f"{PRODUCT}: billing data of a provider is not updating",
+        billing_failed_body=(
+            "{greeting}\n"
+            "\n"
+            "Reading the billed costs of an AI provider failed {failures} times in a row "
+            "(error: {error_code}). The statistics show estimated costs for it meanwhile.\n"
+            "\n"
+            "Check the billing key of the provider: {link}\n"
+        ),
     ),
     "ru": _Texts(
         relay_check_subject=f"Тестовое письмо {PRODUCT}",
@@ -149,6 +186,36 @@ _TEXTS: Final[Mapping[str, _Texts]] = {
             "Если вы этого не запрашивали, проигнорируйте письмо: пароль останется прежним.\n"
         ),
         minutes=_ru_minutes,
+        limit_threshold_subject=f"{PRODUCT}: израсходовано {{percent}}% лимита",
+        limit_reached_subject=f"{PRODUCT}: лимит расходов исчерпан",
+        limit_body=(
+            "{greeting}\n"
+            "\n"
+            "Месячный лимит расходов ({scope}) за {month} израсходован на {percent}%: "
+            "около {spent} из {amount} {currency} по оценке стоимости.\n"
+            "{hard_note}"
+            "\n"
+            "Использование и лимиты: {link}\n"
+        ),
+        limit_hard_note=(
+            "\nЛимит жёсткий: новые запросы к AI, на которые он распространяется, отклоняются до следующего "
+            "месяца или пока администратор не увеличит или не снимет лимит.\n"
+        ),
+        limit_scopes={
+            "instance": "вся инсталляция",
+            "provider": "AI-провайдер",
+            "assistant": "ассистент",
+            "user": "пользователь",
+        },
+        billing_failed_subject=f"{PRODUCT}: данные биллинга провайдера не обновляются",
+        billing_failed_body=(
+            "{greeting}\n"
+            "\n"
+            "Чтение начисленных расходов AI-провайдера не удалось {failures} раза подряд "
+            "(ошибка: {error_code}). Пока статистика показывает для него оценку стоимости.\n"
+            "\n"
+            "Проверьте ключ биллинга провайдера: {link}\n"
+        ),
     ),
 }
 
@@ -249,5 +316,64 @@ def password_reset_message(
         subject=texts.reset_subject,
         text=texts.reset_body.format(
             public_url=public_url.rstrip("/"), link=link, minutes=texts.minutes(_minutes(ttl))
+        ),
+    )
+
+
+def usage_limit_message(
+    *,
+    to: str,
+    scope: str,
+    percent: int,
+    spent: str,
+    amount: str,
+    currency: str,
+    month: str,
+    hard: bool,
+    reached: bool,
+    public_url: str,
+    organization: str | None,
+    locale: str | None = None,
+) -> OutgoingMail:
+    """Numbers and a link only: no names of providers, assistants or users."""
+    texts = _texts(locale)
+    subject = (
+        texts.limit_reached_subject if reached else texts.limit_threshold_subject.format(percent=percent)
+    )
+    return OutgoingMail(
+        to=to,
+        subject=subject,
+        text=texts.limit_body.format(
+            greeting=_greeting(organization),
+            scope=texts.limit_scopes.get(scope, scope),
+            percent=percent,
+            month=month[:7],
+            spent=spent,
+            amount=amount,
+            currency=currency,
+            hard_note=texts.limit_hard_note if hard and reached else "",
+            link=f"{public_url.rstrip('/')}/admin/usage",
+        ),
+    )
+
+
+def billing_failed_message(
+    *,
+    to: str,
+    failures: int,
+    error_code: str,
+    public_url: str,
+    organization: str | None,
+    locale: str | None = None,
+) -> OutgoingMail:
+    texts = _texts(locale)
+    return OutgoingMail(
+        to=to,
+        subject=texts.billing_failed_subject,
+        text=texts.billing_failed_body.format(
+            greeting=_greeting(organization),
+            failures=failures,
+            error_code=error_code,
+            link=f"{public_url.rstrip('/')}/admin/providers",
         ),
     )

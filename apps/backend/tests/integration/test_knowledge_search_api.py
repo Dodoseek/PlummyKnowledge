@@ -15,6 +15,7 @@ import pytest
 from plummy.application.ai.ports import ProviderAuthError, ProviderTimeoutError
 from plummy.application.retrieval import use_cases as retrieval_use_cases
 from tests.integration.harness import running_auth_app
+from tests.integration.spending import limit, spend
 from tests.integration.test_document_upload import Env, make_env
 from tests.integration.test_indexing import FakeGateway
 from tests.integration.test_knowledge_bases_api import signed_in
@@ -166,3 +167,20 @@ async def test_disabled_provider_makes_search_by_meaning_unavailable(
     keyword = await env.admin.post(search_url(env.kb_id), json={"query": "отпуск", "mode": "keyword"})
     assert keyword.status_code == 200
     assert keyword.json()["items"]
+
+
+async def test_a_used_up_hard_limit_refuses_search_by_meaning_only(env: Env, embedder: TextEmbedder) -> None:
+    """ADR-031 §9: checked before the query is embedded; keyword search calls no provider."""
+    calls = len(embedder.calls)
+    created = await limit(env.admin, amount="1", hard=True)
+    await spend(env.harness, "1")
+    response = await env.admin.post(search_url(env.kb_id), json={"query": "отпуск"})
+    assert response.status_code == 429, response.text
+    assert response.json()["code"] == "usage_limit_reached"
+    assert response.json()["limit_scope"] == "instance"
+    assert len(embedder.calls) == calls
+    keyword = await env.admin.post(search_url(env.kb_id), json={"query": "отпуск", "mode": "keyword"})
+    assert keyword.status_code == 200, keyword.text
+    soft = await env.admin.patch(f"/api/v1/usage/limits/{created['id']}", json={"hard": False})
+    assert soft.status_code == 200
+    assert (await env.admin.post(search_url(env.kb_id), json={"query": "отпуск"})).status_code == 200

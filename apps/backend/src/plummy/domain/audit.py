@@ -113,6 +113,10 @@ class AuditAction(StrEnum):
     USAGE_PRICE_UPDATED = "usage.price.updated"
     USAGE_RECALCULATE_REQUESTED = "usage.recalculate.requested"
     USAGE_EXPORTED = "usage.exported"  # CSV of usage events (ADR-031 §8): the period and row count only
+    # Spending limits (ADR-031 §9): the scope, the target ID and the changed fields; amounts are settings.
+    USAGE_LIMIT_CREATED = "usage.limit.created"
+    USAGE_LIMIT_UPDATED = "usage.limit.updated"
+    USAGE_LIMIT_DELETED = "usage.limit.deleted"
 
 
 @dataclass(frozen=True, slots=True)

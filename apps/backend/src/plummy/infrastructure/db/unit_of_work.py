@@ -14,6 +14,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from plummy.application.ingestion.chunking import ChunkDraft
+from plummy.application.notifications import NotificationRepository
 from plummy.application.pagination import Page, PageRequest, escape_like
 from plummy.application.ports import (
     ActivationRecord,
@@ -64,6 +65,7 @@ from plummy.application.ports import (
     UserQuery,
     UserRepository,
 )
+from plummy.application.usage.limits import UsageLimitRepository
 from plummy.application.usage.ports import UsageRepository
 from plummy.core.ids import new_id
 from plummy.core.logging import request_id_var
@@ -157,6 +159,7 @@ from plummy.infrastructure.db.paging import paginate
 from plummy.infrastructure.db.retrieval import SqlChunkSearch
 from plummy.infrastructure.db.sources import SqlSourceCredentialRepository, SqlSyncJobRepository
 from plummy.infrastructure.db.types import Vector, vector_literal
+from plummy.infrastructure.db.usage_limits import SqlNotificationRepository, SqlUsageLimitRepository
 from plummy.infrastructure.db.usage_repository import SqlUsageRepository
 
 INSTANCE_STATE_ID = 1
@@ -2926,6 +2929,8 @@ class SqlAlchemyUnitOfWork:
     search: ChunkSearch
     audit: AuditLog
     usage: UsageRepository
+    usage_limits: UsageLimitRepository
+    notifications: NotificationRepository
 
     def __init__(self, session_factory: async_sessionmaker[AsyncSession]) -> None:
         self._session_factory = session_factory
@@ -2963,6 +2968,8 @@ class SqlAlchemyUnitOfWork:
         self.search = SqlChunkSearch(session)
         self.audit = SqlAuditLog(session)
         self.usage = SqlUsageRepository(session)
+        self.usage_limits = SqlUsageLimitRepository(session)
+        self.notifications = SqlNotificationRepository(session)
         return self
 
     async def __aexit__(

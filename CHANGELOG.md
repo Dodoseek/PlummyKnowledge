@@ -56,6 +56,15 @@ separately.
   each answer says how complete the data is. `GET /api/v1/me/usage/summary`, `timeseries` and `breakdown` show
   every signed-in user their own usage. The CSV export is limited to 100 000 rows and 5 exports an hour and is
   audited as `usage.exported`.
+- Spending limits and notifications (ADR-031 §9, migration `0027`): `/api/v1/usage/limits` sets a monthly limit
+  (calendar month, UTC) for the installation, a provider, an assistant or a user, compared with the estimated cost
+  in real time (`usage.read` to read, `providers.manage` to change). A soft limit only notifies at its thresholds
+  (50/80/100 % by default); a hard one also refuses new chat messages, knowledge base search by meaning and
+  document indexing with `429 usage_limit_reached` (an indexing job fails with that code, without retries). Each
+  threshold notifies once a month in the app (`/api/v1/me/notifications`, unread count, mark as read) and by mail
+  to the users with `providers.manage` and, for a user's limit, to that user; three failed billing syncs in a row
+  notify too. `/api/v1/me/usage/summary` includes one's own limit. Notifications are kept 90 days. New audit
+  events `usage.limit.created`, `usage.limit.updated`, `usage.limit.deleted`.
 - Recommended chat models. A new OpenAI, Anthropic or Ollama provider gets its best-value chat model on its own
   (GPT-5 mini, Claude Sonnet, Qwen3 8B), checked against the provider's model list; the provider page says
   whether it is ready or which `ollama pull` is needed. The provider page lists three recommendations per

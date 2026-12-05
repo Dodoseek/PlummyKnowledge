@@ -18,6 +18,7 @@ from uuid import UUID, uuid4
 import httpx
 import pytest
 
+from plummy.application.notifications import Notifier
 from plummy.application.security import SecurityContext
 from plummy.application.usage.billing import (
     BillingClient,
@@ -30,11 +31,13 @@ from plummy.application.usage.billing import (
 from plummy.domain.ai import ProviderType
 from plummy.domain.billing import BillingCost, BillingErrorCode, BillingStatus
 from plummy.domain.identity import Permission
+from plummy.domain.mail import MailTemplate
 from plummy.domain.secrets import SecretValue
 from plummy.infrastructure.db.unit_of_work import SqlAlchemyUnitOfWorkFactory
 from plummy.infrastructure.redis.rate_limiter import RedisRateLimiter
 from tests.integration.harness import Harness, running_auth_app
 from tests.integration.rbac import activate, audit_actions, invite, setup_admin_client, token_from
+from tests.integration.test_usage_limits_api import Letters
 
 pytestmark = pytest.mark.integration
 
@@ -406,3 +409,26 @@ async def test_the_schedule_sends_providers_not_synced_this_hour(env: Env) -> No
     env.clock.current = NOW + timedelta(hours=1)
     sent.clear()
     assert await ScheduleBillingSyncs(env.uow, Jobs(), env.clock).execute() == 2  # type: ignore[arg-type]
+
+
+async def test_three_failures_in_a_row_notify_the_managers_once(env: Env) -> None:
+    """ADR-031 §9: ``billing_sync_failed`` to the holders of providers.manage, in the app and by mail."""
+    provider_id = await provider(env, "anthropic", "Anthropic")
+    await env.admin.put(billing(provider_id), json={"admin_key": ADMIN_KEY})
+    letters = Letters()
+    sync = RunBillingSync(
+        env.uow,
+        env.clock,
+        env.harness.resources.secrets,
+        FakeGateway(env.fake),
+        notifier=Notifier(env.clock, letters),
+    )
+    env.fake.error = BillingErrorCode.KEY_INVALID
+    for _ in range(5):
+        await sync.execute(UUID(provider_id), requested_by=None)
+    response = await env.admin.get("/api/v1/me/notifications")
+    [note] = response.json()["items"]
+    assert note["kind"] == "billing_sync_failed"
+    assert note["params"] == {"provider_id": provider_id, "failures": 3, "error_code": "billing_key_invalid"}
+    assert letters.sent == [(MailTemplate.USAGE_NOTICE, {"notification_id": note["id"]})]
+    assert (await env.member.get("/api/v1/me/notifications")).json()["items"] == []

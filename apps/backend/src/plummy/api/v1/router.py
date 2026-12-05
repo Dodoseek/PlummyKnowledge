@@ -19,6 +19,8 @@ from plummy.api.v1.providers.router import router as providers_router
 from plummy.api.v1.roles.router import router as roles_router
 from plummy.api.v1.setup.router import router as setup_router
 from plummy.api.v1.system.router import router as system_router
+from plummy.api.v1.usage.limits_router import notifications_router
+from plummy.api.v1.usage.limits_router import router as usage_limits_router
 from plummy.api.v1.usage.router import router as usage_router
 from plummy.api.v1.usage.stats_router import me_router as my_usage_router
 from plummy.api.v1.usage.stats_router import router as usage_stats_router
@@ -48,3 +50,5 @@ router.include_router(mail_router)
 router.include_router(usage_router)
 router.include_router(usage_stats_router)
 router.include_router(my_usage_router)
+router.include_router(usage_limits_router)
+router.include_router(notifications_router)

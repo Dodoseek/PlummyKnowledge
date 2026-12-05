@@ -130,6 +130,7 @@
 | 422 | `endpoint_not_allowed` | `base_url` провайдера не проходит сетевую политику инсталляции ([ADR-007](adr/0007-network-access-and-local-llm.md)); причина — в `errors[].code` поля `body.base_url` |
 | 422 | `setting_exceeds_instance_policy` | Значение Application Settings шире, чем разрешает instance policy ([ADR-006](adr/0006-initial-setup-and-system-configuration.md)) |
 | 429 | `rate_limited` | Превышен лимит; заголовок `Retry-After` (§8 п.5) |
+| 429 | `usage_limit_reached` | Жёсткий месячный лимит расходов исчерпан ([ADR-031](adr/0031-ai-usage-and-cost-accounting.md) §9); область — в `limit_scope`, без `Retry-After` |
 | 500 | `internal_error` | Необработанная ошибка; без `detail`, подробности — в логе по `correlation_id` |
 | 502 | `provider_error` | Ошибка AI provider / источника |
 | 502 | `egress_denied` | Исходящее соединение заблокировано сетевой политикой во время выполнения (например, DNS указал на запрещённый адрес) ([ADR-007](adr/0007-network-access-and-local-llm.md)) |
@@ -1248,6 +1249,14 @@ float не используется. Токены — целые числа пр
 | GET | `/api/v1/me/usage/summary` | Свои итоги (только события текущего пользователя) | сессия | auth | — | — | general |
 | GET | `/api/v1/me/usage/timeseries` | Свои ряды (`group_by`: `assistant`, `model`) | сессия | auth | — | — | general |
 | GET | `/api/v1/me/usage/breakdown` | Свои top N (`group_by`: `assistant` по умолчанию, `model`) | сессия | auth | — | — | general |
+| GET | `/api/v1/usage/limits` | Лимиты расходов с расходом текущего месяца (`spent`, `used_percent`) | `usage.read` | auth | — | — | general |
+| POST | `/api/v1/usage/limits` | Лимит на инсталляцию, провайдера, ассистента или пользователя → `201` | `providers.manage` | auth | — | `usage.limit.created` | general |
+| PATCH | `/api/v1/usage/limits/{id}` | `amount`, `hard`, `thresholds`, `notify_email` | `providers.manage` | auth | — | `usage.limit.updated` | general |
+| DELETE | `/api/v1/usage/limits/{id}` | Удалить лимит → `204` | `providers.manage` | auth | — | `usage.limit.deleted` | general |
+| GET | `/api/v1/me/notifications` | Свои уведомления (cursor, `sort=-created_at`, `unread=true`) | сессия | auth | — | — | general |
+| GET | `/api/v1/me/notifications/unread-count` | `{ "unread": n }` для колокольчика | сессия | auth | — | — | general |
+| POST | `/api/v1/me/notifications/{id}/read` | Прочитано (идемпотентно; чужое → `404`) → `204` | сессия | auth | — | — | general |
+| POST | `/api/v1/me/notifications/read-all` | Все свои прочитаны → `{ "marked": n }` | сессия | auth | — | — | general |
 
 **`ModelPrice`:** `{ "id", "provider_type", "model_id", "match": "exact" | "prefix" | "any", "min_prompt_tokens",
 "input_per_mtok", "cached_input_per_mtok", "cache_write_per_mtok", "output_per_mtok", "currency": "USD",
@@ -1323,7 +1332,44 @@ ID даёт пустой результат, неизвестное значен
 `model_id`, `user_id`, `assistant_id`, `conversation_id`, `knowledge_base_id`, `document_id`, токены, `compute_ms`,
 `tokens_unknown`, `error_code`, `estimated_cost`, `price_id`); ячейки, начинающиеся с `= + - @`, табуляции или
 `\r`, получают префикс `'`; больше 100 000 строк → `422`, сузьте период. `/me/usage/*` берёт пользователя только из
-сессии: параметр `user_id` там неизвестен (`422`); `completeness.billing` пуст.
+сессии: параметр `user_id` там неизвестен (`422`); `completeness.billing` пуст. `/me/usage/summary` дополнительно
+отдаёт `limit` — свой лимит (`scope=user`) в формате `UsageLimit` или `null`.
+
+**Лимиты и уведомления** ([ADR-031](adr/0031-ai-usage-and-cost-accounting.md) §9). Месячный лимит (календарный месяц
+UTC) сравнивается с **оценкой** стоимости в реальном времени (billing приходит с задержкой); модели без цены лимит не
+расходуют.
+
+```json
+// UsageLimit
+{ "id": "…", "scope": "instance" | "provider" | "assistant" | "user", "scope_id": null, "period": "month",
+  "amount": "100.000000000000", "currency": "USD", "hard": true, "thresholds": [50, 80, 100],
+  "notify_email": true, "spent": "42.500000000000", "used_percent": 42, "created_at": "…", "updated_at": "…" }
+```
+
+- Тело `POST`: `{ "scope", "scope_id"?, "amount", "hard"? (false), "thresholds"? ([50, 80, 100]), "notify_email"?
+  (true) }`. `scope_id` обязателен для всех областей, кроме `instance` (там — пусто), и должен указывать на
+  существующий объект (`422`); один лимит на область и объект — второй → `409 usage_limit_exists`. `amount` — больше
+  0, не больше 10¹², не больше 6 знаков после запятой; `thresholds` — 1–10 различных целых процентов от 1 до 100.
+  Изменение `amount` сбрасывает сработавшие в этом месяце пороги.
+- **Нежёсткий** лимит только уведомляет. **Жёсткий** при расходе ≥ `amount` отклоняет новые вызовы провайдера:
+  отправку сообщения в чат (до начала потока), поиск по KB по смыслу (режим `keyword` работает) и индексацию
+  документа (job `failed` с `error_code = usage_limit_reached`, без повторов) — `429 usage_limit_reached` с
+  `limit_scope`. Проверяются лимиты инсталляции, провайдера, ассистента и пользователя запроса. Ответ, начатый до
+  исчерпания, не обрывается. Тесты соединения и профилей не блокируются.
+- Пороги проверяются после каждого агрегирования (раз в 5 минут); порог срабатывает один раз в месяц, при
+  нескольких сразу — уведомление о старшем. Получатели — пользователи с `providers.manage`, для лимита `user` — и сам
+  пользователь; письмо — каждому, если `notify_email` и почта настроена.
+
+```json
+// Notification
+{ "id": "…", "kind": "usage_limit_threshold" | "usage_limit_reached" | "billing_sync_failed",
+  "params": { "limit_id": "…", "scope": "provider", "scope_id": "…", "threshold": 80, "used_percent": 85,
+              "spent": "8.500000", "amount": "10", "currency": "USD", "month": "2026-12-01", "hard": true },
+  "created_at": "…", "read_at": null }
+```
+
+`params` содержит только идентификаторы, проценты и суммы; у `billing_sync_failed` —
+`{ "provider_id", "failures", "error_code" }` (после 3 неудачных синхронизаций подряд). Уведомления хранятся 90 дней.
 
 ---
 
@@ -1382,7 +1428,8 @@ data: {"delta":"Перенос возможен "}
 Коды `error`: `provider_timeout` (жёсткий timeout ответа `CHAT_GENERATION_TIMEOUT_SECONDS` или timeout провайдера,
 `retryable: true`), `provider_rate_limited`, `provider_unavailable` (`retryable: true`), `provider_auth_failed`,
 `provider_bad_request`, `provider_model_not_found`, `provider_content_filtered`, `provider_invalid_response`,
-`egress_denied`, `provider_error`, `embedding_unavailable` (ошибка поиска по KB), `internal_error`. `message` —
+`egress_denied`, `provider_error`, `embedding_unavailable` (ошибка поиска по KB), `usage_limit_reached` (жёсткий
+лимит расходов исчерпан при поиске по KB, ADR-031 §9), `internal_error`. `message` —
 фиксированный текст без ответа провайдера. Частичный ответ сохраняется со статусом `failed` и `error_code` = коду
 события. `usage` в `message_complete` — `null`, если провайдер не сообщил токены.
 

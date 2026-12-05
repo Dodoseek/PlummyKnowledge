@@ -54,6 +54,7 @@ from plummy.application.retrieval.model import (
 )
 from plummy.application.secret_storage.vault import SecretVault
 from plummy.application.security import SecurityContext
+from plummy.application.usage.limits import UsageLimitGuard, guard
 from plummy.application.usage.model import UsageAttribution, UsageEvent
 from plummy.application.usage.recording import NullUsageRecorder, UsageRecorder, record_usage, status_of
 from plummy.domain.ai import EmbeddingProfile, EmbeddingProfileStatus
@@ -133,9 +134,12 @@ class RetrieveChunks:
         gateway: ProviderGateway,
         vault: SecretVault,
         usage: UsageRecorder | None = None,
+        *,
+        limits: UsageLimitGuard | None = None,
     ) -> None:
         self._uow, self._gateway, self._vault = uow, gateway, vault
         self._usage = usage or NullUsageRecorder()
+        self._limits = limits
 
     async def execute(
         self,
@@ -227,6 +231,12 @@ class RetrieveChunks:
                 access = await embedding_access_for(uow, self._vault, self._gateway, profile)
             except EmbeddingSetupError as exc:
                 raise EmbeddingUnavailableError(exc.message) from None
+        await guard(
+            self._limits,
+            provider_ids=(profile.provider_id,),
+            assistant_id=attribution.assistant_id,
+            user_id=attribution.user_id,
+        )
         try:
             vectors = await self._call(access, profile, query, attribution, operation)
         except ProviderTimeoutError as exc:

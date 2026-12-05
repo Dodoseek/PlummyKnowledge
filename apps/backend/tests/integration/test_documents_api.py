@@ -28,15 +28,18 @@ from plummy.application.ingestion.maintenance import (
     SweepDeletedDocuments,
 )
 from plummy.application.ingestion.pipeline import RunOutcome
+from plummy.application.notifications import Notifier
 from plummy.application.sources.sync import ScheduleSyncs
 from plummy.application.storage import StorageArea, StorageKey
 from plummy.application.usage.billing import ScheduleBillingSyncs
+from plummy.application.usage.limits import CheckUsageLimits
 from plummy.application.usage.prices import ResendRecalculations, RunRecalculation
 from plummy.composition import MaintenanceServices
 from plummy.infrastructure.clock import SystemClock
 from plummy.infrastructure.db.engine import create_engine, create_session_factory
 from plummy.infrastructure.db.unit_of_work import SqlAlchemyUnitOfWorkFactory
 from plummy.infrastructure.db.usage import SqlUsageCosts, SqlUsageRollups
+from plummy.infrastructure.db.usage_stats import SqlUsageStats
 from plummy.workers.app import (
     EMBEDDINGS_QUEUE,
     INDEXING_TASK,
@@ -95,6 +98,7 @@ async def maintenance(env: Env) -> AsyncIterator[MaintenanceServices]:
             usage_recalculate=RunRecalculation(uow, SqlUsageCosts(sessions, clock), clock),
             usage_resend=ResendRecalculations(uow, jobs, clock),
             billing_schedule=ScheduleBillingSyncs(uow, jobs, clock),
+            usage_limits=CheckUsageLimits(uow, SqlUsageStats(sessions, clock), clock, Notifier(clock, jobs)),
         )
     finally:
         await engine.dispose()

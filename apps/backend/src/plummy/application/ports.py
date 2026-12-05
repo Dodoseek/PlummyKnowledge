@@ -6,7 +6,7 @@ from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from types import TracebackType
-from typing import Protocol, Self
+from typing import TYPE_CHECKING, Protocol, Self
 from uuid import UUID
 
 from plummy.application.ingestion.chunking import ChunkDraft
@@ -39,6 +39,10 @@ from plummy.domain.knowledge import DataSource, KbAccessLevel, KbGrant, Knowledg
 from plummy.domain.mail import MailSecurity, MailSettings, MailSettingsSource, MailTemplate
 from plummy.domain.secrets import SecretKind, SecretValue
 from plummy.domain.sources import SourceCredentials, SyncJob
+
+if TYPE_CHECKING:
+    from plummy.application.notifications import NotificationRepository
+    from plummy.application.usage.limits import UsageLimitRepository
 
 
 class Clock(Protocol):
@@ -1366,6 +1370,8 @@ class UnitOfWork(Protocol):
     search: ChunkSearch
     audit: AuditLog
     usage: UsageRepository
+    usage_limits: UsageLimitRepository
+    notifications: NotificationRepository
 
     async def __aenter__(self) -> Self: ...
 

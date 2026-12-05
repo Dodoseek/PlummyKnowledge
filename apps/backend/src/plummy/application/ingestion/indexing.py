@@ -30,6 +30,7 @@ from plummy.application.ai.embedding import (
     embedding_access_for,
 )
 from plummy.application.ai.ports import CancellationToken, ProviderError, ProviderGateway, UsageMeter
+from plummy.application.errors import UsageLimitReachedError
 from plummy.application.ingestion.chunking import ChunkingError, ChunkingSettings, ChunkingStrategy
 from plummy.application.ingestion.parsing import NormalizedDocument
 from plummy.application.ingestion.pipeline import (
@@ -51,6 +52,7 @@ from plummy.application.ports import (
 )
 from plummy.application.secret_storage.vault import SecretVault
 from plummy.application.storage import StorageArea, StorageKey, StorageObjectNotFoundError, StorageProvider
+from plummy.application.usage.limits import UsageLimitGuard, guard
 from plummy.application.usage.model import UsageAttribution, UsageEvent
 from plummy.application.usage.recording import NullUsageRecorder, UsageRecorder, record_usage, status_of
 from plummy.domain.ai import EmbeddingProfile, EmbeddingProfileStatus
@@ -79,8 +81,10 @@ class RunIndexingJob(JobRunner):
         indexes: VectorIndexManager,
         jobs: JobQueue,
         usage: UsageRecorder | None = None,
+        limits: UsageLimitGuard | None = None,
     ) -> None:
         super().__init__(uow, storage, clock)
+        self._limits = limits
         self._chunker, self._gateway, self._vault = chunker, gateway, vault
         self._indexes, self._jobs = indexes, jobs
         self._usage = usage or NullUsageRecorder()
@@ -174,6 +178,11 @@ class RunIndexingJob(JobRunner):
                 )
             if not batch:
                 return
+            try:
+                await guard(self._limits, provider_ids=(profile.provider_id,))
+            except UsageLimitReachedError as exc:
+                # ADR-031 §9: failed without retries; an administrator restarts it after raising the limit.
+                raise PermanentIngestionError(exc.code, str(exc)) from None
             try:
                 vectors = await self._embed_batch(work, profile, access, batch)
             except ProviderError as exc:

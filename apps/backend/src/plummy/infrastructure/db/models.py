@@ -1460,3 +1460,80 @@ class ProviderBillingCostModel(Base):
     amount: Mapped[Decimal] = mapped_column(MONEY, nullable=False)
     currency: Mapped[str] = mapped_column(Text(), nullable=False)
     fetched_at: Mapped[datetime] = _ts(nullable=False)
+
+
+class UsageLimitModel(Base):
+    """A monthly spending limit of one scope and target (ADR-031 §9)."""
+
+    __tablename__ = "usage_limits"
+    __table_args__ = (
+        CheckConstraint("scope IN ('instance', 'provider', 'assistant', 'user')", name="scope"),
+        CheckConstraint("(scope = 'instance') = (scope_id IS NULL)", name="scope_target"),
+        CheckConstraint("period = 'month'", name="period"),
+        CheckConstraint("amount > 0 AND amount <= 1000000000000", name="amount"),
+        CheckConstraint("currency ~ '^[A-Z]{3}$'", name="currency"),
+        CheckConstraint(
+            "cardinality(thresholds) BETWEEN 1 AND 10 AND 1 <= ALL (thresholds) AND 100 >= ALL (thresholds)",
+            name="thresholds",
+        ),
+        Index("uq_usage_limits_target", "scope", "scope_id", unique=True, postgresql_nulls_not_distinct=True),
+    )
+
+    id: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), primary_key=True)
+    scope: Mapped[str] = mapped_column(Text(), nullable=False)
+    scope_id: Mapped[UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
+    period: Mapped[str] = mapped_column(Text(), nullable=False, server_default=text("'month'"))
+    amount: Mapped[Decimal] = mapped_column(MONEY, nullable=False)
+    currency: Mapped[str] = mapped_column(Text(), nullable=False, server_default=text("'USD'"))
+    hard: Mapped[bool] = mapped_column(Boolean(), nullable=False, server_default=text("false"))
+    thresholds: Mapped[list[int]] = mapped_column(
+        ARRAY(SmallInteger()), nullable=False, server_default=text("'{50,80,100}'")
+    )
+    notify_email: Mapped[bool] = mapped_column(Boolean(), nullable=False, server_default=text("true"))
+    created_by: Mapped[UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    updated_by: Mapped[UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = _ts(nullable=False, default_now=True)
+    updated_at: Mapped[datetime] = _ts(nullable=False, default_now=True)
+
+
+class UsageLimitAlertModel(Base):
+    """A threshold of a limit that fired in a calendar month: it fires once."""
+
+    __tablename__ = "usage_limit_alerts"
+    __table_args__ = (CheckConstraint("threshold BETWEEN 1 AND 100", name="threshold"),)
+
+    limit_id: Mapped[UUID] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("usage_limits.id", ondelete="CASCADE"), primary_key=True
+    )
+    month: Mapped[date] = mapped_column(Date(), primary_key=True)
+    threshold: Mapped[int] = mapped_column(SmallInteger(), primary_key=True)
+    fired_at: Mapped[datetime] = _ts(nullable=False)
+
+
+class NotificationModel(Base):
+    """One's own in-app notification (ADR-031 §9); ``params`` holds IDs, percents and amounts only."""
+
+    __tablename__ = "notifications"
+    __table_args__ = (
+        CheckConstraint(
+            "kind IN ('usage_limit_threshold', 'usage_limit_reached', 'billing_sync_failed')", name="kind"
+        ),
+        Index("ix_notifications_user_created", "user_id", "created_at", "id"),
+        Index("ix_notifications_unread", "user_id", postgresql_where=text("read_at IS NULL")),
+        Index("ix_notifications_created_at", "created_at"),
+    )
+
+    id: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), primary_key=True)
+    user_id: Mapped[UUID] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    kind: Mapped[str] = mapped_column(Text(), nullable=False)
+    params: Mapped[dict[str, Any]] = mapped_column(
+        JSONB(), nullable=False, server_default=text("'{}'::jsonb")
+    )
+    created_at: Mapped[datetime] = _ts(nullable=False)
+    read_at: Mapped[datetime | None] = _ts()
