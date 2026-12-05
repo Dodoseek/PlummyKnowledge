@@ -436,6 +436,7 @@ export const theme = extendTheme({
       },
       variants: {
         simple: {
+          thead: { bg: 'bg.sidebar' },
           th: { borderColor: 'border.subtle', fontSize: 'sm' },
           td: { borderColor: 'border.subtle' },
         },

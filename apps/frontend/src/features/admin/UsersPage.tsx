@@ -10,7 +10,6 @@ import {
   FormErrorMessage,
   FormHelperText,
   FormLabel,
-  Heading,
   HStack,
   Input,
   Link,
@@ -40,6 +39,7 @@ import { useI18n } from '../../i18n/context';
 import { toApiError } from '../../shared/api/errors';
 import { fieldErrorsByName } from '../../shared/api/messages';
 import { ApiErrorAlert } from '../../shared/components/ApiErrorAlert';
+import { PageHeader } from '../../shared/components/layout';
 import { PageSpinner } from '../../shared/components/PageSpinner';
 import { PERMISSIONS, useHasPermission } from '../auth/permissions';
 import { RequirePermission } from '../auth/RequirePermission';
@@ -202,16 +202,16 @@ function UsersList() {
 
   return (
     <Stack spacing={6}>
-      <HStack justify="space-between">
-        <Heading as="h1" size="lg">
-          {t('users.title')}
-        </Heading>
-        {canManage && (
-          <Button colorScheme="brand" onClick={createModal.onOpen}>
-            {t('users.invite')}
-          </Button>
-        )}
-      </HStack>
+      <PageHeader
+        title={t('users.title')}
+        actions={
+          canManage ? (
+            <Button variant="primary" onClick={createModal.onOpen}>
+              {t('users.invite')}
+            </Button>
+          ) : undefined
+        }
+      />
       <Card>
         <CardBody>
           <Stack spacing={4}>
@@ -222,7 +222,11 @@ function UsersList() {
                 pager.reset();
               }}
             >
-              <HStack>
+              <Stack
+                direction={{ base: 'column', md: 'row' }}
+                spacing={3}
+                align={{ base: 'stretch', md: 'flex-start' }}
+              >
                 <Input
                   placeholder={t('users.searchPlaceholder')}
                   aria-label={t('users.searchLabel')}
@@ -233,7 +237,7 @@ function UsersList() {
                 />
                 <Select
                   aria-label={t('common.status')}
-                  maxW="44"
+                  maxW={{ md: '44' }}
                   value={status}
                   onChange={(event) => {
                     setStatus(event.target.value as UserStatus | '');
@@ -245,8 +249,10 @@ function UsersList() {
                   <option value="invited">{t('users.status.invited')}</option>
                   <option value="disabled">{t('users.status.disabled')}</option>
                 </Select>
-                <Button type="submit">{t('common.search')}</Button>
-              </HStack>
+                <Button type="submit" variant="secondary" flexShrink={0}>
+                  {t('common.search')}
+                </Button>
+              </Stack>
             </form>
             {users.isLoading && <PageSpinner />}
             {users.isError && <ApiErrorAlert error={toApiError(users.error)} title={t('users.loadFailed')} />}

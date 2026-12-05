@@ -35,6 +35,15 @@ async function fillAndSubmit(email: string, password: string) {
   await userEvent.click(screen.getByRole('button', { name: 'Sign in' }));
 }
 
+/** Every location the router goes to from now on (path and query). */
+function recordNavigation(router: ReturnType<typeof createMemoryRouter>) {
+  const visited: string[] = [];
+  router.subscribe((state) => {
+    visited.push(`${state.location.pathname}${state.location.search}`);
+  });
+  return visited;
+}
+
 describe('LoginPage', () => {
   it('signs in, keeps the CSRF token in memory only and follows a safe next path', async () => {
     let signedIn = false;
@@ -48,13 +57,14 @@ describe('LoginPage', () => {
       'GET /health/ready': jsonResponse({ status: 'ready' }),
     });
     const { router, store } = renderLogin('/login?next=%2F%3Ftab%3D2');
+    // The start page redirects at once (to the chat), so record where the sign-in went.
+    const visited = recordNavigation(router);
 
     await fillAndSubmit('admin@example.com', 'correct horse battery staple');
 
     await waitFor(() => {
-      expect(router.state.location.pathname).toBe('/');
+      expect(visited).toContain('/?tab=2');
     });
-    expect(router.state.location.search).toBe('?tab=2');
     const login = fetchMock.mock.calls.map(requestOf).find((request) => request.method === 'POST');
     expect(login).toBeDefined();
     expect(await login!.json()).toEqual({
@@ -82,11 +92,12 @@ describe('LoginPage', () => {
       'GET /health/ready': jsonResponse({ status: 'ready' }),
     });
     const { router } = renderLogin('/login?next=%2F%2Fevil.example%2Fphish');
+    const visited = recordNavigation(router);
     await fillAndSubmit('admin@example.com', 'correct horse battery staple');
     await waitFor(() => {
-      expect(router.state.location.pathname).toBe('/');
+      expect(visited).toContain('/');
     });
-    expect(router.state.location.search).toBe('');
+    expect(visited.some((path) => path.includes('evil'))).toBe(false);
   });
 
   it('shows one generic message for wrong credentials and clears the password', async () => {

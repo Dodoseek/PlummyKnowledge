@@ -5,7 +5,6 @@ import {
   FormControl,
   FormErrorMessage,
   Heading,
-  HStack,
   Input,
   Link,
   Stack,
@@ -54,7 +53,11 @@ function CreateGroupForm() {
   return (
     <form onSubmit={(event) => void onSubmit(event)} noValidate>
       <Stack spacing={2}>
-        <HStack align="flex-start">
+        <Stack
+          direction={{ base: 'column', md: 'row' }}
+          spacing={3}
+          align={{ base: 'stretch', md: 'flex-start' }}
+        >
           <FormControl isInvalid={fields.name !== undefined}>
             <Input
               aria-label={t('groups.newName')}
@@ -66,10 +69,10 @@ function CreateGroupForm() {
             />
             <FormErrorMessage>{fields.name}</FormErrorMessage>
           </FormControl>
-          <Button type="submit" colorScheme="brand" isLoading={isLoading} flexShrink={0}>
+          <Button type="submit" variant="primary" isLoading={isLoading} flexShrink={0}>
             {t('groups.create')}
           </Button>
-        </HStack>
+        </Stack>
         {apiError !== undefined && fields.name === undefined && (
           <ApiErrorAlert error={apiError} title={t('groups.notCreated')} />
         )}
@@ -102,7 +105,11 @@ function GroupsList() {
                 pager.reset();
               }}
             >
-              <HStack>
+              <Stack
+                direction={{ base: 'column', md: 'row' }}
+                spacing={3}
+                align={{ base: 'stretch', md: 'flex-start' }}
+              >
                 <Input
                   aria-label={t('groups.searchLabel')}
                   placeholder={t('groups.searchPlaceholder')}
@@ -111,8 +118,10 @@ function GroupsList() {
                     setSearch(event.target.value);
                   }}
                 />
-                <Button type="submit">{t('common.search')}</Button>
-              </HStack>
+                <Button type="submit" variant="secondary" flexShrink={0}>
+                  {t('common.search')}
+                </Button>
+              </Stack>
             </form>
             {groups.isLoading && <PageSpinner />}
             {groups.isError && (

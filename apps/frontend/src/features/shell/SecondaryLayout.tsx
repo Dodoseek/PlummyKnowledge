@@ -26,7 +26,7 @@ export function SecondaryLayout() {
             alignItems="center"
             gap={2}
             fontSize="sm"
-            color="fg.muted"
+            color="fg.accent"
             mb={6}
             data-testid="back-link"
           >

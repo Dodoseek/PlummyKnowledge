@@ -79,14 +79,16 @@ export function RoleCheckboxes({
             key={role.key}
             isChecked={value.includes(role.key)}
             isDisabled={isDisabled}
+            alignItems="flex-start"
+            sx={{ '.chakra-checkbox__control': { mt: 1 } }}
             onChange={(event) => {
               onChange(event.target.checked ? [...value, role.key] : value.filter((key) => key !== role.key));
             }}
           >
-            <Text as="span" fontWeight="medium">
+            <Text as="span" display="block" fontWeight={700}>
               {roleText.name(role)}
             </Text>{' '}
-            <Text as="span" color="fg.subtle" fontSize="sm">
+            <Text as="span" display="block" color="fg.subtle" fontSize="sm">
               {roleText.description(role)}
             </Text>
           </Checkbox>
