@@ -1031,6 +1031,7 @@
   "auditAction.usage.price.created": "Model price added",
   "auditAction.usage.price.updated": "Model price changed",
   "auditAction.usage.recalculate.requested": "AI cost recalculation requested",
+  "auditAction.usage.exported": "AI usage exported to CSV",
   "auditTarget.user": "User",
   "auditTarget.session": "Session",
   "auditTarget.group": "Group",

@@ -112,6 +112,7 @@ class AuditAction(StrEnum):
     USAGE_PRICE_CREATED = "usage.price.created"
     USAGE_PRICE_UPDATED = "usage.price.updated"
     USAGE_RECALCULATE_REQUESTED = "usage.recalculate.requested"
+    USAGE_EXPORTED = "usage.exported"  # CSV of usage events (ADR-031 §8): the period and row count only
 
 
 @dataclass(frozen=True, slots=True)

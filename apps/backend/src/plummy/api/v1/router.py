@@ -20,6 +20,8 @@ from plummy.api.v1.roles.router import router as roles_router
 from plummy.api.v1.setup.router import router as setup_router
 from plummy.api.v1.system.router import router as system_router
 from plummy.api.v1.usage.router import router as usage_router
+from plummy.api.v1.usage.stats_router import me_router as my_usage_router
+from plummy.api.v1.usage.stats_router import router as usage_stats_router
 from plummy.api.v1.users.router import router as users_router
 
 # Every state-changing request under /api/v1 must come from a trusted origin (ADR-013 §2).
@@ -44,3 +46,5 @@ router.include_router(audit_router)
 router.include_router(system_router)
 router.include_router(mail_router)
 router.include_router(usage_router)
+router.include_router(usage_stats_router)
+router.include_router(my_usage_router)

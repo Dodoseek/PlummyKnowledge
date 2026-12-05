@@ -1239,6 +1239,15 @@ float не используется. Токены — целые числа пр
 | POST | `/api/v1/usage/prices` | Цена модели (`source=admin`); действующая строка того же ключа закрывается на `effective_from` | `providers.manage` | auth | — | `usage.price.created` | general |
 | PATCH | `/api/v1/usage/prices/{id}` | Новая цена с `effective_from` (по умолчанию сейчас); старая строка закрывается, возвращается новая | `providers.manage` | auth | — | `usage.price.updated` | general |
 | POST | `/api/v1/usage/prices/recalculate` | `{ "from", "to" }` (даты UTC, ≤ 400 дней) → `202` и job `usage` | `providers.manage` | auth | — | `usage.recalculate.requested` | general |
+| GET | `/api/v1/usage/summary` | Итоги периода и предыдущего периода той же длины | `usage.read` | auth | — | — | general |
+| GET | `/api/v1/usage/timeseries` | Ряды по бакетам (`interval`, `group_by`, `metrics`, `compare=previous`) | `usage.read` | auth | — | — | general |
+| GET | `/api/v1/usage/breakdown` | Top N (`limit` 1–50, по умолчанию 10) + «остальные» по `group_by` | `usage.read` | auth | — | — | general |
+| GET | `/api/v1/usage/events` | События (cursor, `sort`: `-occurred_at`, `occurred_at`), без текста запросов | `usage.read` | auth | — | — | general |
+| GET | `/api/v1/usage/export.csv` | CSV событий периода, ≤ 100 000 строк | `usage.read` | auth | — | `usage.exported` | usage_export |
+| GET | `/api/v1/usage/reconciliation` | Начислено и оценка по провайдерам с billing и дням | `usage.read` | auth | — | — | general |
+| GET | `/api/v1/me/usage/summary` | Свои итоги (только события текущего пользователя) | сессия | auth | — | — | general |
+| GET | `/api/v1/me/usage/timeseries` | Свои ряды (`group_by`: `assistant`, `model`) | сессия | auth | — | — | general |
+| GET | `/api/v1/me/usage/breakdown` | Свои top N (`group_by`: `assistant` по умолчанию, `model`) | сессия | auth | — | — | general |
 
 **`ModelPrice`:** `{ "id", "provider_type", "model_id", "match": "exact" | "prefix" | "any", "min_prompt_tokens",
 "input_per_mtok", "cached_input_per_mtok", "cache_write_per_mtok", "output_per_mtok", "currency": "USD",
@@ -1263,6 +1272,58 @@ float не используется. Токены — целые числа пр
   "period_from": "2026-12-01", "period_to": "2026-12-05", "events_updated": 1520, "error_code": null,
   "queued_at": "…", "started_at": "…", "finished_at": "…" }
 ```
+
+**Статистика.** Параметры: `from`, `to` — даты UTC (`to` включительно; по умолчанию последние 30 дней), период
+≤ 400 дней. Фильтры — списки через запятую (каждый параметр один раз, ≤ 50 значений): `provider_id`,
+`provider_type`, `model_id`, `assistant_id`, `user_id`, `knowledge_base_id`, `operation`, `status`; несуществующий
+ID даёт пустой результат, неизвестное значение перечисления или параметр — `422 invalid_query_parameter`.
+`interval` ∈ `auto` (≤ 2 дней — `hour`, ≤ 90 — `day`, иначе `week`), `hour` (≤ 7 дней), `day`, `week` (с понедельника),
+`month`. `group_by` в `timeseries` — `provider`, `model`, `operation`, `status`, `error_code`; в `breakdown` — также
+`assistant`, `user`, `knowledge_base` (по умолчанию `model`). `metrics` — набор из `cost_total`, `cost_billed`,
+`cost_estimate`, `input_tokens`, `cached_input_tokens`, `cache_write_tokens`, `output_tokens`, `reasoning_tokens`,
+`requests`, `errors`, `compute_ms`, `cached_savings`, `tokens_unknown` (по умолчанию все).
+
+Данные: дни до сегодняшнего (UTC) — из дневных агрегатов, сегодня — из событий, поэтому вызов виден сразу.
+`cost_estimate` — оценка по прайс-листу; `cost_billed` — сумма billing API за дни, которые провайдер считает
+закрытыми (`day < data_complete_until`); `cost_total` — начисленное за закрытые дни плюс оценка за остальные;
+`source` (`billed` | `estimate` | `mixed`) — у каждой точки и итога. Billing относится к провайдеру целиком, поэтому
+при фильтре или группировке по пользователю, ассистенту, KB, модели, операции или статусу и при `interval=hour`
+используется только оценка (`cost_billed = null`).
+
+```json
+// GET /usage/summary
+{ "current": { "from": "2026-11-06", "to": "2026-12-05", "totals": {
+    "requests": 1520, "errors": 3, "tokens_unknown": 1, "input_tokens": 912000, "cached_input_tokens": 40000,
+    "cache_write_tokens": 0, "output_tokens": 210000, "reasoning_tokens": 0, "compute_ms": 0,
+    "cost_estimate": "1.250000000000", "cost_billed": "0.900000000000", "cost_total": "1.150000000000",
+    "cost_source": "mixed", "cached_savings": "0.009000000000" } },
+  "previous": { "from": "2026-10-07", "to": "2026-11-05", "totals": { … } },
+  "completeness": { "currency": "USD", "tokens_unknown_share": 0.000658, "unpriced_token_share": 0.0,
+    "billing": [ { "provider_id": "…", "scope": "project:proj_abc", "status": "ok", "last_sync_at": "…",
+                   "data_complete_until": "2026-12-05T00:00:00Z", "error_code": null } ] } }
+// GET /usage/timeseries
+{ "from": "…", "to": "…", "interval": "day", "group_by": "model",
+  "series": [ { "group": "gpt-5-mini", "label": "gpt-5-mini",
+                "points": [ { "bucket_start": "2026-12-05T00:00:00Z", "source": "estimate",
+                              "values": { "requests": 12, "cost_estimate": "0.008100000000" } } ] } ],
+  "previous": null, "completeness": { … } }
+// GET /usage/breakdown — label: имя пользователя, ассистента, KB или провайдера; null, если удалён
+{ "from": "…", "to": "…", "group_by": "user",
+  "items": [ { "key": "…", "label": "Анна", "other": false, "totals": { … }, "month_cost": "0.4…",
+               "sparkline": ["0.01…", …] },
+             { "key": null, "label": null, "other": true, "totals": { … }, "month_cost": "0", "sparkline": [] } ],
+  "completeness": { … } }
+// GET /usage/reconciliation
+{ "from": "…", "to": "…", "items": [ { "provider_id": "…", "day": "2026-12-04", "billed": "0.80…",
+    "estimate": "1.00…", "difference": "-0.20…", "complete": true } ], "completeness": { … } }
+```
+
+`sparkline` — оценка по дням за последние ≤ 31 день периода; `month_cost` — оценка за текущий календарный месяц.
+`export.csv` — столбцы событий (`id`, `occurred_at`, `operation`, `status`, `provider_id`, `provider_type`,
+`model_id`, `user_id`, `assistant_id`, `conversation_id`, `knowledge_base_id`, `document_id`, токены, `compute_ms`,
+`tokens_unknown`, `error_code`, `estimated_cost`, `price_id`); ячейки, начинающиеся с `= + - @`, табуляции или
+`\r`, получают префикс `'`; больше 100 000 строк → `422`, сузьте период. `/me/usage/*` берёт пользователя только из
+сессии: параметр `user_id` там неизвестен (`422`); `completeness.billing` пуст.
 
 ---
 
@@ -1435,6 +1496,7 @@ rate_limited` и `Retry-After` — входят.
 | `chat` | 20/мин, не более 2 одновременных генераций (утверждён в [ADR-019](adr/0019-answer-generation-in-api-process.md)) | пользователь |
 | `provider_test` | 10/мин | инсталляция |
 | `billing_sync` | 1 / 5 мин | провайдер ([ADR-031](adr/0031-ai-usage-and-cost-accounting.md) §6) |
+| `usage_export` | 5 / час | пользователь ([ADR-031](adr/0031-ai-usage-and-cost-accounting.md) §8) |
 | `sync` | 6/час | источник |
 | `expensive` (reindex, retry) | 10/час | инсталляция |
 | `search` | 30/мин (утверждён 2026-11-25) | пользователь |

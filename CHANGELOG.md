@@ -49,6 +49,13 @@ separately.
   `api.anthropic.com` only, through the new egress purpose `billing`. `POST …/billing/test` checks the key and
   `POST …/billing/sync` queues a sync (once per 5 minutes). New audit events `provider.billing.key_set`,
   `provider.billing.updated`, `provider.billing.removed`, `provider.billing.synced` (without amounts).
+- AI usage statistics (ADR-031 §8): `GET /api/v1/usage/summary`, `timeseries`, `breakdown`, `events`,
+  `export.csv` and `reconciliation` (`usage.read`) give totals against the previous period, series by hour, day,
+  week or month, top users, assistants, knowledge bases or models with a sparkline and the month's cost, the event
+  list and billed against estimated costs. Billed amounts replace the estimate for days the provider has closed;
+  each answer says how complete the data is. `GET /api/v1/me/usage/summary`, `timeseries` and `breakdown` show
+  every signed-in user their own usage. The CSV export is limited to 100 000 rows and 5 exports an hour and is
+  audited as `usage.exported`.
 - Recommended chat models. A new OpenAI, Anthropic or Ollama provider gets its best-value chat model on its own
   (GPT-5 mini, Claude Sonnet, Qwen3 8B), checked against the provider's model list; the provider page says
   whether it is ready or which `ollama pull` is needed. The provider page lists three recommendations per

@@ -807,6 +807,75 @@
         "title": "BillingResponse",
         "type": "object"
       },
+      "BillingStateResponse": {
+        "properties": {
+          "data_complete_until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data Complete Until"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "last_sync_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Sync At"
+          },
+          "provider_id": {
+            "format": "uuid",
+            "title": "Provider Id",
+            "type": "string"
+          },
+          "scope": {
+            "title": "Scope",
+            "type": "string"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          }
+        },
+        "required": [
+          "provider_id",
+          "scope",
+          "status",
+          "last_sync_at",
+          "data_complete_until",
+          "error_code"
+        ],
+        "title": "BillingStateResponse",
+        "type": "object"
+      },
       "BillingSyncResponse": {
         "properties": {
           "status": {
@@ -857,6 +926,97 @@
           "error_code"
         ],
         "title": "BillingTestResponse",
+        "type": "object"
+      },
+      "BreakdownResponse": {
+        "properties": {
+          "completeness": {
+            "$ref": "#/components/schemas/CompletenessResponse"
+          },
+          "from": {
+            "format": "date",
+            "title": "From",
+            "type": "string"
+          },
+          "group_by": {
+            "title": "Group By",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/BreakdownRowResponse"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "to": {
+            "format": "date",
+            "title": "To",
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "group_by",
+          "items",
+          "completeness"
+        ],
+        "title": "BreakdownResponse",
+        "type": "object"
+      },
+      "BreakdownRowResponse": {
+        "properties": {
+          "key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Key"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "month_cost": {
+            "title": "Month Cost",
+            "type": "string"
+          },
+          "other": {
+            "title": "Other",
+            "type": "boolean"
+          },
+          "sparkline": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Sparkline",
+            "type": "array"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/TotalsResponse"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "other",
+          "totals",
+          "month_cost",
+          "sparkline"
+        ],
+        "title": "BreakdownRowResponse",
         "type": "object"
       },
       "BrowseEntryResponse": {
@@ -1194,6 +1354,37 @@
           "code"
         ],
         "title": "CompleteRequest",
+        "type": "object"
+      },
+      "CompletenessResponse": {
+        "properties": {
+          "billing": {
+            "items": {
+              "$ref": "#/components/schemas/BillingStateResponse"
+            },
+            "title": "Billing",
+            "type": "array"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "tokens_unknown_share": {
+            "title": "Tokens Unknown Share",
+            "type": "number"
+          },
+          "unpriced_token_share": {
+            "title": "Unpriced Token Share",
+            "type": "number"
+          }
+        },
+        "required": [
+          "currency",
+          "tokens_unknown_share",
+          "unpriced_token_share",
+          "billing"
+        ],
+        "title": "CompletenessResponse",
         "type": "object"
       },
       "ConnectionTestResponse": {
@@ -4215,6 +4406,31 @@
         "title": "PermissionResponse",
         "type": "object"
       },
+      "PointResponse": {
+        "properties": {
+          "bucket_start": {
+            "format": "date-time",
+            "title": "Bucket Start",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "values": {
+            "additionalProperties": true,
+            "title": "Values",
+            "type": "object"
+          }
+        },
+        "required": [
+          "bucket_start",
+          "source",
+          "values"
+        ],
+        "title": "PointResponse",
+        "type": "object"
+      },
       "PriceListResponse": {
         "description": "``unpriced``: models with events of the last 90 days that no price covers (\"Data quality\").",
         "properties": {
@@ -4601,6 +4817,92 @@
         ],
         "title": "RecalculationStatus",
         "type": "string"
+      },
+      "ReconciliationResponse": {
+        "properties": {
+          "completeness": {
+            "$ref": "#/components/schemas/CompletenessResponse"
+          },
+          "from": {
+            "format": "date",
+            "title": "From",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ReconciliationRowResponse"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "to": {
+            "format": "date",
+            "title": "To",
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "items",
+          "completeness"
+        ],
+        "title": "ReconciliationResponse",
+        "type": "object"
+      },
+      "ReconciliationRowResponse": {
+        "properties": {
+          "billed": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Billed"
+          },
+          "complete": {
+            "title": "Complete",
+            "type": "boolean"
+          },
+          "day": {
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "difference": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Difference"
+          },
+          "estimate": {
+            "title": "Estimate",
+            "type": "string"
+          },
+          "provider_id": {
+            "format": "uuid",
+            "title": "Provider Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider_id",
+          "day",
+          "billed",
+          "estimate",
+          "difference",
+          "complete"
+        ],
+        "title": "ReconciliationRowResponse",
+        "type": "object"
       },
       "ReindexResponse": {
         "description": "``created`` is ``false`` when a queued or running job of the document is returned instead.",
@@ -5070,6 +5372,46 @@
         "title": "SecretsSettings",
         "type": "object"
       },
+      "SeriesResponse": {
+        "properties": {
+          "group": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/PointResponse"
+            },
+            "title": "Points",
+            "type": "array"
+          }
+        },
+        "required": [
+          "group",
+          "label",
+          "points"
+        ],
+        "title": "SeriesResponse",
+        "type": "object"
+      },
       "SessionItem": {
         "description": "One of the user's own sessions. Token hashes are never exposed.",
         "properties": {
@@ -5456,6 +5798,30 @@
         "title": "SourceViewResponse",
         "type": "object"
       },
+      "SummaryResponse": {
+        "properties": {
+          "completeness": {
+            "$ref": "#/components/schemas/CompletenessResponse"
+          },
+          "current": {
+            "additionalProperties": true,
+            "title": "Current",
+            "type": "object"
+          },
+          "previous": {
+            "additionalProperties": true,
+            "title": "Previous",
+            "type": "object"
+          }
+        },
+        "required": [
+          "current",
+          "previous",
+          "completeness"
+        ],
+        "title": "SummaryResponse",
+        "type": "object"
+      },
       "SyncErrorResponse": {
         "properties": {
           "code": {
@@ -5736,6 +6102,156 @@
           "message"
         ],
         "title": "TestError",
+        "type": "object"
+      },
+      "TimeseriesResponse": {
+        "properties": {
+          "completeness": {
+            "$ref": "#/components/schemas/CompletenessResponse"
+          },
+          "from": {
+            "format": "date",
+            "title": "From",
+            "type": "string"
+          },
+          "group_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group By"
+          },
+          "interval": {
+            "title": "Interval",
+            "type": "string"
+          },
+          "previous": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/SeriesResponse"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous"
+          },
+          "series": {
+            "items": {
+              "$ref": "#/components/schemas/SeriesResponse"
+            },
+            "title": "Series",
+            "type": "array"
+          },
+          "to": {
+            "format": "date",
+            "title": "To",
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "interval",
+          "group_by",
+          "series",
+          "previous",
+          "completeness"
+        ],
+        "title": "TimeseriesResponse",
+        "type": "object"
+      },
+      "TotalsResponse": {
+        "description": "Every metric of a period; ``cost_billed`` is ``null`` when no billed amount applies.",
+        "properties": {
+          "cache_write_tokens": {
+            "title": "Cache Write Tokens",
+            "type": "integer"
+          },
+          "cached_input_tokens": {
+            "title": "Cached Input Tokens",
+            "type": "integer"
+          },
+          "cached_savings": {
+            "title": "Cached Savings",
+            "type": "string"
+          },
+          "compute_ms": {
+            "title": "Compute Ms",
+            "type": "integer"
+          },
+          "cost_billed": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Billed"
+          },
+          "cost_estimate": {
+            "title": "Cost Estimate",
+            "type": "string"
+          },
+          "cost_source": {
+            "title": "Cost Source",
+            "type": "string"
+          },
+          "cost_total": {
+            "title": "Cost Total",
+            "type": "string"
+          },
+          "errors": {
+            "title": "Errors",
+            "type": "integer"
+          },
+          "input_tokens": {
+            "title": "Input Tokens",
+            "type": "integer"
+          },
+          "output_tokens": {
+            "title": "Output Tokens",
+            "type": "integer"
+          },
+          "reasoning_tokens": {
+            "title": "Reasoning Tokens",
+            "type": "integer"
+          },
+          "requests": {
+            "title": "Requests",
+            "type": "integer"
+          },
+          "tokens_unknown": {
+            "title": "Tokens Unknown",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "requests",
+          "errors",
+          "tokens_unknown",
+          "input_tokens",
+          "cached_input_tokens",
+          "cache_write_tokens",
+          "output_tokens",
+          "reasoning_tokens",
+          "compute_ms",
+          "cost_estimate",
+          "cost_billed",
+          "cost_total",
+          "cost_source",
+          "cached_savings"
+        ],
+        "title": "TotalsResponse",
         "type": "object"
       },
       "Unavailability": {
@@ -6322,6 +6838,266 @@
           "processing_status"
         ],
         "title": "UploadedDocument",
+        "type": "object"
+      },
+      "UsageEventListResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/UsageEventResponse"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "UsageEventListResponse",
+        "type": "object"
+      },
+      "UsageEventResponse": {
+        "properties": {
+          "assistant_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assistant Id"
+          },
+          "cache_write_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cache Write Tokens"
+          },
+          "cached_input_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cached Input Tokens"
+          },
+          "compute_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Compute Ms"
+          },
+          "conversation_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conversation Id"
+          },
+          "document_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document Id"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "estimated_cost": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Estimated Cost"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "input_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Tokens"
+          },
+          "knowledge_base_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Knowledge Base Id"
+          },
+          "model_id": {
+            "title": "Model Id",
+            "type": "string"
+          },
+          "occurred_at": {
+            "format": "date-time",
+            "title": "Occurred At",
+            "type": "string"
+          },
+          "operation": {
+            "title": "Operation",
+            "type": "string"
+          },
+          "output_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Tokens"
+          },
+          "price_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Id"
+          },
+          "provider_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider Id"
+          },
+          "provider_type": {
+            "title": "Provider Type",
+            "type": "string"
+          },
+          "reasoning_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reasoning Tokens"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "tokens_unknown": {
+            "title": "Tokens Unknown",
+            "type": "boolean"
+          },
+          "user_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Id"
+          }
+        },
+        "required": [
+          "id",
+          "occurred_at",
+          "operation",
+          "status",
+          "provider_id",
+          "provider_type",
+          "model_id",
+          "user_id",
+          "assistant_id",
+          "conversation_id",
+          "knowledge_base_id",
+          "document_id",
+          "input_tokens",
+          "cached_input_tokens",
+          "cache_write_tokens",
+          "output_tokens",
+          "reasoning_tokens",
+          "compute_ms",
+          "tokens_unknown",
+          "error_code",
+          "estimated_cost",
+          "price_id"
+        ],
+        "title": "UsageEventResponse",
         "type": "object"
       },
       "UsageJobListResponse": {
@@ -11358,6 +12134,69 @@
         ]
       }
     },
+    "/api/v1/me/usage/breakdown": {
+      "get": {
+        "operationId": "my_usage_breakdown_api_v1_me_usage_breakdown_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BreakdownResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "My Usage Breakdown",
+        "tags": [
+          "usage"
+        ]
+      }
+    },
+    "/api/v1/me/usage/summary": {
+      "get": {
+        "operationId": "my_usage_summary_api_v1_me_usage_summary_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SummaryResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "My Usage Summary",
+        "tags": [
+          "usage"
+        ]
+      }
+    },
+    "/api/v1/me/usage/timeseries": {
+      "get": {
+        "operationId": "my_usage_timeseries_api_v1_me_usage_timeseries_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TimeseriesResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "My Usage Timeseries",
+        "tags": [
+          "usage"
+        ]
+      }
+    },
     "/api/v1/providers": {
       "get": {
         "operationId": "list_providers_api_v1_providers_get",
@@ -12477,6 +13316,127 @@
         ]
       }
     },
+    "/api/v1/usage/breakdown": {
+      "get": {
+        "operationId": "usage_breakdown_api_v1_usage_breakdown_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BreakdownResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Usage Breakdown",
+        "tags": [
+          "usage"
+        ]
+      }
+    },
+    "/api/v1/usage/events": {
+      "get": {
+        "operationId": "usage_events_api_v1_usage_events_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Sort"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Limit"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UsageEventListResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Usage Events",
+        "tags": [
+          "usage"
+        ]
+      }
+    },
+    "/api/v1/usage/export.csv": {
+      "get": {
+        "operationId": "usage_export_api_v1_usage_export_csv_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Usage Export",
+        "tags": [
+          "usage"
+        ]
+      }
+    },
     "/api/v1/usage/prices": {
       "get": {
         "operationId": "list_prices_api_v1_usage_prices_get",
@@ -12649,6 +13609,69 @@
           }
         },
         "summary": "Update Price",
+        "tags": [
+          "usage"
+        ]
+      }
+    },
+    "/api/v1/usage/reconciliation": {
+      "get": {
+        "operationId": "usage_reconciliation_api_v1_usage_reconciliation_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReconciliationResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Usage Reconciliation",
+        "tags": [
+          "usage"
+        ]
+      }
+    },
+    "/api/v1/usage/summary": {
+      "get": {
+        "operationId": "usage_summary_api_v1_usage_summary_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SummaryResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Usage Summary",
+        "tags": [
+          "usage"
+        ]
+      }
+    },
+    "/api/v1/usage/timeseries": {
+      "get": {
+        "operationId": "usage_timeseries_api_v1_usage_timeseries_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TimeseriesResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Usage Timeseries",
         "tags": [
           "usage"
         ]

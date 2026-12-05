@@ -197,6 +197,14 @@ from plummy.application.usage.prices import (
     UpdatePrice,
 )
 from plummy.application.usage.retention import PruneUsage
+from plummy.application.usage.stats import (
+    ExportUsageEvents,
+    GetUsageBreakdown,
+    GetUsageReconciliation,
+    GetUsageSummary,
+    GetUsageTimeseries,
+    ListUsageEvents,
+)
 from plummy.application.users.mail import UserMailer, UserMailNotices
 from plummy.application.users.use_cases import (
     ActivationLinks,
@@ -234,6 +242,7 @@ from plummy.infrastructure.db.usage import (
     SqlUsageRetention,
     SqlUsageRollups,
 )
+from plummy.infrastructure.db.usage_stats import SqlUsageStats
 from plummy.infrastructure.db.vector_index import PgVectorIndexManager
 from plummy.infrastructure.http.egress_audit import EgressDenialAuditor
 from plummy.infrastructure.http.safe_client import SafeHttpClient
@@ -453,6 +462,15 @@ class UsageServices:
     recalculate: RequestRecalculation
     list_jobs: ListRecalculations
     get_job: GetRecalculation
+    summary: GetUsageSummary
+    timeseries: GetUsageTimeseries
+    breakdown: GetUsageBreakdown
+    events: ListUsageEvents
+    export: ExportUsageEvents
+    reconciliation: GetUsageReconciliation
+    my_summary: GetUsageSummary
+    my_timeseries: GetUsageTimeseries
+    my_breakdown: GetUsageBreakdown
 
 
 @dataclass(frozen=True, slots=True)
@@ -1077,6 +1095,7 @@ def build_resources(
     http = SafeHttpClient(egress_policy, on_denied=EgressDenialAuditor(uow))
     gateway = HttpProviderGateway(http)
     usage = SqlUsageRecorder(session_factory, clock)
+    stats = SqlUsageStats(session_factory, clock)
     retrieve = RetrieveChunks(uow, gateway, vault, usage)
     generation_control = RedisGenerationControl(redis)
     clients = oauth_clients(settings, http)
@@ -1275,6 +1294,15 @@ def build_resources(
             recalculate=RequestRecalculation(uow, jobs, clock),
             list_jobs=ListRecalculations(uow),
             get_job=GetRecalculation(uow),
+            summary=GetUsageSummary(uow, stats, clock),
+            timeseries=GetUsageTimeseries(uow, stats, clock),
+            breakdown=GetUsageBreakdown(uow, stats, clock),
+            events=ListUsageEvents(stats, clock),
+            export=ExportUsageEvents(uow, stats, clock, limiter),
+            reconciliation=GetUsageReconciliation(uow, stats, clock),
+            my_summary=GetUsageSummary(uow, stats, clock, personal=True),
+            my_timeseries=GetUsageTimeseries(uow, stats, clock, personal=True),
+            my_breakdown=GetUsageBreakdown(uow, stats, clock, personal=True),
         ),
         secrets=vault,
         http=http,

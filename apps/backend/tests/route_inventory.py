@@ -194,6 +194,16 @@ ROUTES: dict[tuple[str, str], Rule] = {
     ("POST", "/usage/prices"): perm(P.PROVIDERS_MANAGE),
     ("PATCH", "/usage/prices/{price_id}"): perm(P.PROVIDERS_MANAGE),
     ("POST", "/usage/prices/recalculate"): perm(P.PROVIDERS_MANAGE),
+    ("GET", "/usage/summary"): perm(P.USAGE_READ),
+    ("GET", "/usage/timeseries"): perm(P.USAGE_READ),
+    ("GET", "/usage/breakdown"): perm(P.USAGE_READ),
+    ("GET", "/usage/events"): perm(P.USAGE_READ),
+    ("GET", "/usage/export.csv"): perm(P.USAGE_READ),
+    ("GET", "/usage/reconciliation"): perm(P.USAGE_READ),
+    # One's own usage (ADR-031 §7): the user from the session only, no permission.
+    ("GET", "/me/usage/summary"): own(),
+    ("GET", "/me/usage/timeseries"): own(),
+    ("GET", "/me/usage/breakdown"): own(),
 }
 
 # Permissions no route requires yet, with the reason; anything else unused is a mistake in the catalog.

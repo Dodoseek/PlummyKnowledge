@@ -1059,6 +1059,7 @@
   "auditAction.usage.price.created": "Добавлена цена модели",
   "auditAction.usage.price.updated": "Изменена цена модели",
   "auditAction.usage.recalculate.requested": "Запрошен пересчёт стоимости AI",
+  "auditAction.usage.exported": "Расход AI выгружен в CSV",
   "auditTarget.user": "Пользователь",
   "auditTarget.session": "Сессия",
   "auditTarget.group": "Группа",
