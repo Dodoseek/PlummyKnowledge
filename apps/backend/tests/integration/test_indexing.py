@@ -23,10 +23,13 @@ from plummy.application.ai.ports import (
     CancellationToken,
     EmbeddingCapabilities,
     EmbeddingProvider,
+    EmbeddingResult,
     ProviderAuthError,
     ProviderConnection,
     ProviderError,
     ProviderTimeoutError,
+    UsageMeter,
+    UsageReport,
 )
 from plummy.application.ingestion.indexing import RunIndexingJob
 from plummy.application.ingestion.pipeline import RunOutcome
@@ -66,15 +69,24 @@ class FakeEmbedder:
         raise NotImplementedError
 
     async def embed(
-        self, texts: Sequence[str], *, model_id: str, cancel: CancellationToken
-    ) -> list[list[float]]:
+        self,
+        texts: Sequence[str],
+        *,
+        model_id: str,
+        cancel: CancellationToken,
+        usage: UsageMeter | None = None,
+    ) -> EmbeddingResult:
         number = len(self.calls)
         self.calls.append(list(texts))
         if number in self.failures:
             raise self.failures[number]
-        return [
-            [b / 255 + 0.01 for b in hashlib.sha256(t.encode()).digest()[: self.dimensions]] for t in texts
-        ]
+        report = UsageReport(input_tokens=sum(len(t.split()) for t in texts))
+        if usage is not None:
+            usage.add(report)
+        return EmbeddingResult(
+            [[b / 255 + 0.01 for b in hashlib.sha256(t.encode()).digest()[: self.dimensions]] for t in texts],
+            report,
+        )
 
     @property
     def embedded(self) -> list[str]:

@@ -17,7 +17,14 @@ from uuid import UUID, uuid4
 
 import pytest
 
-from plummy.application.ai.ports import CancellationToken, ProviderAuthError, ProviderTimeoutError
+from plummy.application.ai.ports import (
+    CancellationToken,
+    EmbeddingResult,
+    ProviderAuthError,
+    ProviderTimeoutError,
+    UsageMeter,
+    UsageReport,
+)
 from plummy.application.errors import (
     InvalidInputError,
     NotFoundError,
@@ -59,16 +66,22 @@ class TextEmbedder(FakeEmbedder):
     """Hashes whitespace-normalized text: a query equal to a chunk (as normalized) gets its vector."""
 
     async def embed(
-        self, texts: Sequence[str], *, model_id: str, cancel: CancellationToken
-    ) -> list[list[float]]:
+        self,
+        texts: Sequence[str],
+        *,
+        model_id: str,
+        cancel: CancellationToken,
+        usage: UsageMeter | None = None,
+    ) -> EmbeddingResult:
         number = len(self.calls)
         self.calls.append(list(texts))
         if number in self.failures:
             raise self.failures[number]
-        return [
-            [b / 255 + 0.01 for b in hashlib.sha256(" ".join(t.split()).encode()).digest()[: self.dimensions]]
-            for t in texts
-        ]
+        report = UsageReport(input_tokens=sum(len(t.split()) for t in texts))
+        if usage is not None:
+            usage.add(report)
+        digests = [hashlib.sha256(" ".join(t.split()).encode()).digest() for t in texts]
+        return EmbeddingResult([[b / 255 + 0.01 for b in d[: self.dimensions]] for d in digests], report)
 
 
 @pytest.fixture

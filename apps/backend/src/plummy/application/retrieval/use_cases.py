@@ -193,7 +193,9 @@ class RetrieveChunks:
             except EmbeddingSetupError as exc:
                 raise EmbeddingUnavailableError(exc.message) from None
         try:
-            vectors = await provider.embed([query], model_id=profile.model_id, cancel=CancellationToken())
+            vectors = (
+                await provider.embed([query], model_id=profile.model_id, cancel=CancellationToken())
+            ).vectors
         except ProviderTimeoutError as exc:
             raise UpstreamTimeoutError(exc.code.value) from None
         except ProviderEgressDeniedError as exc:

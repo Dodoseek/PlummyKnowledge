@@ -99,6 +99,11 @@ separately.
 
 ### Changed
 
+- OpenAI-compatible providers are asked for token usage in the chat stream (`stream_options.include_usage`), as
+  OpenAI already was (ADR-031). A server that rejects the option with `400` is asked again without it and is
+  then remembered until the process restarts. Usage from providers now also covers cached, cache-write and
+  reasoning tokens, Ollama's compute time and the provider's request id; it is recorded for statistics in a later
+  step of phase 17.
 - Long PDFs no longer fail with "Reading the file needed too much memory." A PDF longer than 100 pages is read
   from its text layer page by page instead of through the layout models, which is fast and needs little memory;
   a shorter PDF whose layout analysis runs out of memory or time is read again the same way. Citations still give

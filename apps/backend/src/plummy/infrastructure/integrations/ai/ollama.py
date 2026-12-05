@@ -14,6 +14,7 @@ from plummy.application.ai.ports import (
     ChatStreamEvent,
     ConnectionTestResult,
     EmbeddingCapabilities,
+    EmbeddingResult,
     Finished,
     FinishReason,
     LLMCapabilities,
@@ -21,6 +22,7 @@ from plummy.application.ai.ports import (
     ProviderInvalidResponseError,
     ProviderUnavailableError,
     TextDelta,
+    UsageMeter,
     UsageReport,
 )
 from plummy.core.network.policy import EgressPurpose
@@ -33,6 +35,7 @@ from plummy.infrastructure.integrations.ai.common import (
     chunked,
     measure_connection,
     model_ids,
+    nanoseconds_to_ms,
     optional_int,
     parse_json_object,
     plain_messages,
@@ -41,6 +44,19 @@ from plummy.infrastructure.integrations.ai.common import (
 )
 
 _DONE_REASONS: Final = {"stop": FinishReason.STOP, "length": FinishReason.LENGTH}
+
+
+def ollama_usage(payload: dict[str, Any]) -> UsageReport:
+    """Counters of the final ``/api/chat`` line or of ``/api/embed``, exactly as the server reports them.
+
+    ``prompt_eval_count`` may be missing or small when the prompt came from the server's KV cache: it is kept
+    as reported, never filled in (ADR-031 §1). ``total_duration`` is in nanoseconds.
+    """
+    return UsageReport(
+        input_tokens=optional_int(payload.get("prompt_eval_count")),
+        output_tokens=optional_int(payload.get("eval_count")),
+        compute_ms=nanoseconds_to_ms(payload.get("total_duration")),
+    )
 
 
 class OllamaProvider:
@@ -83,7 +99,9 @@ class OllamaProvider:
         *,
         cancel: CancellationToken,
         timeout: float,  # noqa: ASYNC109
+        usage: UsageMeter | None = None,
     ) -> AsyncIterator[ChatStreamEvent]:
+        meter = usage or UsageMeter()
         messages: list[dict[str, str]] = [{"role": "system", "content": request.instructions}]
         messages += plain_messages(request)
         body: dict[str, Any] = {"model": request.model_id, "messages": messages, "stream": True}
@@ -105,14 +123,12 @@ class OllamaProvider:
                     yield TextDelta(text)
                 if payload.get("done") is True:
                     reason = payload.get("done_reason")
+                    meter.replace(ollama_usage(payload))
                     finished = Finished(
                         _DONE_REASONS.get(reason, FinishReason.OTHER)
                         if isinstance(reason, str)
                         else FinishReason.STOP,
-                        UsageReport(
-                            input_tokens=optional_int(payload.get("prompt_eval_count")),
-                            output_tokens=optional_int(payload.get("eval_count")),
-                        ),
+                        meter.report,
                     )
                     break
         if finished is None:
@@ -120,8 +136,15 @@ class OllamaProvider:
         yield finished
 
     async def embed(
-        self, texts: Sequence[str], *, model_id: str, cancel: CancellationToken
-    ) -> list[list[float]]:
+        self,
+        texts: Sequence[str],
+        *,
+        model_id: str,
+        cancel: CancellationToken,
+        usage: UsageMeter | None = None,
+    ) -> EmbeddingResult:
+        meter = usage or UsageMeter()
+        total = UsageReport()
         result: list[list[float]] = []
         for batch in chunked(texts, self.max_embedding_batch):
             body = await race(
@@ -139,4 +162,7 @@ class OllamaProvider:
             if not isinstance(body, dict):
                 raise ProviderInvalidResponseError
             result += vectors(body.get("embeddings"), len(batch))
-        return result
+            part = ollama_usage(body)
+            meter.add(part)
+            total = total.plus(part)
+        return EmbeddingResult(result, total)

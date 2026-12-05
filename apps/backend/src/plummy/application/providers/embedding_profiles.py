@@ -256,9 +256,9 @@ class TestEmbeddingProfile:
         started = self._clock.now()
         try:
             embedder = self._gateway.embedding(connection)
-            vectors = await embedder.embed(
-                [TEST_INPUT], model_id=profile.model_id, cancel=CancellationToken()
-            )
+            vectors = (
+                await embedder.embed([TEST_INPUT], model_id=profile.model_id, cancel=CancellationToken())
+            ).vectors
         except UnsupportedCapability:
             return self._report(
                 profile,

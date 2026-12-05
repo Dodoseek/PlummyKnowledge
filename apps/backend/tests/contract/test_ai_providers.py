@@ -37,6 +37,7 @@ from plummy.application.ai.ports import (
     ProviderTimeoutError,
     ProviderUnavailableError,
     TextDelta,
+    UsageMeter,
     UsageReport,
 )
 from plummy.core.instance_config import build_egress_policy, parse_instance_config
@@ -49,6 +50,7 @@ from plummy.infrastructure.integrations.ai.common import (
     iter_sse,
     parse_retry_after,
     render_context,
+    request_id,
 )
 from plummy.infrastructure.integrations.ai.factory import (
     UnsupportedCapabilityError,
@@ -276,7 +278,7 @@ async def test_openai_compatible_uses_the_conservative_dialect_and_an_optional_k
     body = request.json()
     assert body["max_tokens"] == 16
     assert "max_completion_tokens" not in body
-    assert "stream_options" not in body
+    assert body["stream_options"] == {"include_usage": True}  # usage is asked for; a server may not send it
 
 
 async def test_stream_is_retried_on_unavailable_and_rate_limit_before_any_data() -> None:
@@ -422,8 +424,9 @@ async def test_openai_embeddings_are_batched_and_ordered_by_index() -> None:
     texts = [f"t{'x' * (i % 7)}" for i in range(300)]
     async with provider_server(handler, ProviderType.OPENAI) as fx:
         provider = build_embedding_provider(fx.client, fx.connection(ProviderType.OPENAI, "/v1"))
-        vectors = await provider.embed(texts, model_id="text-embed", cancel=CancellationToken())
-    assert vectors == [[float(len(text)), 0.5] for text in texts]
+        result = await provider.embed(texts, model_id="text-embed", cancel=CancellationToken())
+    assert result.vectors == [[float(len(text)), 0.5] for text in texts]
+    assert result.usage.tokens_unknown  # this fake reports no usage
     assert [len(r.json()["input"]) for r in fx.server.requests] == [256, 44]
     first = fx.server.requests[0]
     assert first.target == "/v1/embeddings"
@@ -655,8 +658,8 @@ async def test_ollama_embeddings() -> None:
 
     async with provider_server(handler, ProviderType.OLLAMA) as fx:
         provider = build_embedding_provider(fx.client, fx.connection(ProviderType.OLLAMA, key=None))
-        vectors = await provider.embed(["a", "b"], model_id="nomic-embed-text", cancel=CancellationToken())
-    assert vectors == [[0.1, 0.2, 0.3], [0.1, 0.2, 0.3]]
+        result = await provider.embed(["a", "b"], model_id="nomic-embed-text", cancel=CancellationToken())
+    assert result.vectors == [[0.1, 0.2, 0.3], [0.1, 0.2, 0.3]]
     assert fx.server.requests[0].target == "/api/embed"
     assert fx.server.requests[0].json() == {"model": "nomic-embed-text", "input": ["a", "b"]}
 
@@ -719,3 +722,236 @@ def test_connection_strips_trailing_slashes_and_hides_the_key() -> None:
     connection = ProviderConnection(ProviderType.OPENAI, "https://api.example.com/v1//", SecretValue(API_KEY))
     assert connection.base_url == "https://api.example.com/v1"
     assert API_KEY not in repr(connection)
+
+
+# --- usage (ADR-031 §1) ---------------------------------------------------------------------------------
+
+
+async def test_openai_usage_reports_cached_and_reasoning_tokens_and_the_request_id() -> None:
+    stream = sse(
+        (None, {"choices": [{"index": 0, "delta": {"content": "ok"}, "finish_reason": "stop"}]}),
+        (
+            None,
+            {
+                "choices": [],
+                "usage": {
+                    "prompt_tokens": 1200,
+                    "completion_tokens": 300,
+                    "prompt_tokens_details": {"cached_tokens": 1024},
+                    "completion_tokens_details": {"reasoning_tokens": 256},
+                },
+            },
+        ),
+        done=True,
+    )
+    stream.headers["x-request-id"] = "req_abc123"
+    async with provider_server(lambda _: stream, ProviderType.OPENAI) as fx:
+        provider = build_llm_provider(fx.client, fx.connection(ProviderType.OPENAI))
+        meter = UsageMeter()
+        events = await collect(
+            provider.stream_chat(chat_request(), cancel=CancellationToken(), timeout=5, usage=meter)
+        )
+    expected = UsageReport(
+        input_tokens=1200,
+        output_tokens=300,
+        cached_input_tokens=1024,
+        reasoning_tokens=256,
+        provider_request_id="req_abc123",
+    )
+    assert events[-1] == Finished(FinishReason.STOP, expected)
+    assert meter.report == expected
+
+
+async def test_openai_stream_that_breaks_before_usage_keeps_only_the_request_id() -> None:
+    broken = sse((None, {"choices": [{"index": 0, "delta": {"content": "partial"}}]}))
+    broken.headers["x-request-id"] = "req_partial"
+    async with provider_server(lambda _: broken, ProviderType.OPENAI) as fx:
+        provider = build_llm_provider(fx.client, fx.connection(ProviderType.OPENAI))
+        meter = UsageMeter()
+        with pytest.raises(ProviderInvalidResponseError):
+            await collect(
+                provider.stream_chat(chat_request(), cancel=CancellationToken(), timeout=5, usage=meter)
+            )
+    assert meter.report.tokens_unknown  # OpenAI sends usage only in the last chunk: nothing is made up
+    assert meter.report.provider_request_id == "req_partial"
+
+
+async def test_openai_compatible_server_rejecting_stream_options_is_asked_again_without_them() -> None:
+    def handler(request: ReceivedRequest) -> Reply:
+        if "stream_options" in request.json():
+            return Reply.json({"error": {"message": "unknown field stream_options"}}, 400)
+        return sse((None, {"choices": [{"delta": {"content": "ok"}, "finish_reason": "stop"}]}), done=True)
+
+    async with provider_server(handler, ProviderType.OPENAI_COMPATIBLE) as fx:
+        provider = build_llm_provider(fx.client, fx.connection(ProviderType.OPENAI_COMPATIBLE, key=None))
+        first = await collect(provider.stream_chat(chat_request(), cancel=CancellationToken(), timeout=5))
+        second = await collect(provider.stream_chat(chat_request(), cancel=CancellationToken(), timeout=5))
+    assert first[-1] == second[-1] == Finished(FinishReason.STOP, UsageReport())
+    assert first[-1].usage.tokens_unknown  # type: ignore[union-attr]
+    sent = ["stream_options" in r.json() for r in fx.server.requests]
+    assert sent == [True, False, False]  # retried once, then remembered for this server
+
+
+async def test_openai_compatible_bad_request_without_stream_options_is_not_retried_forever() -> None:
+    rejected = Reply.json({"error": {}}, 400)
+    async with provider_server(lambda _: rejected, ProviderType.OPENAI_COMPATIBLE) as fx:
+        provider = build_llm_provider(fx.client, fx.connection(ProviderType.OPENAI_COMPATIBLE, key=None))
+        for _ in range(2):
+            with pytest.raises(ProviderBadRequestError):
+                await collect(provider.stream_chat(chat_request(), cancel=CancellationToken(), timeout=5))
+    # each call: with the option, then without; a server that refuses both is not marked as option-less
+    assert ["stream_options" in r.json() for r in fx.server.requests] == [True, False, True, False]
+
+
+async def test_openai_compatible_usage_is_read_when_the_server_sends_it() -> None:
+    stream = sse(
+        (None, {"choices": [{"delta": {"content": "ok"}, "finish_reason": "stop"}]}),
+        (None, {"choices": [], "usage": {"prompt_tokens": 9, "completion_tokens": 2}}),
+        done=True,
+    )
+    async with provider_server(lambda _: stream, ProviderType.OPENAI_COMPATIBLE) as fx:
+        provider = build_llm_provider(fx.client, fx.connection(ProviderType.OPENAI_COMPATIBLE, key=None))
+        events = await collect(provider.stream_chat(chat_request(), cancel=CancellationToken(), timeout=5))
+    assert events[-1] == Finished(FinishReason.STOP, UsageReport(9, 2))
+
+
+async def test_openai_embedding_usage_is_summed_over_batches() -> None:
+    def handler(request: ReceivedRequest) -> Reply:
+        inputs = request.json()["input"]
+        data = [{"index": i, "embedding": [0.1, 0.2]} for i in range(len(inputs))]
+        return Reply.json(
+            {"data": data, "usage": {"prompt_tokens": len(inputs) * 3, "total_tokens": len(inputs) * 3}},
+            **{"x-request-id": f"req_{len(inputs)}"},
+        )
+
+    async with provider_server(handler, ProviderType.OPENAI) as fx:
+        provider = build_embedding_provider(fx.client, fx.connection(ProviderType.OPENAI))
+        meter = UsageMeter()
+        result = await provider.embed(["t"] * 300, model_id="e", cancel=CancellationToken(), usage=meter)
+    assert result.usage == UsageReport(input_tokens=900, provider_request_id="req_256")
+    assert meter.report == result.usage
+
+
+async def test_embedding_usage_of_finished_batches_survives_a_later_failure() -> None:
+    def handler(request: ReceivedRequest) -> Reply:
+        inputs = request.json()["input"]
+        if len(fx.server.requests) > 1:
+            return Reply.json({"error": LEAK}, 400)
+        return Reply.json(
+            {"embeddings": [[0.1] for _ in inputs], "prompt_eval_count": 64, "total_duration": 2_500_000}
+        )
+
+    async with provider_server(handler, ProviderType.OLLAMA) as fx:
+        provider = build_embedding_provider(fx.client, fx.connection(ProviderType.OLLAMA, key=None))
+        meter = UsageMeter()
+        with pytest.raises(ProviderBadRequestError):
+            await provider.embed(["t"] * 100, model_id="e", cancel=CancellationToken(), usage=meter)
+    assert meter.report == UsageReport(input_tokens=64, compute_ms=2)  # the first batch of 64 was charged
+
+
+async def test_anthropic_usage_adds_cache_tokens_and_takes_cumulative_message_delta() -> None:
+    stream = sse(
+        (
+            "message_start",
+            {
+                "type": "message_start",
+                "message": {
+                    "usage": {
+                        "input_tokens": 100,
+                        "cache_read_input_tokens": 2000,
+                        "cache_creation_input_tokens": 300,
+                        "output_tokens": 1,
+                    }
+                },
+            },
+        ),
+        (
+            "content_block_delta",
+            {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "x"}},
+        ),
+        (
+            "message_delta",
+            {
+                "type": "message_delta",
+                "delta": {"stop_reason": "end_turn"},
+                "usage": {"input_tokens": 100, "cache_read_input_tokens": 2000, "output_tokens": 40},
+            },
+        ),
+        ("message_stop", {"type": "message_stop"}),
+    )
+    stream.headers["request-id"] = "req_011CAnthropic"
+    async with provider_server(lambda _: stream, ProviderType.ANTHROPIC) as fx:
+        provider = build_llm_provider(fx.client, fx.connection(ProviderType.ANTHROPIC))
+        events = await collect(provider.stream_chat(chat_request(), cancel=CancellationToken(), timeout=5))
+    assert events[-1] == Finished(
+        FinishReason.STOP,
+        UsageReport(
+            input_tokens=2400,  # 100 uncached + 2000 read from cache + 300 written to it
+            output_tokens=40,  # cumulative: the latest value, not a sum
+            cached_input_tokens=2000,
+            cache_write_tokens=300,
+            provider_request_id="req_011CAnthropic",
+        ),
+    )
+
+
+async def test_anthropic_input_tokens_survive_a_stream_that_breaks_after_message_start() -> None:
+    broken = sse(
+        ("message_start", {"type": "message_start", "message": {"usage": {"input_tokens": 10}}}),
+        (
+            "content_block_delta",
+            {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "x"}},
+        ),
+    )
+    async with provider_server(lambda _: broken, ProviderType.ANTHROPIC) as fx:
+        provider = build_llm_provider(fx.client, fx.connection(ProviderType.ANTHROPIC))
+        meter = UsageMeter()
+        with pytest.raises(ProviderInvalidResponseError):
+            await collect(
+                provider.stream_chat(chat_request(), cancel=CancellationToken(), timeout=5, usage=meter)
+            )
+    assert meter.report == UsageReport(input_tokens=10)
+    assert not meter.report.tokens_unknown
+
+
+async def test_ollama_usage_includes_compute_time_and_missing_counts_stay_missing() -> None:
+    stream = ndjson(
+        {"message": {"content": "ok"}, "done": False},
+        {
+            "message": {"content": ""},
+            "done": True,
+            "done_reason": "stop",
+            "eval_count": 12,
+            "total_duration": 1_234_567_890,
+            "eval_duration": 900_000_000,
+        },  # no prompt_eval_count: the prompt came from the server's cache
+    )
+    async with provider_server(lambda _: stream, ProviderType.OLLAMA) as fx:
+        provider = build_llm_provider(fx.client, fx.connection(ProviderType.OLLAMA, key=None))
+        events = await collect(provider.stream_chat(chat_request(), cancel=CancellationToken(), timeout=5))
+    assert events[-1] == Finished(FinishReason.STOP, UsageReport(output_tokens=12, compute_ms=1234))
+
+
+@pytest.mark.parametrize(
+    ("headers", "expected"),
+    [
+        ({"x-request-id": "req_1"}, "req_1"),
+        ({"request-id": "req_011CX"}, "req_011CX"),
+        ({"x-request-id": "bad value\r\nx: y"}, None),
+        ({"x-request-id": "x" * 129}, None),
+        ({}, None),
+    ],
+)
+def test_request_id_is_kept_only_when_it_is_a_plain_token(
+    headers: dict[str, str], expected: str | None
+) -> None:
+    assert request_id(headers) == expected
+
+
+def test_usage_reports_add_up_and_know_when_tokens_are_unknown() -> None:
+    assert UsageReport().tokens_unknown
+    assert not UsageReport(output_tokens=0).tokens_unknown
+    total = UsageReport(input_tokens=5, provider_request_id="a").plus(
+        UsageReport(input_tokens=7, compute_ms=3)
+    )
+    assert total == UsageReport(input_tokens=12, compute_ms=3, provider_request_id="a")

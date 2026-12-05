@@ -31,6 +31,7 @@ from plummy.application.ai.ports import (
     ProviderError,
     ProviderTimeoutError,
     TextDelta,
+    UsageMeter,
     UsageReport,
 )
 from plummy.application.chat.runs import SweepChat
@@ -79,6 +80,7 @@ class ScriptedLLM:
         *,
         cancel: CancellationToken,
         timeout: float,  # noqa: ASYNC109 - the port's signature
+        usage: UsageMeter | None = None,
     ) -> AsyncIterator[ChatStreamEvent]:
         self.requests.append(request)
         self.started.set()

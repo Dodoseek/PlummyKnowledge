@@ -178,6 +178,10 @@ class ProviderHttp:
     def provider_type(self) -> ProviderType:
         return self._connection.provider_type
 
+    @property
+    def base_url(self) -> str:
+        return self._connection.base_url
+
     def _log_retry(self, attempt: int, error: ProviderError, delay: float, status: int | None) -> None:
         logger.warning(
             "Provider request failed, retrying",
@@ -201,6 +205,7 @@ class ProviderHttp:
         model_scoped: bool = False,
         retry: RetryPolicy | None = None,
         max_response_bytes: int = MAX_JSON_RESPONSE_BYTES,
+        on_headers: Callable[[Mapping[str, str]], None] | None = None,
     ) -> Any:
         policy = retry or self.retry
         attempt = 1
@@ -220,6 +225,8 @@ class ProviderHttp:
                 status = response.status_code
                 if not response.is_success:
                     raise error_for_status(status, response.headers, model_scoped=model_scoped)
+                if on_headers is not None:
+                    on_headers(response.headers)
                 return response.json()
             except Exception as exc:
                 error = error_for_exception(exc)
@@ -239,6 +246,7 @@ class ProviderHttp:
         timeout: float,  # noqa: ASYNC109 - per-read timeout of the stream
         body: Any,
         cancel: CancellationToken,
+        on_headers: Callable[[Mapping[str, str]], None] | None = None,
     ) -> AsyncIterator[AsyncIterator[str]]:
         """Opens a streamed POST, retrying until a successful status, and yields its lines.
 
@@ -265,6 +273,8 @@ class ProviderHttp:
                     if not response.is_success:
                         raise error_for_status(status, response.headers, model_scoped=True)
                     opened = True
+                    if on_headers is not None:
+                        on_headers(response.headers)
                     yield _guarded_lines(response, cancel)
                     return
             except Exception as exc:
@@ -333,6 +343,34 @@ def parse_json_object(text: str) -> dict[str, Any]:
 
 def optional_int(value: Any) -> int | None:
     return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else None
+
+
+def nested_int(value: Any, *path: str) -> int | None:
+    """``optional_int`` of ``value[path[0]][path[1]]...``; ``None`` when any step is missing or malformed."""
+    for key in path:
+        if not isinstance(value, dict):
+            return None
+        value = value.get(key)
+    return optional_int(value)
+
+
+_REQUEST_ID_HEADERS: Final = ("x-request-id", "request-id")
+_REQUEST_ID_CHARS: Final = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.:")
+
+
+def request_id(headers: Mapping[str, str]) -> str | None:
+    """The provider's request id (``x-request-id`` at OpenAI, ``request-id`` at Anthropic), if it is a plain
+    token of at most 128 characters; anything else is dropped rather than stored."""
+    for name in _REQUEST_ID_HEADERS:
+        value = headers.get(name)
+        if value and len(value) <= 128 and set(value) <= _REQUEST_ID_CHARS:
+            return value
+    return None
+
+
+def nanoseconds_to_ms(value: Any) -> int | None:
+    nanoseconds = optional_int(value)
+    return None if nanoseconds is None else nanoseconds // 1_000_000
 
 
 def model_ids(items: Any, key: str) -> tuple[str, ...]:

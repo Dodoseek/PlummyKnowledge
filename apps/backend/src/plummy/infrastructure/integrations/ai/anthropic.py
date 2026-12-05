@@ -26,6 +26,7 @@ from plummy.application.ai.ports import (
     ProviderRateLimitedError,
     ProviderUnavailableError,
     TextDelta,
+    UsageMeter,
     UsageReport,
 )
 from plummy.core.network.policy import EgressPurpose
@@ -41,6 +42,7 @@ from plummy.infrastructure.integrations.ai.common import (
     optional_int,
     parse_json_object,
     render_context,
+    request_id,
 )
 
 ANTHROPIC_BASE_URL: Final = "https://api.anthropic.com"
@@ -53,6 +55,43 @@ _STOP_REASONS: Final = {
     "max_tokens": FinishReason.LENGTH,
     "refusal": FinishReason.CONTENT_FILTER,
 }
+
+
+_USAGE_FIELDS: Final = (
+    "input_tokens",
+    "cache_read_input_tokens",
+    "cache_creation_input_tokens",
+    "output_tokens",
+)
+
+
+class _MessageUsage:
+    """Anthropic's counters as they arrive: ``message_start`` first, then cumulative ``message_delta`` values.
+
+    ``input_tokens`` excludes the cache; the report adds cache reads and writes back in (ADR-031 §1).
+    """
+
+    def __init__(self) -> None:
+        self.counts: dict[str, int] = {}
+
+    def update(self, usage: Any) -> UsageReport | None:
+        if not isinstance(usage, dict):
+            return None
+        for name in _USAGE_FIELDS:
+            value = optional_int(usage.get(name))
+            if value is not None:
+                self.counts[name] = value  # cumulative: the latest value wins
+        return self.report()
+
+    def report(self) -> UsageReport:
+        counts = self.counts
+        input_parts = [counts[name] for name in _USAGE_FIELDS[:3] if name in counts]
+        return UsageReport(
+            input_tokens=sum(input_parts) if "input_tokens" in counts else None,
+            output_tokens=counts.get("output_tokens"),
+            cached_input_tokens=counts.get("cache_read_input_tokens"),
+            cache_write_tokens=counts.get("cache_creation_input_tokens"),
+        )
 
 
 def _stream_error(payload: dict[str, Any]) -> ProviderError:
@@ -123,14 +162,20 @@ class AnthropicProvider:
         *,
         cancel: CancellationToken,
         timeout: float,  # noqa: ASYNC109
+        usage: UsageMeter | None = None,
     ) -> AsyncIterator[ChatStreamEvent]:
         body = self._body(request)
-        input_tokens: int | None = None
-        output_tokens: int | None = None
+        meter = usage or UsageMeter()
+        counters = _MessageUsage()
         reason: FinishReason | None = None
         stopped = False
         async with self._http.stream(
-            "/v1/messages", purpose=EgressPurpose.LLM, timeout=timeout, body=body, cancel=cancel
+            "/v1/messages",
+            purpose=EgressPurpose.LLM,
+            timeout=timeout,
+            body=body,
+            cancel=cancel,
+            on_headers=lambda headers: meter.set_request_id(request_id(headers)),
         ) as lines:
             async for event in iter_sse(lines):
                 if event.event == "ping":
@@ -141,9 +186,9 @@ class AnthropicProvider:
                     raise _stream_error(payload)
                 if kind == "message_start":
                     message = payload.get("message")
-                    usage = message.get("usage") if isinstance(message, dict) else None
-                    if isinstance(usage, dict):
-                        input_tokens = optional_int(usage.get("input_tokens"))
+                    report = counters.update(message.get("usage") if isinstance(message, dict) else None)
+                    if report is not None:
+                        meter.replace(report)
                 elif kind == "content_block_delta":
                     delta = payload.get("delta")
                     if isinstance(delta, dict) and delta.get("type") == "text_delta":
@@ -151,15 +196,16 @@ class AnthropicProvider:
                         if isinstance(text, str) and text:
                             yield TextDelta(text)
                 elif kind == "message_delta":
-                    delta, usage = payload.get("delta"), payload.get("usage")
+                    delta = payload.get("delta")
                     stop = delta.get("stop_reason") if isinstance(delta, dict) else None
                     if isinstance(stop, str):
                         reason = _STOP_REASONS.get(stop, FinishReason.OTHER)
-                    if isinstance(usage, dict):
-                        output_tokens = optional_int(usage.get("output_tokens"))
+                    report = counters.update(payload.get("usage"))
+                    if report is not None:
+                        meter.replace(report)
                 elif kind == "message_stop":
                     stopped = True
                     break
         if not stopped:
             raise ProviderInvalidResponseError("The provider stream ended unexpectedly.")
-        yield Finished(reason or FinishReason.OTHER, UsageReport(input_tokens, output_tokens))
+        yield Finished(reason or FinishReason.OTHER, meter.report)

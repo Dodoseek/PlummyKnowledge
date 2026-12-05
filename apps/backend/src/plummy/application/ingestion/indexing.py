@@ -167,9 +167,13 @@ class RunIndexingJob(JobRunner):
             if not batch:
                 return
             try:
-                vectors = await provider.embed(
-                    [chunk.content for chunk in batch], model_id=profile.model_id, cancel=CancellationToken()
-                )
+                vectors = (
+                    await provider.embed(
+                        [chunk.content for chunk in batch],
+                        model_id=profile.model_id,
+                        cancel=CancellationToken(),
+                    )
+                ).vectors
             except ProviderError as exc:
                 if exc.retryable:
                     raise TransientIngestionError(exc.code.value) from None

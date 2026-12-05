@@ -18,7 +18,7 @@ from uuid import UUID
 import httpx
 import pytest
 
-from plummy.application.ai.ports import CancellationToken, ProviderAuthError
+from plummy.application.ai.ports import CancellationToken, EmbeddingResult, ProviderAuthError, UsageMeter
 from plummy.application.chat.runs import SweepChat
 from plummy.application.ingestion.maintenance import (
     CleanupQuarantine,
@@ -283,12 +283,17 @@ class DeletingEmbedder(FakeEmbedder):
         self.client, self.document_id = client, document_id
 
     async def embed(
-        self, texts: Sequence[str], *, model_id: str, cancel: CancellationToken
-    ) -> list[list[float]]:
+        self,
+        texts: Sequence[str],
+        *,
+        model_id: str,
+        cancel: CancellationToken,
+        usage: UsageMeter | None = None,
+    ) -> EmbeddingResult:
         if not self.calls:
             response = await self.client.delete(f"{DOCS}/{self.document_id}")
             assert response.status_code == 204, response.text
-        return await super().embed(texts, model_id=model_id, cancel=cancel)
+        return await super().embed(texts, model_id=model_id, cancel=cancel, usage=usage)
 
 
 async def test_delete_during_indexing_writes_nothing_after_it(env: Env) -> None:
@@ -531,13 +536,18 @@ class CancellingEmbedder(FakeEmbedder):
         self.client, self.job_id = client, job_id
 
     async def embed(
-        self, texts: Sequence[str], *, model_id: str, cancel: CancellationToken
-    ) -> list[list[float]]:
+        self,
+        texts: Sequence[str],
+        *,
+        model_id: str,
+        cancel: CancellationToken,
+        usage: UsageMeter | None = None,
+    ) -> EmbeddingResult:
         if not self.calls:
             response = await self.client.post(f"{JOBS}/ingestion/{self.job_id}/cancel")
             assert response.status_code == 200, response.text
             assert response.json()["status"] == "cancelled"
-        return await super().embed(texts, model_id=model_id, cancel=cancel)
+        return await super().embed(texts, model_id=model_id, cancel=cancel, usage=usage)
 
 
 async def test_cancel_during_indexing_stops_the_worker_and_activates_nothing(env: Env) -> None:

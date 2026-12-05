@@ -7,6 +7,7 @@ never put provider response bodies, API keys or prompts into error messages.
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -178,10 +179,74 @@ class TextDelta:
     text: str
 
 
+def _sum(left: int | None, right: int | None) -> int | None:
+    if left is None:
+        return right
+    if right is None:
+        return left
+    return left + right
+
+
 @dataclass(frozen=True, slots=True)
 class UsageReport:
+    """What the provider reported for one call (ADR-031 §1). ``None`` = not reported; never estimated by us.
+
+    ``input_tokens`` counts every input token, cached ones included (Anthropic's separate cache counters are
+    added in); ``cached_input_tokens`` and ``cache_write_tokens`` are parts of it. ``reasoning_tokens`` is a
+    part of ``output_tokens``. ``compute_ms`` is the local server's own processing time (Ollama).
+    """
+
     input_tokens: int | None = None
     output_tokens: int | None = None
+    cached_input_tokens: int | None = None
+    cache_write_tokens: int | None = None
+    reasoning_tokens: int | None = None
+    compute_ms: int | None = None
+    provider_request_id: str | None = None
+
+    @property
+    def tokens_unknown(self) -> bool:
+        return self.input_tokens is None and self.output_tokens is None
+
+    def plus(self, other: UsageReport) -> UsageReport:
+        """Usage of two calls together (embedding sub-batches). The first request id is kept."""
+        return UsageReport(
+            input_tokens=_sum(self.input_tokens, other.input_tokens),
+            output_tokens=_sum(self.output_tokens, other.output_tokens),
+            cached_input_tokens=_sum(self.cached_input_tokens, other.cached_input_tokens),
+            cache_write_tokens=_sum(self.cache_write_tokens, other.cache_write_tokens),
+            reasoning_tokens=_sum(self.reasoning_tokens, other.reasoning_tokens),
+            compute_ms=_sum(self.compute_ms, other.compute_ms),
+            provider_request_id=self.provider_request_id or other.provider_request_id,
+        )
+
+
+class UsageMeter:
+    """Usage received so far from one call. The adapter updates it as data arrives, so a caller that stops,
+    times out or fails still sees what the provider has already reported (ADR-031 §1)."""
+
+    def __init__(self) -> None:
+        self.report = UsageReport()
+
+    def replace(self, report: UsageReport) -> None:
+        """Takes the latest cumulative report (a stream's counters); the request id survives."""
+        self.report = dataclasses.replace(
+            report, provider_request_id=report.provider_request_id or self.report.provider_request_id
+        )
+
+    def add(self, report: UsageReport) -> None:
+        """Adds a finished part of the call (one embedding sub-batch)."""
+        self.report = self.report.plus(report)
+
+    def set_request_id(self, request_id: str | None) -> None:
+        if request_id and self.report.provider_request_id is None:
+            self.report = dataclasses.replace(self.report, provider_request_id=request_id)
+
+
+@dataclass(frozen=True, slots=True)
+class EmbeddingResult:
+    vectors: list[list[float]]
+    usage: UsageReport = field(default_factory=UsageReport)
 
 
 class FinishReason(StrEnum):
@@ -213,8 +278,12 @@ class LLMProvider(Protocol):
         *,
         cancel: CancellationToken,
         timeout: float,
+        usage: UsageMeter | None = None,
     ) -> AsyncIterator[ChatStreamEvent]:
-        """Text deltas, then exactly one :class:`Finished`. Raises :class:`ProviderError`."""
+        """Text deltas, then exactly one :class:`Finished`. Raises :class:`ProviderError`.
+
+        ``usage`` is kept up to date while the stream runs; ``Finished.usage`` is its final value.
+        """
         ...
 
 
@@ -224,9 +293,17 @@ class EmbeddingProvider(Protocol):
     async def test_connection(self, *, timeout: float) -> ConnectionTestResult: ...  # noqa: ASYNC109
 
     async def embed(
-        self, texts: Sequence[str], *, model_id: str, cancel: CancellationToken
-    ) -> list[list[float]]:
-        """One vector per text, in order. Raises :class:`ProviderError`."""
+        self,
+        texts: Sequence[str],
+        *,
+        model_id: str,
+        cancel: CancellationToken,
+        usage: UsageMeter | None = None,
+    ) -> EmbeddingResult:
+        """One vector per text, in order, and the usage of all requests. Raises :class:`ProviderError`.
+
+        ``usage`` receives each finished sub-batch, so a failure later in the call keeps what was charged.
+        """
         ...
 
 
