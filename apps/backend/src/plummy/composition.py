@@ -177,6 +177,15 @@ from plummy.application.system.use_cases import (
     SecretsSettingsView,
     SmtpSettingsView,
 )
+from plummy.application.usage.billing import (
+    DeleteBilling,
+    GetBilling,
+    RequestBillingSync,
+    RunBillingSync,
+    ScheduleBillingSyncs,
+    SetBilling,
+    TestBilling,
+)
 from plummy.application.usage.prices import (
     CreatePrice,
     GetRecalculation,
@@ -230,6 +239,7 @@ from plummy.infrastructure.http.egress_audit import EgressDenialAuditor
 from plummy.infrastructure.http.safe_client import SafeHttpClient
 from plummy.infrastructure.identity.oidc import OidcClient, ProviderMetadata
 from plummy.infrastructure.integrations.ai.factory import HttpProviderGateway
+from plummy.infrastructure.integrations.billing.gateway import HttpBillingGateway
 from plummy.infrastructure.integrations.sources.google_common import GoogleEndpoints
 from plummy.infrastructure.integrations.sources.google_drive import GoogleDriveConnector
 from plummy.infrastructure.integrations.sources.google_oauth import GoogleOAuthClient
@@ -320,6 +330,11 @@ class ProviderServices:
     create_model: CreateModel
     update_model: UpdateModel
     delete_model: DeleteModel
+    get_billing: GetBilling
+    set_billing: SetBilling
+    delete_billing: DeleteBilling
+    test_billing: TestBilling
+    sync_billing: RequestBillingSync
 
 
 @dataclass(frozen=True, slots=True)
@@ -617,6 +632,22 @@ async def sync_runner(settings: Settings) -> AsyncIterator[RunSyncJob]:
 
 
 @asynccontextmanager
+async def billing_sync_runner(settings: Settings) -> AsyncIterator[RunBillingSync]:
+    """One billing sync (the worker on the ``connectors`` queue, ADR-031 §6): the admin key from the vault,
+    the provider's billing API through ``SafeHttpClient`` with the ``billing`` purpose."""
+    clock = SystemClock()
+    vault = SecretVault(load_secret_cipher(settings), clock)
+    engine = create_engine(settings, application_name="plummy-worker")
+    uow = SqlAlchemyUnitOfWorkFactory(create_session_factory(engine))
+    http = SafeHttpClient(load_egress_policy(settings), on_denied=EgressDenialAuditor(uow))
+    try:
+        yield RunBillingSync(uow, clock, vault, HttpBillingGateway(http))
+    finally:
+        await http.aclose()
+        await engine.dispose()
+
+
+@asynccontextmanager
 async def mail_dispatcher(settings: Settings) -> AsyncIterator[DispatchMail]:
     """One outgoing message (``worker-mail``, ADR-028 §4): the relay in force (``SMTP_*`` or the database,
     the password from the vault), through the network policy."""
@@ -670,6 +701,7 @@ class MaintenanceServices:
     usage_rollups: SqlUsageRollups
     usage_recalculate: RunRecalculation
     usage_resend: ResendRecalculations
+    billing_schedule: ScheduleBillingSyncs
 
 
 @asynccontextmanager
@@ -693,6 +725,7 @@ async def maintenance_runner(settings: Settings) -> AsyncIterator[MaintenanceSer
             usage_rollups=SqlUsageRollups(session_factory, clock),
             usage_recalculate=RunRecalculation(uow, SqlUsageCosts(session_factory, clock), clock),
             usage_resend=ResendRecalculations(uow, jobs, clock),
+            billing_schedule=ScheduleBillingSyncs(uow, jobs, clock),
         )
     finally:
         jobs.close()
@@ -1132,6 +1165,11 @@ def build_resources(
             create_model=CreateModel(uow, clock),
             update_model=UpdateModel(uow, clock),
             delete_model=DeleteModel(uow),
+            get_billing=GetBilling(uow),
+            set_billing=SetBilling(uow, clock, vault),
+            delete_billing=DeleteBilling(uow),
+            test_billing=TestBilling(uow, clock, vault, HttpBillingGateway(http), limiter),
+            sync_billing=RequestBillingSync(uow, jobs, limiter),
         ),
         embedding_profiles=EmbeddingProfileServices(
             list=ListEmbeddingProfiles(uow),

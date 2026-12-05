@@ -588,6 +588,41 @@ IdP ещё не связана, первый вход через IdP свяже�
 `provider_unavailable`, `provider_bad_request`, `provider_model_not_found`, `provider_content_filtered`,
 `provider_invalid_response`, `provider_cancelled`.
 
+**Billing API провайдера** ([ADR-031](adr/0031-ai-usage-and-cost-accounting.md) §6) — фактически начисленные суммы
+по admin-ключу. Только `openai` и `anthropic`; для остальных типов `PUT` и `sync` → `409 billing_not_supported`.
+
+| Метод | Путь | Назначение | Permission | Scope | Idem | Audit | RL |
+|---|---|---|---|---|---|---|---|
+| GET | `/api/v1/providers/{id}/billing` | Настройки и состояние синхронизации, без ключа | `providers.read` | auth | — | — | — |
+| PUT | `/api/v1/providers/{id}/billing` | Задать admin-ключ, scope, вкл./выкл. | `providers.manage` | auth | — | `provider.billing.key_set` (`change = added`, `replaced`), `provider.billing.updated` (`fields`) | — |
+| DELETE | `/api/v1/providers/{id}/billing` | Удалить ключ и настройки (`204`, идемпотентно); прочитанные суммы остаются | `providers.manage` | auth | — | `provider.billing.removed` | — |
+| POST | `/api/v1/providers/{id}/billing/test` | Проверить ключ на одном дне | `providers.manage` | auth | — | — | provider_test |
+| POST | `/api/v1/providers/{id}/billing/sync` | Синхронизировать сейчас → `202 {"status": "queued"}` | `providers.manage` | auth | — | `provider.billing.synced` (по итогу, `actor_type = worker`, без сумм) | billing_sync |
+
+```json
+// GET/PUT 200 — ключ write-only: только key_configured
+{ "provider_id": "…", "supported": true, "configured": true, "key_configured": true, "enabled": true,
+  "scope_filter": "proj_abc", "scope": "project:proj_abc", "last_sync_at": "2026-12-05T12:00:00Z",
+  "last_sync_status": "ok", "last_error_code": null, "consecutive_failures": 0,
+  "data_complete_until": "2026-12-05T00:00:00Z" }
+// PUT body: все поля необязательны; admin_key обязателен при первом PUT (422, errors[].code = secret_required)
+{ "admin_key": "sk-admin-…", "scope_filter": "proj_abc", "enabled": true }
+// POST …/billing/test 200
+{ "status": "failed", "latency_ms": 120, "tested_at": "…", "error_code": "billing_forbidden" }
+```
+
+- `scope_filter` — OpenAI `project_id` или Anthropic `workspace_id` (буквы, цифры, `_`, `-`; до 200 символов);
+  `null` — вся организация у провайдера (`scope = organization`). Смена scope удаляет прочитанные строки старого
+  scope; смена ключа или scope сбрасывает состояние синхронизации.
+- Ключ уходит только на официальный хост (`api.openai.com`, `api.anthropic.com`) по назначению `billing`, не на
+  `base_url`; редиректы не выполняются. Без key ring → `503 secrets_not_configured`.
+- `sync` ставит задачу в очередь `connectors`; не чаще раза в 5 минут на провайдера (`429 rate_limited`); без ключа
+  или при `enabled = false` → `409 billing_not_configured`. `test` — лимит `provider_test`. Расписание: раз в час
+  (окно 3 дня, Anthropic — 8). Синхронизация перезаписывает дни окна целиком.
+- Коды `last_error_code` и `error_code`: `billing_key_invalid`, `billing_forbidden`, `billing_rate_limited`,
+  `billing_unavailable`, `billing_invalid_response`, `egress_denied`, `billing_not_supported`,
+  `secret_unavailable`. Ответ провайдера клиенту не передаётся.
+
 ### 2.8 `embedding-profiles` (§5, §9) — реализовано
 
 | Метод | Путь | Назначение | Permission | Scope | Idem | Audit | RL |
@@ -1399,6 +1434,7 @@ rate_limited` и `Retry-After` — входят.
 | `upload` | 30/мин (размер файла — `UPLOAD_MAX_BYTES`; лимит объёма в час — **Вне 1.0**) | пользователь |
 | `chat` | 20/мин, не более 2 одновременных генераций (утверждён в [ADR-019](adr/0019-answer-generation-in-api-process.md)) | пользователь |
 | `provider_test` | 10/мин | инсталляция |
+| `billing_sync` | 1 / 5 мин | провайдер ([ADR-031](adr/0031-ai-usage-and-cost-accounting.md) §6) |
 | `sync` | 6/час | источник |
 | `expensive` (reindex, retry) | 10/час | инсталляция |
 | `search` | 30/мин (утверждён 2026-11-25) | пользователь |

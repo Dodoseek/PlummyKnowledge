@@ -372,7 +372,8 @@ class SecretReferenceModel(Base):
     __tablename__ = "secret_references"
     __table_args__ = (
         CheckConstraint(
-            "kind IN ('ai_api_key', 'oauth_refresh_token', 'oauth_client_secret', 'smtp_password')",
+            "kind IN ('ai_api_key', 'oauth_refresh_token', 'oauth_client_secret', 'smtp_password',"
+            " 'billing_admin_key')",
             name="kind",
         ),
         CheckConstraint("backend = 'db_encrypted'", name="backend"),
@@ -1389,3 +1390,73 @@ class UsageRecalculationJobModel(Base):
     created_at: Mapped[datetime] = _ts(nullable=False, default_now=True)
     started_at: Mapped[datetime | None] = _ts()
     finished_at: Mapped[datetime | None] = _ts()
+
+
+class ProviderBillingSettingsModel(Base):
+    """The billing admin key and sync state of one provider (ADR-031 §6)."""
+
+    __tablename__ = "provider_billing_settings"
+    __table_args__ = (
+        CheckConstraint(
+            "last_sync_status IS NULL OR last_sync_status IN ('ok', 'failed')", name="last_sync_status"
+        ),
+        # Only a typed error code is stored, never provider output.
+        CheckConstraint(
+            "last_error_code IS NULL OR last_error_code ~ '^[a-z_]{1,64}$'", name="last_error_code"
+        ),
+        CheckConstraint("char_length(scope_filter) BETWEEN 1 AND 200", name="scope_filter_length"),
+        CheckConstraint("consecutive_failures >= 0", name="consecutive_failures"),
+        Index("uq_provider_billing_settings_secret_id", "admin_key_secret_id", unique=True),
+    )
+
+    provider_id: Mapped[UUID] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("ai_providers.id", ondelete="CASCADE"), primary_key=True
+    )
+    admin_key_secret_id: Mapped[UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("secret_references.id", ondelete="SET NULL"), nullable=True
+    )
+    scope_filter: Mapped[str | None] = mapped_column(Text(), nullable=True)
+    enabled: Mapped[bool] = mapped_column(Boolean(), nullable=False, server_default=text("true"))
+    last_sync_at: Mapped[datetime | None] = _ts()
+    last_sync_status: Mapped[str | None] = mapped_column(Text(), nullable=True)
+    last_error_code: Mapped[str | None] = mapped_column(Text(), nullable=True)
+    consecutive_failures: Mapped[int] = mapped_column(Integer(), nullable=False, server_default=text("0"))
+    data_complete_until: Mapped[datetime | None] = _ts()
+    created_at: Mapped[datetime] = _ts(nullable=False, default_now=True)
+    updated_at: Mapped[datetime] = _ts(nullable=False, default_now=True)
+
+
+class ProviderBillingCostModel(Base):
+    """Normalized lines of a provider's billing report (ADR-031 §6); a sync rewrites its days."""
+
+    __tablename__ = "provider_billing_costs"
+    __table_args__ = (
+        CheckConstraint("currency ~ '^[A-Z]{3}$'", name="currency"),
+        CheckConstraint("char_length(line_item) BETWEEN 1 AND 300", name="line_item_length"),
+        CheckConstraint("char_length(scope) <= 200", name="scope_length"),
+        Index(
+            "uq_provider_billing_costs_line",
+            "provider_id",
+            "day",
+            "line_item",
+            "token_type",
+            "scope",
+            "currency",
+            unique=True,
+            postgresql_nulls_not_distinct=True,
+        ),
+        Index("ix_provider_billing_costs_day", "day"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger(), primary_key=True, autoincrement=True)
+    provider_id: Mapped[UUID] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("ai_providers.id", ondelete="CASCADE"), nullable=False
+    )
+    day: Mapped[date] = mapped_column(Date(), nullable=False)
+    model_id: Mapped[str | None] = mapped_column(Text(), nullable=True)
+    line_item: Mapped[str] = mapped_column(Text(), nullable=False)
+    token_type: Mapped[str | None] = mapped_column(Text(), nullable=True)
+    scope: Mapped[str] = mapped_column(Text(), nullable=False, server_default=text("''"))
+    amount: Mapped[Decimal] = mapped_column(MONEY, nullable=False)
+    currency: Mapped[str] = mapped_column(Text(), nullable=False)
+    fetched_at: Mapped[datetime] = _ts(nullable=False)

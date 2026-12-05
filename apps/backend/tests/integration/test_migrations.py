@@ -133,6 +133,8 @@ async def test_identity_tables_are_created(migrator: Migrator, database_url: str
         "model_prices",
         "password_reset_tokens",
         "permissions",
+        "provider_billing_costs",
+        "provider_billing_settings",
         "role_permissions",
         "roles",
         "secret_references",

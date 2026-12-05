@@ -30,6 +30,7 @@ from plummy.application.ingestion.maintenance import (
 from plummy.application.ingestion.pipeline import RunOutcome
 from plummy.application.sources.sync import ScheduleSyncs
 from plummy.application.storage import StorageArea, StorageKey
+from plummy.application.usage.billing import ScheduleBillingSyncs
 from plummy.application.usage.prices import ResendRecalculations, RunRecalculation
 from plummy.composition import MaintenanceServices
 from plummy.infrastructure.clock import SystemClock
@@ -93,6 +94,7 @@ async def maintenance(env: Env) -> AsyncIterator[MaintenanceServices]:
             usage_rollups=SqlUsageRollups(sessions, clock),
             usage_recalculate=RunRecalculation(uow, SqlUsageCosts(sessions, clock), clock),
             usage_resend=ResendRecalculations(uow, jobs, clock),
+            billing_schedule=ScheduleBillingSyncs(uow, jobs, clock),
         )
     finally:
         await engine.dispose()

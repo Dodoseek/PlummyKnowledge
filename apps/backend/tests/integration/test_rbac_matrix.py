@@ -83,6 +83,7 @@ BODIES: dict[tuple[str, str], dict[str, Any]] = {
         "current_password": "not the password 1",
     },
     ("POST", "/mail/test"): {"send_to": "matrix@example.com"},
+    ("PUT", "/providers/{provider_id}/billing"): {"enabled": True},
     ("POST", "/usage/prices"): {"provider_type": "openai", "model_id": "matrix", "input_per_mtok": "1"},
     ("PATCH", "/usage/prices/{price_id}"): {"input_per_mtok": "1"},
     ("POST", "/usage/prices/recalculate"): {"from": "2026-01-01", "to": "2026-01-31"},

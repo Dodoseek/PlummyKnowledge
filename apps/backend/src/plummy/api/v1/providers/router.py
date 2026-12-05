@@ -12,6 +12,10 @@ from plummy.api.dependencies import ResourcesDep
 from plummy.api.security import client_info, require_permission
 from plummy.api.v1.common import allow_query, no_store, page_request
 from plummy.api.v1.providers.schemas import (
+    BillingRequest,
+    BillingResponse,
+    BillingSyncResponse,
+    BillingTestResponse,
     ConnectionTestResponse,
     CreateModelRequest,
     CreateProviderRequest,
@@ -25,6 +29,7 @@ from plummy.api.v1.providers.schemas import (
 from plummy.application.pagination import SortSpec
 from plummy.application.providers.use_cases import ModelInput, ModelPatch, ProviderInput, ProviderPatch
 from plummy.application.security import SecurityContext
+from plummy.application.usage.billing import BillingInput
 from plummy.domain.identity import Permission
 
 router = APIRouter(prefix="/providers", tags=["providers"], dependencies=[Depends(no_store)])
@@ -179,3 +184,51 @@ async def delete_model(
     await resources.admin.providers.delete_model.execute(
         context, client_info(request), provider_id, config_id
     )
+
+
+# --- billing (ADR-031 §6) -------------------------------------------------------------------------------
+
+
+@router.get("/{provider_id}/billing", response_model=BillingResponse)
+async def get_billing(provider_id: UUID, context: Reader, resources: ResourcesDep) -> BillingResponse:
+    return BillingResponse.build(await resources.admin.providers.get_billing.execute(context, provider_id))
+
+
+@router.put("/{provider_id}/billing", response_model=BillingResponse)
+async def set_billing(
+    provider_id: UUID, body: BillingRequest, request: Request, context: Manager, resources: ResourcesDep
+) -> BillingResponse:
+    view = await resources.admin.providers.set_billing.execute(
+        context,
+        client_info(request),
+        provider_id,
+        BillingInput(
+            admin_key=body.admin_key.get_secret_value() if body.admin_key is not None else None,
+            scope_filter=body.scope_filter,
+            scope_filter_set="scope_filter" in body.model_fields_set,
+            enabled=body.enabled,
+        ),
+    )
+    return BillingResponse.build(view)
+
+
+@router.delete("/{provider_id}/billing", status_code=status.HTTP_204_NO_CONTENT, response_class=Response)
+async def delete_billing(
+    provider_id: UUID, request: Request, context: Manager, resources: ResourcesDep
+) -> None:
+    await resources.admin.providers.delete_billing.execute(context, client_info(request), provider_id)
+
+
+@router.post("/{provider_id}/billing/test", response_model=BillingTestResponse)
+async def test_billing(provider_id: UUID, context: Manager, resources: ResourcesDep) -> BillingTestResponse:
+    return BillingTestResponse.build(
+        await resources.admin.providers.test_billing.execute(context, provider_id)
+    )
+
+
+@router.post(
+    "/{provider_id}/billing/sync", response_model=BillingSyncResponse, status_code=status.HTTP_202_ACCEPTED
+)
+async def sync_billing(provider_id: UUID, context: Manager, resources: ResourcesDep) -> BillingSyncResponse:
+    await resources.admin.providers.sync_billing.execute(context, provider_id)
+    return BillingSyncResponse()

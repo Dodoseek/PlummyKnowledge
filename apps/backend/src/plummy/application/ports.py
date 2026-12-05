@@ -1321,6 +1321,10 @@ class JobQueue(Protocol):
         """A cost recalculation on the ``maintenance`` queue (ADR-031 §4)."""
         ...
 
+    async def enqueue_billing_sync(self, provider_id: UUID, *, requested_by: UUID | None) -> str:
+        """A billing sync of one provider on the ``connectors`` queue (ADR-031 §6); IDs only."""
+        ...
+
 
 class MailQueue(Protocol):
     """Hands a message to ``worker-mail`` (ADR-028 §4). ``params`` are identifiers and canonical addresses

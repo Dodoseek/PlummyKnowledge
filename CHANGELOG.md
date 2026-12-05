@@ -43,6 +43,12 @@ separately.
   (`providers.manage`) without rewriting history; `POST /api/v1/usage/prices/recalculate` prices a period again
   as a job listed in `/api/v1/jobs?type=usage`. Money is returned as decimal strings. New audit events
   `usage.price.created`, `usage.price.updated`, `usage.recalculate.requested`.
+- Billed amounts from the providers' billing APIs (ADR-031 §6, migration `0026`): `PUT /api/v1/providers/{id}/billing`
+  stores an OpenAI or Anthropic admin key (encrypted, write-only) and an optional project or workspace scope; the
+  worker reads the daily costs every hour (the last 3 days, Anthropic 8) from `api.openai.com` or
+  `api.anthropic.com` only, through the new egress purpose `billing`. `POST …/billing/test` checks the key and
+  `POST …/billing/sync` queues a sync (once per 5 minutes). New audit events `provider.billing.key_set`,
+  `provider.billing.updated`, `provider.billing.removed`, `provider.billing.synced` (without amounts).
 - Recommended chat models. A new OpenAI, Anthropic or Ollama provider gets its best-value chat model on its own
   (GPT-5 mini, Claude Sonnet, Qwen3 8B), checked against the provider's model list; the provider page says
   whether it is ready or which `ollama pull` is needed. The provider page lists three recommendations per

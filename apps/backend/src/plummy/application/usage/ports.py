@@ -3,12 +3,14 @@ batch cost recalculation outside it."""
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from typing import Protocol
 from uuid import UUID
 
 from plummy.application.pagination import Page, PageRequest
+from plummy.domain.billing import BillingCost, BillingSettings
 from plummy.domain.usage import ModelPrice, PriceMatch, RecalculationJob, RecalculationStatus
 
 
@@ -60,6 +62,36 @@ class UsageRepository(Protocol):
     ) -> tuple[list[RecalculationJob], list[RecalculationJob]]:
         """Queued jobs created before ``queued_before`` and running jobs started before ``running_before``
         (the latter locked for update)."""
+        ...
+
+    async def get_billing(self, provider_id: UUID, *, for_update: bool = False) -> BillingSettings | None: ...
+
+    async def list_billing(self) -> list[tuple[BillingSettings, str]]:
+        """Billing settings of the providers that are not deleted, with the provider type."""
+        ...
+
+    async def save_billing(self, settings: BillingSettings) -> None:
+        """Inserts or updates the settings of ``settings.provider_id``."""
+        ...
+
+    async def delete_billing(self, provider_id: UUID) -> None: ...
+
+    async def delete_billing_costs(self, provider_id: UUID) -> None: ...
+
+    async def replace_billing_costs(
+        self,
+        provider_id: UUID,
+        day_from: date,
+        day_to: date,
+        costs: Sequence[BillingCost],
+        *,
+        fetched_at: datetime,
+    ) -> None:
+        """Deletes the lines of the days ``[day_from, day_to)`` and inserts ``costs`` instead."""
+        ...
+
+    async def billing_due(self, synced_before: datetime) -> list[UUID]:
+        """Providers with billing on and a key, not synced since ``synced_before``."""
         ...
 
 

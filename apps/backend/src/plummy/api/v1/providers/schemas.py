@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
 from plummy.application.pagination import Page
 from plummy.application.providers.use_cases import ConnectionTestReport
+from plummy.application.usage.billing import BillingTestReport, BillingView
 from plummy.domain.ai import (
     MAX_DISPLAY_NAME_LENGTH,
     MAX_MODEL_ID_LENGTH,
@@ -20,6 +21,7 @@ from plummy.domain.ai import (
     ModelConfig,
     ProviderType,
 )
+from plummy.domain.billing import MAX_SCOPE_FILTER_LENGTH, billing_scope
 from plummy.domain.secrets import MAX_SECRET_LENGTH
 
 MAX_NAME_INPUT_LENGTH = 200
@@ -188,3 +190,73 @@ class UpdateModelRequest(_Request):
     context_window: int | None = Field(default=None, ge=1, le=MAX_TOKENS_LIMIT)
     max_output_tokens: int | None = Field(default=None, ge=1, le=MAX_TOKENS_LIMIT)
     enabled: bool | None = None
+
+
+# --- billing (ADR-031 §6) -------------------------------------------------------------------------------
+
+
+class BillingResponse(BaseModel):
+    """The admin key is write-only: only whether it is set."""
+
+    provider_id: UUID
+    supported: bool
+    configured: bool
+    key_configured: bool
+    enabled: bool
+    scope_filter: str | None
+    scope: str
+    last_sync_at: datetime | None
+    last_sync_status: Literal["ok", "failed"] | None
+    last_error_code: str | None
+    consecutive_failures: int
+    data_complete_until: datetime | None
+
+    @classmethod
+    def build(cls, view: BillingView) -> BillingResponse:
+        settings = view.settings
+        provider = view.provider
+        return cls(
+            provider_id=provider.id,
+            supported=view.supported,
+            configured=settings is not None,
+            key_configured=settings is not None and settings.secret_id is not None,
+            enabled=settings.enabled if settings else False,
+            scope_filter=settings.scope_filter if settings else None,
+            scope=billing_scope(provider.provider_type, settings.scope_filter if settings else None),
+            last_sync_at=settings.last_sync_at if settings else None,
+            last_sync_status=settings.last_sync_status.value
+            if settings and settings.last_sync_status
+            else None,
+            last_error_code=settings.last_error_code if settings else None,
+            consecutive_failures=settings.consecutive_failures if settings else 0,
+            data_complete_until=settings.data_complete_until if settings else None,
+        )
+
+
+class BillingRequest(_Request):
+    """``admin_key``: absent → unchanged (required the first time); ``scope_filter``: ``null`` → the
+    whole organization at the provider."""
+
+    admin_key: SecretStr | None = Field(default=None, max_length=MAX_SECRET_LENGTH * 2)
+    scope_filter: str | None = Field(default=None, max_length=MAX_SCOPE_FILTER_LENGTH)
+    enabled: bool | None = None
+
+
+class BillingTestResponse(BaseModel):
+    status: Literal["ok", "failed"]
+    latency_ms: int
+    tested_at: datetime
+    error_code: str | None
+
+    @classmethod
+    def build(cls, report: BillingTestReport) -> BillingTestResponse:
+        return cls(
+            status=report.status.value,
+            latency_ms=report.latency_ms,
+            tested_at=report.tested_at,
+            error_code=report.error_code,
+        )
+
+
+class BillingSyncResponse(BaseModel):
+    status: Literal["queued"] = "queued"

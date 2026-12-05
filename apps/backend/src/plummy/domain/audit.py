@@ -69,6 +69,11 @@ class AuditAction(StrEnum):
     PROVIDER_DELETED = "provider.deleted"
     PROVIDER_SECRET_ROTATED = "provider.secret.rotated"  # noqa: S105 - an event name, not a secret
     PROVIDER_TESTED = "provider.tested"
+    # Billing API of the provider (ADR-031 §6); never amounts or keys in details.
+    PROVIDER_BILLING_KEY_SET = "provider.billing.key_set"
+    PROVIDER_BILLING_UPDATED = "provider.billing.updated"
+    PROVIDER_BILLING_REMOVED = "provider.billing.removed"
+    PROVIDER_BILLING_SYNCED = "provider.billing.synced"
     MODEL_CREATED = "model.created"
     MODEL_UPDATED = "model.updated"
     MODEL_DELETED = "model.deleted"

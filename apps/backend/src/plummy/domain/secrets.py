@@ -17,6 +17,7 @@ class SecretKind(StrEnum):
     OAUTH_REFRESH_TOKEN = "oauth_refresh_token"  # noqa: S105 - a kind name, not a secret
     OAUTH_CLIENT_SECRET = "oauth_client_secret"  # noqa: S105 - a kind name, not a secret
     SMTP_PASSWORD = "smtp_password"  # noqa: S105 - a kind name, not a secret
+    BILLING_ADMIN_KEY = "billing_admin_key"  # the admin key of a billing API (ADR-031 §6)
 
 
 class SecretValue:

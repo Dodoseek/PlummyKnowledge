@@ -13,9 +13,10 @@ from uuid import UUID
 from celery import shared_task
 
 from plummy.application.sources.sync import SyncRunOutcome, SyncRunResult
-from plummy.composition import sync_runner
+from plummy.application.usage.billing import BillingSyncResult
+from plummy.composition import billing_sync_runner, sync_runner
 from plummy.core.config import get_settings
-from plummy.workers.app import SYNC_TASK
+from plummy.workers.app import BILLING_SYNC_TASK, SYNC_TASK
 
 RETRY_BACKOFF_SECONDS: Final = (30, 120, 600, 1800, 3600)
 MAX_RETRY_DELAY_SECONDS: Final = 3600
@@ -44,3 +45,19 @@ def _sync(task: Any, job_id: str) -> str:
 run_sync_job = shared_task(
     name=SYNC_TASK, bind=True, max_retries=CELERY_MAX_RETRIES, soft_time_limit=100 * 60, time_limit=105 * 60
 )(_sync)
+
+
+async def run_billing_sync(provider_id: UUID, requested_by: UUID | None) -> BillingSyncResult:
+    async with billing_sync_runner(get_settings()) as runner:
+        return await runner.execute(provider_id, requested_by=requested_by)
+
+
+def _billing_sync(provider_id: str, requested_by: str | None = None) -> str | None:
+    """ADR-031 §6. Failures are recorded on the provider's billing state; the next hourly run retries."""
+    result = asyncio.run(run_billing_sync(UUID(provider_id), UUID(requested_by) if requested_by else None))
+    return result.status.value if result.status is not None else None
+
+
+run_billing_sync_task = shared_task(name=BILLING_SYNC_TASK, soft_time_limit=10 * 60, time_limit=11 * 60)(
+    _billing_sync
+)

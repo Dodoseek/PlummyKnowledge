@@ -10,6 +10,8 @@ import pytest
 
 from plummy.application.ingestion.pipeline import RunOutcome
 from plummy.workers.app import (
+    BILLING_SCHEDULE_TASK,
+    BILLING_SYNC_TASK,
     CLEANUP_QUARANTINE_TASK,
     CONNECTORS_QUEUE,
     EMBEDDINGS_QUEUE,
@@ -113,6 +115,8 @@ def test_tasks_are_routed_to_their_queues() -> None:
         PRUNE_VERSIONS_TASK: {"queue": MAINTENANCE_QUEUE},
         USAGE_ROLLUP_TASK: {"queue": MAINTENANCE_QUEUE},
         USAGE_RECALCULATE_TASK: {"queue": MAINTENANCE_QUEUE},
+        BILLING_SCHEDULE_TASK: {"queue": MAINTENANCE_QUEUE},
+        BILLING_SYNC_TASK: {"queue": CONNECTORS_QUEUE},  # the admin key and the network (ADR-031 §6)
         SYNC_TASK: {"queue": CONNECTORS_QUEUE},  # the worker with network and secrets (ADR-020 §8)
         MAIL_TASK: {"queue": MAIL_QUEUE},  # worker-mail, the SMTP relay (ADR-028 §4)
         PASSWORD_RESET_MAIL_TASK: {"queue": MAIL_QUEUE},  # messages queued before 1.2
@@ -130,6 +134,7 @@ def test_beat_sends_only_maintenance_tasks_that_expire() -> None:
         SCHEDULE_SYNCS_TASK,
         PRUNE_VERSIONS_TASK,
         USAGE_ROLLUP_TASK,
+        BILLING_SCHEDULE_TASK,
     }
     for name, entry in schedule.items():
         assert entry["task"] == name

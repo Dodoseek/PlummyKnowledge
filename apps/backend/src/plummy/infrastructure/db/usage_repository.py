@@ -2,16 +2,18 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from collections.abc import Sequence
+from datetime import date, datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from plummy.application.pagination import Page, PageRequest
 from plummy.application.usage.ports import UnpricedModel
+from plummy.domain.billing import BillingCost, BillingSettings, BillingStatus
 from plummy.domain.usage import (
     ModelPrice,
     PriceMatch,
@@ -19,7 +21,15 @@ from plummy.domain.usage import (
     RecalculationJob,
     RecalculationStatus,
 )
-from plummy.infrastructure.db.models import AIUsageRollupModel, ModelPriceModel, UsageRecalculationJobModel
+from plummy.infrastructure.db.models import (
+    AIProviderModel,
+    AIUsageRollupModel,
+    ModelPriceModel,
+    ProviderBillingCostModel,
+    ProviderBillingSettingsModel,
+    SecretReferenceModel,
+    UsageRecalculationJobModel,
+)
 from plummy.infrastructure.db.paging import paginate
 
 
@@ -218,3 +228,124 @@ class SqlUsageRepository:
             .with_for_update()
         )
         return [_job(row) for row in queued.all()], [_job(row) for row in running.all()]
+
+    # --- billing --------------------------------------------------------------------------------------
+
+    async def get_billing(self, provider_id: UUID, *, for_update: bool = False) -> BillingSettings | None:
+        model = ProviderBillingSettingsModel
+        statement = (
+            select(model, SecretReferenceModel.hint)
+            .outerjoin(SecretReferenceModel, SecretReferenceModel.id == model.admin_key_secret_id)
+            .where(model.provider_id == provider_id)
+        )
+        if for_update:
+            statement = statement.with_for_update(of=model)
+        row = (await self._session.execute(statement)).one_or_none()
+        return _billing(row[0], row[1]) if row is not None else None
+
+    async def list_billing(self) -> list[tuple[BillingSettings, str]]:
+        """Every provider with billing settings and its type (the completeness block, ADR-031 §8)."""
+        model = ProviderBillingSettingsModel
+        statement = (
+            select(model, SecretReferenceModel.hint, AIProviderModel.provider_type)
+            .join(AIProviderModel, AIProviderModel.id == model.provider_id)
+            .outerjoin(SecretReferenceModel, SecretReferenceModel.id == model.admin_key_secret_id)
+            .where(AIProviderModel.deleted_at.is_(None))
+            .order_by(model.provider_id)
+        )
+        return [(_billing(row[0], row[1]), row[2]) for row in (await self._session.execute(statement)).all()]
+
+    async def save_billing(self, settings: BillingSettings) -> None:
+        values: dict[str, Any] = {
+            "admin_key_secret_id": settings.secret_id,
+            "scope_filter": settings.scope_filter,
+            "enabled": settings.enabled,
+            "last_sync_at": settings.last_sync_at,
+            "last_sync_status": settings.last_sync_status.value if settings.last_sync_status else None,
+            "last_error_code": settings.last_error_code,
+            "consecutive_failures": settings.consecutive_failures,
+            "data_complete_until": settings.data_complete_until,
+            "updated_at": settings.updated_at,
+        }
+        statement = insert(ProviderBillingSettingsModel).values(
+            provider_id=settings.provider_id, created_at=settings.created_at, **values
+        )
+        await self._session.execute(
+            statement.on_conflict_do_update(index_elements=["provider_id"], set_=values)
+        )
+
+    async def delete_billing(self, provider_id: UUID) -> None:
+        await self._session.execute(
+            delete(ProviderBillingSettingsModel).where(
+                ProviderBillingSettingsModel.provider_id == provider_id
+            )
+        )
+
+    async def delete_billing_costs(self, provider_id: UUID) -> None:
+        await self._session.execute(
+            delete(ProviderBillingCostModel).where(ProviderBillingCostModel.provider_id == provider_id)
+        )
+
+    async def replace_billing_costs(
+        self,
+        provider_id: UUID,
+        day_from: date,
+        day_to: date,
+        costs: Sequence[BillingCost],
+        *,
+        fetched_at: datetime,
+    ) -> None:
+        model = ProviderBillingCostModel
+        await self._session.execute(
+            delete(model).where(model.provider_id == provider_id, model.day >= day_from, model.day < day_to)
+        )
+        if costs:
+            await self._session.execute(
+                insert(model),
+                [
+                    {
+                        "provider_id": provider_id,
+                        "day": cost.day,
+                        "model_id": cost.model_id,
+                        "line_item": cost.line_item,
+                        "token_type": cost.token_type,
+                        "scope": cost.scope,
+                        "amount": cost.amount,
+                        "currency": cost.currency,
+                        "fetched_at": fetched_at,
+                    }
+                    for cost in costs
+                ],
+            )
+
+    async def billing_due(self, synced_before: datetime) -> list[UUID]:
+        model = ProviderBillingSettingsModel
+        statement = (
+            select(model.provider_id)
+            .join(AIProviderModel, AIProviderModel.id == model.provider_id)
+            .where(
+                model.enabled.is_(True),
+                model.admin_key_secret_id.is_not(None),
+                AIProviderModel.deleted_at.is_(None),
+                (model.last_sync_at.is_(None)) | (model.last_sync_at < synced_before),
+            )
+            .order_by(model.provider_id)
+        )
+        return list((await self._session.scalars(statement)).all())
+
+
+def _billing(row: ProviderBillingSettingsModel, hint: str | None) -> BillingSettings:
+    return BillingSettings(
+        provider_id=row.provider_id,
+        secret_id=row.admin_key_secret_id,
+        secret_hint=hint,
+        scope_filter=row.scope_filter,
+        enabled=row.enabled,
+        created_at=row.created_at,
+        updated_at=row.updated_at,
+        last_sync_at=row.last_sync_at,
+        last_sync_status=BillingStatus(row.last_sync_status) if row.last_sync_status else None,
+        last_error_code=row.last_error_code,
+        consecutive_failures=row.consecutive_failures,
+        data_complete_until=row.data_complete_until,
+    )

@@ -13,6 +13,7 @@ from plummy.application.ports import JobQueueUnavailableError
 from plummy.core.config import Settings
 from plummy.domain.mail import MailTemplate
 from plummy.workers.app import (
+    BILLING_SYNC_TASK,
     CONNECTORS_QUEUE,
     DEFAULT_NAMESPACE,
     EMBEDDINGS_QUEUE,
@@ -52,6 +53,16 @@ class CeleryJobQueue:
 
     async def enqueue_usage_recalculation(self, job_id: UUID) -> str:
         return await self._send(USAGE_RECALCULATE_TASK, job_id, MAINTENANCE_QUEUE)
+
+    async def enqueue_billing_sync(self, provider_id: UUID, *, requested_by: UUID | None) -> str:
+        args = [str(provider_id), str(requested_by) if requested_by else None]
+        try:
+            result = await asyncio.to_thread(
+                self._app.send_task, BILLING_SYNC_TASK, args=args, queue=CONNECTORS_QUEUE
+            )
+        except (OperationalError, OSError) as exc:
+            raise JobQueueUnavailableError(str(type(exc).__name__)) from None
+        return str(result.id)
 
     async def enqueue_mail(self, template: MailTemplate, params: Mapping[str, str]) -> None:
         """The only messages with something other than an ID (ADR-028 §4): the parameters (addresses) are

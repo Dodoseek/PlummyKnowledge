@@ -16,6 +16,7 @@ from celery import shared_task
 from plummy.composition import MaintenanceServices, maintenance_runner, vector_index_runner
 from plummy.core.config import get_settings
 from plummy.workers.app import (
+    BILLING_SCHEDULE_TASK,
     CLEANUP_QUARANTINE_TASK,
     PRUNE_VERSIONS_TASK,
     PURGE_TASK,
@@ -107,6 +108,11 @@ def _usage_recalculate(task: Any, job_id: str) -> str | None:
     return status.value if status is not None else None
 
 
+def _billing_schedule(task: Any) -> int:
+    """ADR-031 §6: a billing sync for every provider with billing on that was not synced this hour."""
+    return _retrying(task, lambda: _maintenance(lambda s: s.billing_schedule.execute()), countdown=60)
+
+
 run_ensure_vector_index = shared_task(
     name=VECTOR_INDEX_TASK, bind=True, max_retries=10, soft_time_limit=60 * 60, time_limit=61 * 60
 )(_ensure_vector_index)
@@ -123,3 +129,4 @@ run_usage_rollup = shared_task(name=USAGE_ROLLUP_TASK, bind=True, max_retries=2)
 run_usage_recalculate = shared_task(
     name=USAGE_RECALCULATE_TASK, bind=True, max_retries=3, soft_time_limit=60 * 60, time_limit=61 * 60
 )(_usage_recalculate)
+run_billing_schedule = shared_task(name=BILLING_SCHEDULE_TASK, bind=True, max_retries=1)(_billing_schedule)
