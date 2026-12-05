@@ -24,6 +24,10 @@ from plummy.application.errors import InvalidInputError, PayloadTooLargeError
 
 MAX_FIELD_BYTES: Final = 256
 MAX_FIELDS: Final = 4
+# Part headers are collected in memory by the callbacks below: without a cap an uploader could make the API
+# hold a whole request body as one "header". Stated here, not left to the parser's defaults.
+MAX_PART_HEADERS: Final = 8
+MAX_PART_HEADER_BYTES: Final = 4096
 # Boundaries, part headers and text fields around the file.
 ENVELOPE_BYTES: Final = 16 * 1024
 
@@ -73,6 +77,8 @@ class MultipartUpload:
                 "on_part_end": lambda: self._events.items.append(("part_end", None)),
                 "on_end": lambda: self._events.items.append(("end", None)),
             },
+            max_header_count=MAX_PART_HEADERS,
+            max_header_size=MAX_PART_HEADER_BYTES,
         )
         self._stream = self._parse()
         self._finished = False

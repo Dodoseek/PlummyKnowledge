@@ -318,6 +318,35 @@ async def test_not_multipart_and_truncated_bodies(env: Env) -> None:
     await nothing_stored(env)
 
 
+@pytest.mark.parametrize(
+    "extra_headers",
+    [
+        [b"X-Padding: " + b"a" * 1024 * 1024],  # one header line far beyond the cap
+        [f"X-H{index}: v".encode() for index in range(20)],  # more headers than a part may have
+    ],
+    ids=["oversized_header", "too_many_headers"],
+)
+async def test_part_headers_are_capped(env: Env, extra_headers: list[bytes]) -> None:
+    """The reader keeps part headers in memory: they are bounded, never a whole body (audit SEC-01)."""
+    boundary = b"plummy-audit-boundary"
+    body = b"".join(
+        [
+            b"--" + boundary + b"\r\n",
+            b'Content-Disposition: form-data; name="knowledge_base_id"\r\n',
+            *(header + b"\r\n" for header in extra_headers),
+            b"\r\n" + env.kb_id.encode() + b"\r\n",
+            b"--" + boundary + b"\r\n",
+            b'Content-Disposition: form-data; name="file"; filename="a.txt"\r\n\r\n',
+            b"text\r\n--" + boundary + b"--\r\n",
+        ]
+    )
+    response = await env.admin.post(
+        URL, content=body, headers={"content-type": f"multipart/form-data; boundary={boundary.decode()}"}
+    )
+    assert problem(response, 422, "validation_error")["errors"][0]["code"] == "malformed_multipart"
+    await nothing_stored(env)
+
+
 async def test_upload_rate_limit_per_user(env: Env) -> None:
     for _ in range(30):
         assert (await upload(env.admin, env.kb_id, "a.txt", b"t")).status_code == 202

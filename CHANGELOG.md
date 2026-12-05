@@ -199,6 +199,13 @@ separately.
   settings waits up to 90 seconds for the relay instead of failing with "The server did not respond in time"
   while the message was in fact delivered.
 
+### Security
+
+- Document upload states its own limits on the headers of each multipart part (at most 8 headers of 4 KiB) instead
+  of relying on the defaults of the multipart parser, and requires `python-multipart` 0.0.34 or later. A part
+  with more or longer headers is refused with `422 malformed_multipart` before anything is stored
+  (docs/audit/SECURITY_AUDIT.md, SEC-01).
+
 ## [1.1.0] - 2026-12-03
 
 ### Added
