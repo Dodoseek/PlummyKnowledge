@@ -528,7 +528,7 @@ credentials удаляются немедленно; строки `knowledge_bas
 | `storage_key` | `text` | Ключ оригинала (сгенерирован сервером) |
 | `extracted_storage_key` | `text` | Нормализованная структура / extracted text |
 | `external_version` | `text` | Revision источника, с которой скачана версия |
-| `parser` | `text` | Например `docling@<version>` |
+| `parser` | `text` | Движок, который прочитал файл: имя парсера (`docling/…`, `plummy-text/1`) или `pdfium-text/<version>` для PDF в текстовом режиме |
 | `status` | `text` | `pending` \| `processing` \| `ready` \| `failed` \| `outdated` \| `deleted` |
 | `error_code` | `text` | |
 | `error_message` | `text` | Redacted, без содержимого документа |

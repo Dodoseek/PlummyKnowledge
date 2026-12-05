@@ -23,6 +23,7 @@ import signal
 import sys
 import tempfile
 from collections.abc import Mapping
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, Final
 
@@ -34,6 +35,8 @@ PASSTHROUGH_ENV: Final = ("PATH", "LANG", "LC_ALL", "DOCLING_ARTIFACTS_PATH", "H
 MAX_OPEN_FILES: Final = 256
 MAX_WRITTEN_FILE_BYTES: Final = 512 * 1024 * 1024
 PIPE_CHUNK: Final = 64 * 1024
+# Failures of the layout run after which a PDF is read again from its text layer.
+PDF_TEXT_FALLBACK_CODES: Final = frozenset({"parse_resource_limit", "parse_timeout"})
 
 
 def child_environment(scratch: Path, extra: Mapping[str, str] | None = None) -> dict[str, str]:
@@ -91,7 +94,15 @@ class IsolatedParser:
             raise ParseError("unsupported_media_type", "No parser is available for this format.")
         source = await asyncio.to_thread(self._link_input, path, file_format)
         try:
-            return await self._run(source, file_format, limits)
+            try:
+                return await self._run(source, file_format, limits)
+            except ParseError as error:
+                if file_format is not DocumentFormat.PDF or error.code not in PDF_TEXT_FALLBACK_CODES:
+                    raise
+                # The layout models ran out of memory or time: read the text layer instead (one more run,
+                # with the same limits). A PDF already read in text mode fails the same way again.
+                document = await self._run(source, file_format, limits, pdf_mode="text")
+                return replace(document, metadata={**document.metadata, "fallback": error.code})
         finally:
             await asyncio.to_thread(shutil.rmtree, source.parent, ignore_errors=True)
 
@@ -103,12 +114,14 @@ class IsolatedParser:
         return source
 
     async def _run(
-        self, source: Path, file_format: DocumentFormat, limits: ParseLimits
+        self, source: Path, file_format: DocumentFormat, limits: ParseLimits, *, pdf_mode: str = "auto"
     ) -> NormalizedDocument:
         request = json.dumps(
             {
                 "path": str(source),
                 "format": file_format.value,
+                "pdf_mode": pdf_mode,
+                "pdf_layout_max_pages": limits.pdf_layout_max_pages,
                 "max_pages": limits.max_pages,
                 "max_sheets": limits.max_sheets,
                 "max_rows": limits.max_rows,

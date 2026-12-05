@@ -63,7 +63,11 @@ source = request["path"]
 assert source.endswith("/document.pdf") and os.path.islink(source), source
 assert os.path.realpath(source).endswith("/stored-object"), source
 assert open(source, "rb").read() == b"%PDF-1.4"
-assert set(request) == {{"path", "format", "max_pages", "max_sheets", "max_rows", "max_text_chars"}}
+assert set(request) == {{
+    "path", "format", "pdf_mode", "pdf_layout_max_pages",
+    "max_pages", "max_sheets", "max_rows", "max_text_chars",
+}}
+assert (request["pdf_mode"], request["pdf_layout_max_pages"]) == ("auto", 100), request
 sys.stdout.write({json.dumps(json.dumps(OK))})
 """
     document = await run(tmp_path, body)
@@ -77,6 +81,106 @@ async def test_child_error_reply_is_passed_through(tmp_path: Path) -> None:
     with pytest.raises(ParseError) as error:
         await run(tmp_path, body)
     assert (error.value.code, error.value.message) == ("page_limit_exceeded", "Too many pages.")
+
+
+FALLBACK_CHILD = """
+request = json.loads(sys.stdin.read())
+with open(os.environ["RUNS_LOG"], "a") as log:
+    log.write(request["pdf_mode"] + "\\n")
+if request["pdf_mode"] == "auto":
+    print(json.dumps({"ok": False, "code": os.environ["FIRST_CODE"], "message": "First run failed."}))
+else:
+    document = %s
+    document["metadata"] = {"pdf_mode": "text", "parser": "pdfium-text/test"}
+    print(json.dumps({"ok": True, "document": document}))
+""".replace("%s", json.dumps(OK["document"]))
+
+
+@pytest.mark.parametrize("code", ["parse_resource_limit", "parse_timeout"])
+async def test_pdf_is_read_again_from_its_text_layer_after_a_resource_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, code: str
+) -> None:
+    log = tmp_path / "runs.log"
+    monkeypatch.setenv("RUNS_LOG", str(log))
+    monkeypatch.setenv("FIRST_CODE", code)
+    parser = IsolatedParser(
+        "fake/1",
+        FORMATS,
+        scratch_dir=tmp_path / "scratch",
+        python=fake_child(tmp_path, FALLBACK_CHILD),
+        extra_env={"RUNS_LOG": str(log), "FIRST_CODE": code},
+    )
+    document_path = tmp_path / "stored-object"
+    document_path.write_bytes(b"%PDF-1.4")
+    document = await parser.parse(document_path, DocumentFormat.PDF, ParseLimits(timeout_seconds=20))
+    assert log.read_text().split() == ["auto", "text"]
+    assert document.metadata == {"pdf_mode": "text", "parser": "pdfium-text/test", "fallback": code}
+    assert [block.text for block in document.blocks] == ["x"]
+    assert list((tmp_path / "scratch").iterdir()) == []
+
+
+@pytest.mark.parametrize("code", ["parse_failed", "encrypted_file", "page_limit_exceeded"])
+async def test_other_failures_are_not_retried_in_text_mode(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, code: str
+) -> None:
+    log = tmp_path / "runs.log"
+    parser = IsolatedParser(
+        "fake/1",
+        FORMATS,
+        scratch_dir=tmp_path / "scratch",
+        python=fake_child(tmp_path, FALLBACK_CHILD),
+        extra_env={"RUNS_LOG": str(log), "FIRST_CODE": code},
+    )
+    document_path = tmp_path / "stored-object"
+    document_path.write_bytes(b"%PDF-1.4")
+    with pytest.raises(ParseError) as error:
+        await parser.parse(document_path, DocumentFormat.PDF, ParseLimits(timeout_seconds=20))
+    assert error.value.code == code
+    assert log.read_text().split() == ["auto"]
+
+
+async def test_a_failing_text_run_is_not_retried_again(tmp_path: Path) -> None:
+    body = """
+request = json.loads(sys.stdin.read())
+with open(os.environ["RUNS_LOG"], "a") as log:
+    log.write(request["pdf_mode"] + "\\n")
+print(json.dumps({"ok": False, "code": "parse_timeout", "message": "Too slow."}))
+"""
+    log = tmp_path / "runs.log"
+    parser = IsolatedParser(
+        "fake/1",
+        FORMATS,
+        scratch_dir=tmp_path / "scratch",
+        python=fake_child(tmp_path, body),
+        extra_env={"RUNS_LOG": str(log)},
+    )
+    document_path = tmp_path / "stored-object"
+    document_path.write_bytes(b"%PDF-1.4")
+    with pytest.raises(ParseError) as error:
+        await parser.parse(document_path, DocumentFormat.PDF, ParseLimits(timeout_seconds=20))
+    assert error.value.code == "parse_timeout"
+    assert log.read_text().split() == ["auto", "text"]
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("First line\nsecond line\n\nNew paragraph", ["First line second line", "New paragraph"]),
+        ("appli-\ncation rules", ["application rules"]),
+        ("appli\x02\ncation", ["application"]),
+        ("appli\u00ad\ncation", ["application"]),
+        ("\u043f\u0440\u0438-\n\u043d\u044f\u043b", ["\u043f\u0440\u0438\u043d\u044f\u043b"]),  # Cyrillic
+        ("Rhine-\nWestphalia", ["Rhine- Westphalia"]),  # a capital letter: a real hyphen, not a break
+        ("Text\n  12  \nmore", ["Text", "more"]),
+        ("\u2014 7 \u2014\nChapter", ["Chapter"]),
+        ("1812 overture", ["1812 overture"]),
+        ("  \n\n \t ", []),
+        ("a\x00b\x07c", ["abc"]),
+        ("line\r\nnext", ["line next"]),
+    ],
+)
+def test_text_layer_lines_become_paragraphs(raw: str, expected: list[str]) -> None:
+    assert child._paragraphs(raw) == expected
 
 
 async def test_timeout_kills_the_whole_process_group(tmp_path: Path) -> None:

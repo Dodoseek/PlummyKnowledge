@@ -89,6 +89,58 @@ async def test_pdf_text_with_pages(parser: IsolatedParser, tmp_path: Path) -> No
     assert set(text) == {1, 2}
 
 
+async def test_short_pdf_goes_through_the_layout_models(parser: IsolatedParser, tmp_path: Path) -> None:
+    path = tmp_path / "short"
+    path.write_bytes(pdf_bytes([["Some text"]]))
+    document = await parse(parser, path, DocumentFormat.PDF)
+    assert document.metadata == {"pdf_mode": "layout"}
+
+
+async def test_long_pdf_is_read_from_its_text_layer(parser: IsolatedParser, tmp_path: Path) -> None:
+    path = tmp_path / "book"
+    path.write_bytes(
+        pdf_bytes(
+            [
+                ["Chapter one", "The rules of appli-", "cation are simple.", "", "1"],
+                ["Chapter two", "Leave can be moved.", "2"],
+                ["Chapter three", "Nothing else."],
+            ]
+        )
+    )
+    limits = ParseLimits(timeout_seconds=240, pdf_layout_max_pages=2)
+    document = await parse(parser, path, DocumentFormat.PDF, limits)
+    assert document.page_count == 3
+    assert document.metadata["pdf_mode"] == "text"
+    assert document.metadata["parser"].startswith("pdfium-text/")
+    assert "fallback" not in document.metadata
+    assert {block.kind for block in document.blocks} == {BlockKind.PARAGRAPH}
+    by_page: dict[int | None, str] = {}
+    for block in document.blocks:
+        by_page[block.page] = f"{by_page.get(block.page, '')} {block.text}".strip()
+    assert set(by_page) == {1, 2, 3}
+    assert "application are simple." in by_page[1]
+    assert "Leave can be moved." in by_page[2]
+    assert not any(block.text.strip() in {"1", "2"} for block in document.blocks)  # page numbers dropped
+
+
+async def test_page_limit_applies_in_text_mode(parser: IsolatedParser, tmp_path: Path) -> None:
+    path = tmp_path / "long"
+    path.write_bytes(pdf_bytes([[f"Page {n}"] for n in range(3)]))
+    limits = ParseLimits(timeout_seconds=240, max_pages=2, pdf_layout_max_pages=1)
+    with pytest.raises(ParseError) as error:
+        await parse(parser, path, DocumentFormat.PDF, limits)
+    assert error.value.code == "page_limit_exceeded"
+
+
+async def test_text_mode_text_budget(parser: IsolatedParser, tmp_path: Path) -> None:
+    path = tmp_path / "long"
+    path.write_bytes(pdf_bytes([["x" * 60] for _ in range(3)]))
+    limits = ParseLimits(timeout_seconds=240, pdf_layout_max_pages=1, max_text_chars=100)
+    with pytest.raises(ParseError) as error:
+        await parse(parser, path, DocumentFormat.PDF, limits)
+    assert error.value.code == "text_limit_exceeded"
+
+
 async def test_pdf_page_limit_is_checked_before_conversion(parser: IsolatedParser, tmp_path: Path) -> None:
     path = tmp_path / "long"
     path.write_bytes(pdf_bytes([[f"Page {n}"] for n in range(3)]))
@@ -97,11 +149,13 @@ async def test_pdf_page_limit_is_checked_before_conversion(parser: IsolatedParse
     assert error.value.code == "page_limit_exceeded"
 
 
-async def test_broken_pdf(parser: IsolatedParser, tmp_path: Path) -> None:
+@pytest.mark.parametrize("layout_max_pages", [100, 0])
+async def test_broken_pdf(parser: IsolatedParser, tmp_path: Path, layout_max_pages: int) -> None:
     path = tmp_path / "broken"
     path.write_bytes(b"%PDF-1.4\n" + os.urandom(2048))
+    limits = ParseLimits(timeout_seconds=240, pdf_layout_max_pages=layout_max_pages)
     with pytest.raises(ParseError) as error:
-        await parse(parser, path, DocumentFormat.PDF)
+        await parse(parser, path, DocumentFormat.PDF, limits)
     assert error.value.code == "parse_failed"
 
 
@@ -161,15 +215,29 @@ async def test_xlsx_rows_keep_sheet_and_row_numbers(parser: IsolatedParser, tmp_
 
 async def test_timeout_and_memory_limits_apply_to_docling(parser: IsolatedParser, tmp_path: Path) -> None:
     path = tmp_path / "policy"
-    path.write_bytes(pdf_bytes([["Some text"]]))
+    path.write_bytes(docx_bytes("Some text"))  # DOCX has no text-mode fallback, so the limit error surfaces
     with pytest.raises(ParseError) as error:
-        await parse(parser, path, DocumentFormat.PDF, ParseLimits(timeout_seconds=1))
+        await parse(parser, path, DocumentFormat.DOCX, ParseLimits(timeout_seconds=1))
     assert error.value.code == "parse_timeout"
     with pytest.raises(ParseError) as error:
         await parse(
-            parser, path, DocumentFormat.PDF, ParseLimits(timeout_seconds=240, memory_bytes=64 * 1024**2)
+            parser, path, DocumentFormat.DOCX, ParseLimits(timeout_seconds=240, memory_bytes=64 * 1024**2)
         )
     assert error.value.code in {"parse_resource_limit", "parse_failed"}
+
+
+async def test_pdf_falls_back_to_its_text_layer_when_the_layout_run_runs_out_of_memory(
+    parser: IsolatedParser, tmp_path: Path
+) -> None:
+    path = tmp_path / "policy"
+    path.write_bytes(pdf_bytes([["Vacation policy", "Employees get 28 days of paid leave."]]))
+    # Enough address space for pdfium, far too little for the layout models (PyTorch alone reserves more).
+    limits = ParseLimits(timeout_seconds=240, memory_bytes=1024**3)
+    document = await parse(parser, path, DocumentFormat.PDF, limits)
+    assert document.metadata["pdf_mode"] == "text"
+    assert document.metadata["fallback"] == "parse_resource_limit"
+    assert [block.page for block in document.blocks] == [1]
+    assert "28 days of paid leave" in document.blocks[0].text
 
 
 # --- hostile files without the pipeline's checks in front (12.4, defense in depth) -----------------------

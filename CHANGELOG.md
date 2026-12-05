@@ -99,6 +99,12 @@ separately.
 
 ### Changed
 
+- Long PDFs no longer fail with "Reading the file needed too much memory." A PDF longer than 100 pages is read
+  from its text layer page by page instead of through the layout models, which is fast and needs little memory;
+  a shorter PDF whose layout analysis runs out of memory or time is read again the same way. Citations still give
+  the PDF page; tables and headings are not recognized in this mode. The document version records the engine
+  that read it (`parser`: `pdfium-text/…`). **Retry** a PDF that failed with `parse_resource_limit` or
+  `parse_timeout` before the upgrade.
 - The link at the top of the account, documents and administration pages leads one level up instead of always
   to the chat: from a user, group, assistant or provider to its list, from an administration section to the
   administration, from a knowledge base to the knowledge bases. The duplicate links inside those pages are gone.

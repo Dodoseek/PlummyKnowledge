@@ -135,8 +135,8 @@ class StubOfficeParser:
     ``failures`` are raised one by one before it succeeds; it records how often it was called.
     """
 
-    def __init__(self, *failures: Exception) -> None:
-        self.failures, self.calls = list(failures), 0
+    def __init__(self, *failures: Exception, metadata: dict[str, str] | None = None) -> None:
+        self.failures, self.calls, self.metadata = list(failures), 0, metadata or {}
 
     @property
     def name(self) -> str:
@@ -150,7 +150,9 @@ class StubOfficeParser:
         if self.failures:
             raise self.failures.pop(0)
         return NormalizedDocument(
-            blocks=(DocumentBlock(BlockKind.PARAGRAPH, "Office text", page=1),), page_count=1
+            blocks=(DocumentBlock(BlockKind.PARAGRAPH, "Office text", page=1),),
+            page_count=1,
+            metadata=self.metadata,
         )
 
 
@@ -474,6 +476,24 @@ async def test_worker_parses_and_keeps_the_normalized_document(env: Env) -> None
         (BlockKind.HEADING, "Перенос", ("Отпуск", "Перенос")),
         (BlockKind.LIST_ITEM, "- по заявлению", ("Отпуск", "Перенос")),
     ]
+
+
+@pytest.mark.parametrize(
+    ("metadata", "expected"),
+    [
+        ({"pdf_mode": "text", "parser": "pdfium-text/4.30.0"}, "pdfium-text/4.30.0"),
+        ({"pdf_mode": "layout"}, "stub-office/1"),
+    ],
+)
+async def test_version_records_the_engine_that_actually_read_the_file(
+    env: Env, metadata: dict[str, str], expected: str
+) -> None:
+    job_id, document_id = await uploaded(env, "report.docx", docx_bytes())
+    assert await run(env, job_id, office=StubOfficeParser(metadata=metadata)) is RunOutcome.HANDED_OFF
+    [(parser, pages)] = await env.harness.sql(
+        "SELECT v.parser, v.page_count FROM document_versions v WHERE v.document_id = :id", id=document_id
+    )
+    assert (parser, pages) == (expected, 1)
 
 
 @pytest.mark.parametrize("code", ["parse_timeout", "page_limit_exceeded", "encrypted_file", "no_text"])

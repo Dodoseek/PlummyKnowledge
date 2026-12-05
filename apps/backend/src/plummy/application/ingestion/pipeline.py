@@ -348,7 +348,7 @@ class RunIngestionJob(JobRunner):
                 await uow.documents.record_extraction(
                     version.id,
                     extracted_storage_key=key.value,
-                    parser=parser.name,
+                    parser=document.metadata.get("parser") or parser.name,
                     page_count=document.page_count,
                     at=self._clock.now(),
                 )

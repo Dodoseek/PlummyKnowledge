@@ -45,6 +45,11 @@ Open the **Jobs** page: every job shows its stage, attempts and an error code.
 
 Scanned PDFs without a text layer give `no_text`: OCR is not part of the product.
 
+PDFs longer than 100 pages, and shorter ones whose layout analysis runs out of memory or time, are read from
+their text layer page by page: citations still give the PDF page, but tables and headings are not recognized.
+`parse_resource_limit` or `parse_timeout` on a PDF therefore means even the text layer did not fit; on a DOCX,
+raise `INGESTION_MEMORY_LIMIT` or split the file. After an upgrade, **Retry** a PDF that failed this way.
+
 ## Backup and restore
 
 | Symptom | What to check |

@@ -94,6 +94,9 @@ class ParseLimits:
 
     timeout_seconds: int = 300
     max_pages: int = 2000
+    # Longer PDFs skip the layout models and are read from their text layer page by page (fast, little
+    # memory; no tables or headings). Shorter ones fall back to it when the layout run hits a resource limit.
+    pdf_layout_max_pages: int = 100
     max_sheets: int = 100
     max_rows: int = 200_000
     max_text_chars: int = 20_000_000
@@ -116,7 +119,8 @@ class ParseError(Exception):
 class ParserProvider(Protocol):
     @property
     def name(self) -> str:
-        """Recorded in ``document_versions.parser`` (e.g. ``docling/2.150.1``)."""
+        """Recorded in ``document_versions.parser`` (e.g. ``docling/2.150.1``), unless the document's
+        ``metadata["parser"]`` names the engine that actually read it (e.g. ``pdfium-text/4.30.0``)."""
         ...
 
     def supported_formats(self) -> frozenset[DocumentFormat]: ...
