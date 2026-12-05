@@ -77,6 +77,7 @@ export const AUDIT_ACTIONS = [
   'document.uploaded',
   'document.deleted',
   'document.reindex.requested',
+  'document.file_opened',
   'data_source.created',
   'data_source.updated',
   'data_source.deleted',

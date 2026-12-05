@@ -94,7 +94,12 @@ async def test_a_cited_chunk_with_two_neighbours_on_each_side(viewer: Viewer) ->
         "filename": "handbook.md",
         "mime_type": "text/markdown",
     }
-    assert body["version"] == {"id": viewer.version_id, "version_number": 1, "is_current": True}
+    assert body["version"] == {
+        "id": viewer.version_id,
+        "version_number": 1,
+        "is_current": True,
+        "original_viewable": False,
+    }
     chunk_id, content = viewer.chunks[middle]
     assert body["chunk"]["id"] == chunk_id
     assert body["chunk"]["content"] == content

@@ -552,6 +552,9 @@ SMTP) и `auth.password.reset` в журнале аудита.
 - Заголовки и CSP — `deploy/nginx/security-headers.conf` ([ADR-023](adr/0023-production-deployment.md) §5): HSTS
   `max-age=31536000`, CSP со `style-src 'self' 'unsafe-inline'` только для стилей emotion/Chakra UI, `nosniff`,
   `Referrer-Policy: no-referrer`, `Permissions-Policy`, COOP, CORP, `X-Frame-Options: DENY`; `server_tokens off`.
+  Заголовки без CSP — `security-headers-common.conf`, настройки прокси без заголовков — `proxy-api-common.conf`:
+  их отдельно подключает `location` исходного PDF (`/api/v1/documents/…/versions/…/file`), CSP которого
+  (`sandbox`) задаёт API ([ADR-032](adr/0032-original-pdf-viewing.md)).
 - `/api/` — прокси на `backend` без буферизации тела запроса (upload идёт потоком, лимит проверяет API);
   `/api/v1/chat/stream` — без буферизации ответа, `proxy_read_timeout` = `PLUMMY_STREAM_READ_TIMEOUT` (больше
   `CHAT_GENERATION_TIMEOUT_SECONDS`).

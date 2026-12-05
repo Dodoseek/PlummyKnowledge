@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Final
+from urllib.parse import quote
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request, Response, status
+from fastapi.responses import StreamingResponse
 
 from plummy.api.dependencies import ResourcesDep
 from plummy.api.security import CurrentContext, SettingsDep, client_info
@@ -138,6 +140,46 @@ async def view_source(
     """The cited passage with its neighbours; access is checked again on every request."""
     view = await resources.documents.view.execute(context, document_id, version_id, chunk_id)
     return SourceViewResponse.build(view)
+
+
+# The original is untrusted: a unique origin (sandbox without allow-same-origin), no scripts or forms of the
+# app, no sniffing into HTML (ADR-032 §2). Nginx serves this path without the app's CSP.
+ORIGINAL_CSP: Final = "sandbox; default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'"
+
+
+def content_disposition(filename: str) -> str:
+    """``inline`` with the name for display only: an ASCII fallback and the RFC 5987 UTF-8 form."""
+    fallback = "".join(
+        char if char.isascii() and char.isprintable() and char not in '"\\;' else "_" for char in filename
+    )
+    return f"inline; filename=\"{fallback or 'document.pdf'}\"; filename*=UTF-8''{quote(filename, safe='')}"
+
+
+@router.get(
+    "/{document_id}/versions/{version_id}/file",
+    response_class=StreamingResponse,
+    responses={200: {"content": {"application/pdf": {}}, "description": "The original PDF"}},
+)
+async def open_original(
+    document_id: UUID, version_id: UUID, request: Request, context: CurrentContext, resources: ResourcesDep
+) -> StreamingResponse:
+    """The original PDF of a version for the browser's own viewer (ADR-032); access is checked again on every
+    request and every opening is audited."""
+    original = await resources.documents.original.execute(
+        context, client_info(request), document_id, version_id
+    )
+    return StreamingResponse(
+        original.content,
+        media_type="application/pdf",
+        headers={
+            "Content-Length": str(original.size_bytes),
+            "Content-Disposition": content_disposition(original.filename),
+            "Content-Security-Policy": ORIGINAL_CSP,
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "private, no-store",
+            "Cross-Origin-Resource-Policy": "same-origin",
+        },
+    )
 
 
 @router.delete("/{document_id}", status_code=status.HTTP_204_NO_CONTENT, response_class=Response)

@@ -826,6 +826,7 @@ Keyword-ветка ищет по **любому** слову запроса (с�
 | DELETE | `/api/v1/documents/{id}` | Удаление: немедленное исключение из retrieval + purge job | KB `manage` | auth | — | `document.deleted` | — |
 | POST | `/api/v1/documents/{id}/reindex` | Переиндексация | KB `manage` | auth | — | `document.reindex.requested` | expensive |
 | GET | `/api/v1/documents/{id}/versions/{version_id}/chunks/{chunk_id}/view` | Защищённый in-app source viewer (§5) | KB `read` | auth | — | — (`document.viewed` не пишется) | — |
+| GET | `/api/v1/documents/{id}/versions/{version_id}/file` | Исходный PDF для встроенного viewer браузера ([ADR-032](adr/0032-original-pdf-viewing.md)) | KB `read` | auth | — | `document.file_opened` | — |
 
 **Upload `202`:**
 
@@ -877,7 +878,7 @@ vectors и файлов выполняется сразу задачей `mainte
 ```json
 {
   "document": { "id": "…", "filename": "Policy.pdf", "mime_type": "application/pdf" },
-  "version": { "id": "…", "version_number": 3, "is_current": true },
+  "version": { "id": "…", "version_number": 3, "is_current": true, "original_viewable": true },
   "chunk": {
     "id": "…", "content": "…", "page_start": 12, "page_end": 12,
     "section_path": ["4. Отпуск", "4.2 Перенос"], "sheet_name": null, "row_start": null, "row_end": null
@@ -893,6 +894,25 @@ vectors и файлов выполняется сразу задачей `mainte
 Любое несовпадение (чужой chunk, версия другого документа, неизвестные ID) неотличимо от отсутствия доступа:
 `404 not_found` с одним и тем же `detail`. `is_current` — участвует ли версия в retrieval сейчас; старая версия,
 chunks которой ещё не удалены, открывается с `is_current: false`. `Cache-Control: no-store`.
+`original_viewable` (с 1.2) — можно ли открыть исходный файл этой версии (PDF, оригинал хранится).
+
+**Исходный PDF `200`** ([ADR-032](adr/0032-original-pdf-viewing.md)): тело — байты оригинала потоком из storage,
+`Range` не поддерживается. Правило доступа — как у source viewer (KB `read` на каждом запросе; удалённый документ,
+чужая версия, версия не `ready`/`outdated`, оригинал, которого нет в storage → `404 not_found`). Не PDF →
+`409 original_not_viewable`. Заголовки:
+
+```
+Content-Type: application/pdf
+Content-Disposition: inline; filename="<ASCII>"; filename*=UTF-8''<имя, RFC 5987>
+Content-Security-Policy: sandbox; default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'
+X-Content-Type-Options: nosniff
+Cache-Control: private, no-store
+Cross-Origin-Resource-Policy: same-origin
+```
+
+`sandbox` без `allow-same-origin` даёт файлу уникальный origin: скрипты PDF не видят cookie и API. Клиент открывает
+`…/file#page=N` (N — `chunk.page_start`) в новой вкладке с `rel="noopener noreferrer"`. Каждое открытие пишет
+`document.file_opened` (`target` — документ, `details` — `version_id`, `version_number`; без имени файла).
 
 ### 2.12 `assistants` (§5) — реализовано
 
@@ -1372,7 +1392,7 @@ rate_limited` и `Retry-After` — входят.
 
 1. Хранилище idempotency keys (PostgreSQL / Redis) — при добавлении `Idempotency-Key` в 1.x.
 2. Пользовательские роли — после 1.0.
-3. Нужен ли endpoint скачивания оригинала документа (и с какими заголовками безопасности).
+3. ~~Нужен ли endpoint скачивания оригинала документа~~ — решено для PDF: [ADR-032](adr/0032-original-pdf-viewing.md) (§2.11); другие форматы не отдаются.
 4. Application Settings (`/settings`) — после 1.0 (восстановление пароля по email реализовано в 1.x,
    [ADR-027](adr/0027-password-reset-by-email.md)).
 

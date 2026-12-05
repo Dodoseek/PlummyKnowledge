@@ -11,7 +11,7 @@ from pydantic import BaseModel
 from plummy.api.v1.jobs.schemas import JobResponse
 from plummy.application.documents.upload import UploadResult
 from plummy.application.documents.use_cases import DocumentView
-from plummy.application.documents.viewer import SourceView
+from plummy.application.documents.viewer import SourceView, original_viewable
 from plummy.application.pagination import Page
 from plummy.application.ports import StoredChunk
 from plummy.domain.documents import DocumentStatus, DocumentVersion, JobKind, JobStatus, VersionStatus
@@ -147,6 +147,8 @@ class ViewerVersion(BaseModel):
     id: UUID
     version_number: int
     is_current: bool
+    # The original PDF can be opened at ``…/versions/{id}/file`` (ADR-032); false for other formats.
+    original_viewable: bool
 
 
 class ViewerChunk(BaseModel):
@@ -194,7 +196,10 @@ class SourceViewResponse(BaseModel):
                 id=view.document.id, filename=view.document.filename, mime_type=view.document.mime_type
             ),
             version=ViewerVersion(
-                id=view.version.id, version_number=view.version.version_number, is_current=view.is_current
+                id=view.version.id,
+                version_number=view.version.version_number,
+                is_current=view.is_current,
+                original_viewable=original_viewable(view.version),
             ),
             chunk=ViewerChunk.build(passage.chunk),
             context=ViewerContext(

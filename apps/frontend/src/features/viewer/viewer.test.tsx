@@ -6,6 +6,7 @@ import { AppProviders } from '../../app/providers/AppProviders';
 import { routes } from '../../app/routes';
 import { makeStore } from '../../app/store/store';
 import { INITIALIZED, jsonResponse, MEMBER_SESSION, mockApi, problem, requestOf } from '../../test/utils';
+import { config } from '../../shared/config/env';
 import { IDS } from '../chat/fixtures';
 
 const VIEW_PATH = `/documents/${IDS.document}/versions/${IDS.version}/chunks/${IDS.chunk}/view`;
@@ -14,7 +15,12 @@ const HOSTILE = '<script>window.pwned = 1</script> <img src=x onerror=alert(1)> 
 
 const view = (overrides: { is_current?: boolean; content?: string } = {}) => ({
   document: { id: IDS.document, filename: 'report.xlsx', mime_type: 'application/vnd.ms-excel' },
-  version: { id: IDS.version, version_number: 3, is_current: overrides.is_current ?? true },
+  version: {
+    id: IDS.version,
+    version_number: 3,
+    is_current: overrides.is_current ?? true,
+    original_viewable: false,
+  },
   chunk: {
     id: IDS.chunk,
     content: overrides.content ?? 'Revenue grew by 12%.',
@@ -55,6 +61,47 @@ describe('source viewer', () => {
     const passages = screen.getAllByTestId(/passage/).map((element) => element.textContent);
     expect(passages).toEqual(['Header row.', 'Notes.', 'Revenue grew by 12%.', 'Totals.']);
     expect(screen.queryByTestId('outdated-version')).toBeNull();
+    expect(screen.queryByTestId('open-original')).toBeNull();
+  });
+
+  it('opens the original PDF at the cited page in a new tab', async () => {
+    const pdf = {
+      ...view(),
+      document: { id: IDS.document, filename: 'policy.pdf', mime_type: 'application/pdf' },
+      version: { id: IDS.version, version_number: 3, is_current: true, original_viewable: true },
+      chunk: {
+        ...view().chunk,
+        page_start: 12,
+        page_end: 13,
+        sheet_name: null,
+        row_start: null,
+        row_end: null,
+      },
+    };
+    renderAt(PAGE, { [`GET ${VIEW_PATH}`]: jsonResponse(pdf) });
+    const link = await screen.findByTestId('open-original');
+    expect(link).toHaveTextContent('Open PDF at page 12');
+    expect(link).toHaveAttribute(
+      'href',
+      `${config.apiBaseUrl}/documents/${IDS.document}/versions/${IDS.version}/file#page=12`,
+    );
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+  });
+
+  it('opens a PDF without a page at its start', async () => {
+    const pdf = {
+      ...view(),
+      version: { id: IDS.version, version_number: 3, is_current: true, original_viewable: true },
+      chunk: { ...view().chunk, sheet_name: null, row_start: null, row_end: null },
+    };
+    renderAt(PAGE, { [`GET ${VIEW_PATH}`]: jsonResponse(pdf) });
+    const link = await screen.findByTestId('open-original');
+    expect(link).toHaveTextContent('Open PDF');
+    expect(link).toHaveAttribute(
+      'href',
+      `${config.apiBaseUrl}/documents/${IDS.document}/versions/${IDS.version}/file`,
+    );
   });
 
   it('marks a passage of a version that is no longer current', async () => {

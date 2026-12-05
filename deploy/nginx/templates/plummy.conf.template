@@ -47,6 +47,15 @@ server {
     proxy_send_timeout 120s;
   }
 
+  # The original PDF of a document version (ADR-032): the API's own CSP (sandbox, unique origin) instead of
+  # the app's, whose object-src 'none' and default-src 'self' stop the browser's built-in PDF viewer.
+  location ~ ^/api/v1/documents/[^/]+/versions/[^/]+/file$ {
+    include /etc/nginx/plummy/proxy-api-common.conf;
+    proxy_hide_header Cross-Origin-Resource-Policy;
+    include /etc/nginx/plummy/security-headers-common.conf;
+    proxy_read_timeout 120s;
+  }
+
   # Answer streaming (SSE, ADR-019): no buffering, a read timeout longer than CHAT_GENERATION_TIMEOUT_SECONDS.
   location = /api/v1/chat/stream {
     include /etc/nginx/plummy/proxy-api.conf;

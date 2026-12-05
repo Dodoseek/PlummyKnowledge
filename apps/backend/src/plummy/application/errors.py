@@ -307,6 +307,12 @@ class ReindexRequiredError(ConflictError):
     code = "reindex_required"
 
 
+class OriginalNotViewableError(ConflictError):
+    """Only PDF originals can be opened; other formats are read through the source viewer."""
+
+    code = "original_not_viewable"
+
+
 class InvalidStateError(ConflictError):
     """The operation is not allowed in the current state of the resource."""
 

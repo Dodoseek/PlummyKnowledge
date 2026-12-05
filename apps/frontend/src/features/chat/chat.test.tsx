@@ -150,7 +150,12 @@ describe('chat', () => {
       [`GET /documents/${CITATION.document_id}/versions/${CITATION.document_version_id}/chunks/${CITATION.chunk_id}/view`]:
         jsonResponse({
           document: { id: CITATION.document_id, filename: 'handbook.pdf', mime_type: 'application/pdf' },
-          version: { id: CITATION.document_version_id, version_number: 1, is_current: true },
+          version: {
+            id: CITATION.document_version_id,
+            version_number: 1,
+            is_current: true,
+            original_viewable: false,
+          },
           chunk: {
             id: CITATION.chunk_id,
             content: 'Vacation requests are filed two weeks ahead.',

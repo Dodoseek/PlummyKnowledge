@@ -513,6 +513,7 @@ OpenAI/Anthropic). Полный алгоритм — в ADR-007; здесь — 
 | Время парсинга | Жёсткий timeout на документ (300 с, группа процессов завершается); превышение → `failed` с кодом `parse_timeout` |
 | Длинные PDF | PDF длиннее 100 страниц (`ParseLimits.pdf_layout_max_pages`) читается из текстового слоя (pdfium) без моделей разметки, в том же дочернем процессе с теми же лимитами. Если модели разметки короткого PDF упираются в память или время (`parse_resource_limit`, `parse_timeout`), разбор один раз повторяется в текстовом режиме с теми же лимитами (`metadata.fallback`); вторая неудача — `failed` с исходным кодом. Другие ошибки (`encrypted_file`, `parse_failed`, лимиты страниц и текста) не повторяются |
 | Ресурсы worker | Парсинг в отдельном процессе/контейнере с лимитами CPU/памяти (cgroups, rlimits); отдельная очередь |
+| Отдача оригинала | Только PDF ([ADR-032](adr/0032-original-pdf-viewing.md)): KB `read` на каждом запросе, `Content-Type: application/pdf`, `nosniff`, CSP `sandbox` без `allow-same-origin` (уникальный origin, без скриптов и форм приложения), `no-store`, `inline` с экранированным именем; открытие — в аудит `document.file_opened`. Nginx отдаёт этот путь без CSP приложения (её `object-src 'none'` блокирует встроенный PDF-viewer). Уязвимость встроенного viewer браузера остаётся риском браузера |
 | Имена файлов | Используются только для отображения; ключи storage генерирует сервер; `Content-Disposition` с безопасным кодированием. Malicious filenames не выходят из storage (§12) |
 | Checksum | SHA-256 для идемпотентности и целостности |
 | Antivirus | Открытый вопрос (например, интеграция ClamAV как опциональный шаг) |
@@ -585,7 +586,7 @@ append-only обеспечивает runtime-роль без `UPDATE`/`DELETE` �
 | Роли и доступ | `role.assigned`, `role.revoked`, `role.created`, `role.updated`, `role.deleted`, `kb.access.granted`, `kb.access.revoked` |
 | Провайдеры | `provider.created`, `provider.updated`, `provider.deleted`, `provider.secret.rotated`, `provider.tested`, `model.created`, `model.updated`, `model.deleted`, `embedding_profile.created`, `embedding_profile.updated` |
 | Источники | `data_source.created`, `data_source.updated`, `data_source.deleted`, `data_source.oauth.started`, `data_source.connected`, `data_source.oauth.failed`, `data_source.disconnected`, `sync.requested` |
-| KB и документы | `kb.created`, `kb.updated`, `kb.deleted`, `kb.source.attached`, `kb.source.detached`, `kb.reindex.requested`, `document.uploaded`, `document.deleted`, `document.reindex.requested` |
+| KB и документы | `kb.created`, `kb.updated`, `kb.deleted`, `kb.source.attached`, `kb.source.detached`, `kb.reindex.requested`, `document.uploaded`, `document.deleted`, `document.reindex.requested`, `document.file_opened` (открыт исходный PDF, [ADR-032](adr/0032-original-pdf-viewing.md)) |
 | Ассистенты и чат | `assistant.created`, `assistant.updated`, `assistant.deleted`, `conversation.deleted` |
 | Jobs | `job.retried`, `job.cancelled` |
 | Обслуживание (CLI на сервере, `actor_type = system`) | `maintenance.deletions_exported`, `maintenance.deletion_reapplied` (§16.2), `maintenance.audit_pruned` (ADR-024 §6) |

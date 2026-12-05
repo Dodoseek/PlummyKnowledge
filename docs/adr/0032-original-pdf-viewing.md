@@ -1,7 +1,7 @@
 # ADR-032: Opening the Original PDF at the Cited Page
 
-- **Status:** Proposed
-- **Date:** 2026-12-05
+- **Status:** Accepted
+- **Date:** 2026-12-05 (принят владельцем 2026-12-05)
 - **Amends:** [API_CONTRACTS.md §7](../API_CONTRACTS.md) (открытый вопрос 3 — endpoint оригинала документа),
   [SECURITY_MODEL.md](../SECURITY_MODEL.md) §9 и §12 (отдача загруженного файла пользователю)
 
@@ -61,7 +61,8 @@ Cross-Origin-Resource-Policy: same-origin
   в новой вкладке, а не во фрейме.
 
 **Проверка при реализации:** встроенные viewer'ы Chrome, Firefox и Safari должны показать PDF с этими
-заголовками и перейти на `#page=N`. Если какой-то браузер не рендерит PDF под `sandbox`, решение пересматривается
+заголовками и перейти на `#page=N`. Chrome (2026-12-05) показывает PDF под этой CSP, открывает `#page=N` и
+кириллическое имя из `filename*`; Firefox и Safari вручную пока не проверены. Если какой-то браузер не рендерит PDF под `sandbox`, решение пересматривается
 до слияния (варианты: ослабить CSP только для этого ответа с обоснованием в SECURITY_MODEL или перейти
 к варианту B ниже), а не ослабляется молча.
 

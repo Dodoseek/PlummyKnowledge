@@ -12,6 +12,12 @@ separately.
 
 ### Added
 
+- "Open PDF at page N" in the source viewer and the chat's source panel (ADR-032): a cited passage of a PDF opens
+  the original file in the browser's own PDF viewer, in a new tab, at the cited page. New endpoint
+  `GET /api/v1/documents/{id}/versions/{version_id}/file` (PDF only, the knowledge base `read` access of the
+  viewer, `409 original_not_viewable` for other formats), new viewer field `version.original_viewable` and audit
+  event `document.file_opened`. The file is served in a CSP sandbox with its own origin. **Upgrade:** a custom
+  Nginx in front of the API must not add the application's CSP to this path (see `deploy/nginx/`).
 - Recommended chat models. A new OpenAI, Anthropic or Ollama provider gets its best-value chat model on its own
   (GPT-5 mini, Claude Sonnet, Qwen3 8B), checked against the provider's model list; the provider page says
   whether it is ready or which `ollama pull` is needed. The provider page lists three recommendations per

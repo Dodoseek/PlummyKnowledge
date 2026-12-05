@@ -13,6 +13,7 @@ import {
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 
 import { useI18n, type Translate } from '../../i18n/context';
+import { config } from '../../shared/config/env';
 import { toApiError } from '../../shared/api/errors';
 import { ApiErrorAlert } from '../../shared/components/ApiErrorAlert';
 import { PageSpinner } from '../../shared/components/PageSpinner';
@@ -40,6 +41,15 @@ function place(chunk: SourceView['chunk'], t: Translate): string | null {
     rows,
   ].filter((part): part is string => part !== null);
   return parts.length > 0 ? parts.join(' · ') : null;
+}
+
+/**
+ * The original PDF in the browser's own viewer, at the cited page (ADR-032). A new tab without opener or
+ * referrer; the backend serves it in a sandbox with a unique origin and checks access again.
+ */
+function originalUrl(view: SourceView): string {
+  const file = `${config.apiBaseUrl}/documents/${view.document.id}/versions/${view.version.id}/file`;
+  return view.chunk.page_start === null ? file : `${file}#page=${String(view.chunk.page_start)}`;
 }
 
 /** Document text is untrusted: always rendered as plain text, never as HTML or Markdown. */
@@ -118,6 +128,27 @@ export function SourceContent({ documentId, versionId, chunkId }: SourceAddress)
               </Text>
             )}
           </HStack>
+          {version.original_viewable && (
+            <Box>
+              <Button
+                as="a"
+                href={originalUrl(view.data)}
+                target="_blank"
+                rel="noopener noreferrer"
+                size="sm"
+                variant="outline"
+                whiteSpace="normal"
+                height="auto"
+                minH={8}
+                py={1}
+                data-testid="open-original"
+              >
+                {chunk.page_start === null
+                  ? t('viewer.openPdf')
+                  : t('viewer.openPdfAtPage', { page: chunk.page_start })}
+              </Button>
+            </Box>
+          )}
         </Stack>
         <Stack spacing={2}>
           {context.before.map((text, index) => (

@@ -87,6 +87,7 @@ class AuditAction(StrEnum):
     DOCUMENT_UPLOADED = "document.uploaded"
     DOCUMENT_DELETED = "document.deleted"
     DOCUMENT_REINDEX_REQUESTED = "document.reindex.requested"
+    DOCUMENT_FILE_OPENED = "document.file_opened"
     JOB_RETRIED = "job.retried"
     JOB_CANCELLED = "job.cancelled"
     DATA_SOURCE_CREATED = "data_source.created"

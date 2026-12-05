@@ -64,7 +64,7 @@ from plummy.application.documents.use_cases import (
     ReindexDocument,
     ReindexKnowledgeBase,
 )
-from plummy.application.documents.viewer import ViewSource
+from plummy.application.documents.viewer import OpenOriginalFile, ViewSource
 from plummy.application.evaluation.runner import RunRetrievalEvaluation
 from plummy.application.groups.use_cases import (
     CreateGroup,
@@ -370,6 +370,7 @@ class DocumentServices:
     reindex: ReindexDocument
     reindex_knowledge_base: ReindexKnowledgeBase
     view: ViewSource
+    original: OpenOriginalFile
 
 
 @dataclass(frozen=True, slots=True)
@@ -1163,6 +1164,7 @@ def build_resources(
             reindex=ReindexDocument(uow, jobs, limiter, clock),
             reindex_knowledge_base=ReindexKnowledgeBase(uow, jobs, limiter, clock),
             view=ViewSource(uow),
+            original=OpenOriginalFile(uow, storage),
         ),
         sources=SourceServices(
             list=ListDataSources(uow),

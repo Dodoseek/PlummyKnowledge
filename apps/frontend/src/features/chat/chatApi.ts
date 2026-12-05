@@ -49,7 +49,7 @@ export interface ChatMessage {
 
 export interface SourceView {
   document: { id: string; filename: string; mime_type: string | null };
-  version: { id: string; version_number: number; is_current: boolean };
+  version: { id: string; version_number: number; is_current: boolean; original_viewable: boolean };
   chunk: {
     id: string;
     content: string;

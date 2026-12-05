@@ -6261,6 +6261,10 @@
             "title": "Is Current",
             "type": "boolean"
           },
+          "original_viewable": {
+            "title": "Original Viewable",
+            "type": "boolean"
+          },
           "version_number": {
             "title": "Version Number",
             "type": "integer"
@@ -6269,7 +6273,8 @@
         "required": [
           "id",
           "version_number",
-          "is_current"
+          "is_current",
+          "original_viewable"
         ],
         "title": "ViewerVersion",
         "type": "object"
@@ -8997,6 +9002,56 @@
           }
         },
         "summary": "View Source",
+        "tags": [
+          "documents"
+        ]
+      }
+    },
+    "/api/v1/documents/{document_id}/versions/{version_id}/file": {
+      "get": {
+        "description": "The original PDF of a version for the browser's own viewer (ADR-032); access is checked again on every\nrequest and every opening is audited.",
+        "operationId": "open_original_api_v1_documents__document_id__versions__version_id__file_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Document Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Version Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/pdf": {}
+            },
+            "description": "The original PDF"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Open Original",
         "tags": [
           "documents"
         ]

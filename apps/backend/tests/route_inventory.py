@@ -141,6 +141,7 @@ ROUTES: dict[tuple[str, str], Rule] = {
     ("GET", "/documents/{document_id}"): kb("read"),
     ("GET", "/documents/{document_id}/versions"): kb("read"),
     ("GET", "/documents/{document_id}/versions/{version_id}/chunks/{chunk_id}/view"): kb("read"),
+    ("GET", "/documents/{document_id}/versions/{version_id}/file"): kb("read"),
     ("DELETE", "/documents/{document_id}"): kb("manage"),
     ("POST", "/documents/{document_id}/reindex"): kb("manage"),
     # External sources (ADR-020, ADR-021). The OAuth callback is proven by the state bound to the session.
