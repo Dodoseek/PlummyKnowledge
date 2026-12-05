@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import time
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field
@@ -451,6 +452,29 @@ async def test_at_most_two_generations_at_once(chat: Chat) -> None:
     await redis.zadd(key, {"b": int(time.time() * 1000) - 1})
     events(await send(chat))
     assert await redis.zrange(key, 0, -1) == ["a"]
+
+
+async def test_the_installation_limits_concurrent_answers(
+    chat: Chat, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Audit SEC-03: other users' answers count against CHAT_MAX_CONCURRENT_GENERATIONS (default 32)."""
+    redis = chat.env.harness.resources.redis
+    key = f"{CHAT_PREFIX}active:all"
+    future_ms = int(time.time() * 1000) + 60_000
+    await redis.zadd(key, {f"other-{n}": future_ms for n in range(32)})
+    with caplog.at_level(logging.WARNING, logger="plummy"):
+        response = await send(chat)
+    problem(response, 429, "rate_limited")
+    assert int(response.headers["retry-after"]) >= 1
+    assert "CHAT_MAX_CONCURRENT_GENERATIONS" in caplog.text
+    assert chat.llm.requests == []
+    assert await chat.env.harness.sql("SELECT count(*) FROM messages") == [(0,)]
+    # The refused request took no slot of its user either.
+    assert await redis.zcard(f"{CHAT_PREFIX}active:{UUID(chat.member_id).hex}") == 0
+    # One answer ends: the next message goes through and gives its slot back afterwards.
+    await redis.zrem(key, "other-0")
+    events(await send(chat))
+    assert await redis.zcard(key) == 31
 
 
 async def test_a_disabled_chat_model_is_refused_before_the_stream(chat: Chat) -> None:

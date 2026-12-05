@@ -53,6 +53,7 @@ from plummy.application.ports import (
     GenerationControlUnavailableError,
     RateLimiter,
     RateLimiterUnavailableError,
+    SlotOutcome,
     UniqueViolationError,
     UnitOfWork,
     UnitOfWorkFactory,
@@ -229,6 +230,7 @@ class SendMessage:
         clock: Clock,
         *,
         timeout_seconds: int,
+        instance_generations: int | None = None,
         usage: UsageRecorder | None = None,
         limits: UsageLimitGuard | None = None,
     ) -> None:
@@ -236,6 +238,8 @@ class SendMessage:
         self._uow, self._retrieve, self._gateway, self._vault = uow, retrieve, gateway, vault
         self._limiter, self._control, self._clock = limiter, control, clock
         self.timeout_seconds = timeout_seconds
+        # Concurrent answers of the whole installation (audit SEC-03): N users must not mean 2N calls.
+        self._instance_generations = instance_generations
         self._usage = usage or NullUsageRecorder()
 
     async def prepare(self, context: SecurityContext, command: SendCommand) -> Generation:
@@ -340,15 +344,21 @@ class SendMessage:
 
     async def _take_slot(self, context: SecurityContext, run_id: UUID) -> bool:
         try:
-            taken = await self._control.acquire(
+            outcome = await self._control.acquire(
                 context.user_id,
                 run_id,
                 limit=MAX_CONCURRENT_GENERATIONS,
                 ttl_seconds=self.timeout_seconds + SLOT_GRACE_SECONDS,
+                instance_limit=self._instance_generations,
             )
         except GenerationControlUnavailableError:
             raise ServiceUnavailableError() from None
-        if not taken:
+        if outcome is SlotOutcome.INSTANCE_BUSY:
+            logger.warning(
+                "chat refused: the installation runs %s answers already (CHAT_MAX_CONCURRENT_GENERATIONS)",
+                self._instance_generations,
+            )
+        if outcome is not SlotOutcome.TAKEN:
             raise RateLimitedError(RETRY_AFTER_SECONDS)
         return True
 

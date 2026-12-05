@@ -1291,6 +1291,7 @@ def build_resources(
                 generation_control,
                 clock,
                 timeout_seconds=chat_timeout,
+                instance_generations=settings.chat_max_concurrent_generations,
                 usage=usage,
                 limits=limits,
             ),

@@ -216,6 +216,10 @@ separately.
   `docker compose … up`. The first creates the new secrets and adds the Redis user to `redis_conf`; the second
   creates the role. With an external PostgreSQL, run the SQL of DEPLOYMENT.md §6.1. A development volume created
   before this change gets the role from the same script, or it can be recreated.
+- Chat answers are limited for the whole installation as well as per user: at most
+  `CHAT_MAX_CONCURRENT_GENERATIONS` (default 32) answers are generated at the same time across all API processes.
+  A message beyond it gets `429 rate_limited` with `Retry-After`, before the stream starts, and the API logs a
+  warning (SEC-03). Spending limits in money follow ADR-031 §9.
 
 ## [1.1.0] - 2026-12-03
 

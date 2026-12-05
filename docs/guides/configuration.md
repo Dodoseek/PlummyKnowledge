@@ -45,6 +45,7 @@ S3 keys are the files `s3_access_key_id` and `s3_secret_access_key` in `deploy/p
 |---|---|---|
 | `UPLOAD_MAX_BYTES` | 50 MB | Largest upload. Keep `PLUMMY_CLIENT_MAX_BODY_SIZE` (Nginx) a little higher |
 | `CHAT_GENERATION_TIMEOUT_SECONDS` | `120` | Hard limit for one answer, retrieval included. Keep `PLUMMY_STREAM_READ_TIMEOUT` (Nginx) longer |
+| `CHAT_MAX_CONCURRENT_GENERATIONS` | `32` | Answers generated at the same time by the whole installation, 1–10 000 (each user has at most 2). Beyond it a message gets `429` |
 | `RATE_LIMIT_GENERAL_PER_MINUTE` | `300` | API requests per minute per user (per IP without a session), 10–100 000 |
 | `SESSION_IDLE_TTL`, `SESSION_ABSOLUTE_TTL` | `86400`, `604800` | Session lifetimes in seconds (idle: 5 min – 30 days, absolute: 1 h – 90 days) |
 | `WORKER_CONCURRENCY` | `2` | Processes in each `worker` container |

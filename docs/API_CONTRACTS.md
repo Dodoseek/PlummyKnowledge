@@ -1059,7 +1059,8 @@ assistant_unavailable`; `404 not_found` (чужой или несуществу�
 эксплуатации или его провайдер недоступен); `422 validation_error` (`body.content` — 1–4000 печатных символов после
 обрезки пробелов, переводы строк и табуляция допустимы; `body.assistant_id` обязателен без `conversation_id`;
 лишние поля, в том числе идентификаторы KB, отклоняются); `429 rate_limited` + `Retry-After` (лимит `chat` или обе
-одновременные генерации заняты); `503 service_unavailable` (Redis).
+одновременные генерации заняты, или занят общий лимит инсталляции `CHAT_MAX_CONCURRENT_GENERATIONS`);
+`503 service_unavailable` (Redis).
 
 Первое сообщение нового диалога (и первое сообщение диалога, созданного без заголовка) задаёт заголовок — начало
 вопроса, до 80 символов.
@@ -1540,7 +1541,7 @@ rate_limited` и `Retry-After` — входят.
 | `activation` | 10/мин (`auth/activate`, `auth/password/reset`) | IP |
 | `oidc` | 30/мин на `oidc/start` и 30/мин на `oidc/callback` ([ADR-026](adr/0026-oidc-single-sign-on.md) §7), вместе с `general` | IP |
 | `upload` | 30/мин (размер файла — `UPLOAD_MAX_BYTES`; лимит объёма в час — **Вне 1.0**) | пользователь |
-| `chat` | 20/мин, не более 2 одновременных генераций (утверждён в [ADR-019](adr/0019-answer-generation-in-api-process.md)) | пользователь |
+| `chat` | 20/мин, не более 2 одновременных генераций (утверждён в [ADR-019](adr/0019-answer-generation-in-api-process.md)); не более `CHAT_MAX_CONCURRENT_GENERATIONS` (32) на инсталляцию | пользователь; инсталляция |
 | `provider_test` | 10/мин | инсталляция |
 | `billing_sync` | 1 / 5 мин | провайдер ([ADR-031](adr/0031-ai-usage-and-cost-accounting.md) §6) |
 | `usage_export` | 5 / час | пользователь ([ADR-031](adr/0031-ai-usage-and-cost-accounting.md) §8) |

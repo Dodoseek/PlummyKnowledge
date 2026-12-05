@@ -250,6 +250,9 @@ class Settings(BaseSettings):
     upload_max_bytes: int = Field(default=50 * 1024 * 1024, ge=1024, le=2 * 1024 * 1024 * 1024)
     # Hard limit of one answer, retrieval included (ADR-019 §2); a slower answer ends with provider_timeout.
     chat_generation_timeout_seconds: int = Field(default=120, ge=10, le=600)
+    # Answers generated at the same time by the whole installation, all API processes together (audit SEC-03);
+    # each user has at most 2 of them. Beyond it a message gets 429 rate_limited until a slot frees up.
+    chat_max_concurrent_generations: int = Field(default=32, ge=1, le=10_000)
     # The ``general`` limit of every API request, per user or per IP (API_CONTRACTS §5, SECURITY_MODEL §13).
     rate_limit_general_per_minute: int = Field(default=300, ge=10, le=100_000)
 
@@ -661,6 +664,7 @@ class Settings(BaseSettings):
             "quarantine_ttl_seconds": int(self.quarantine_ttl.total_seconds()),
             "upload_max_bytes": self.upload_max_bytes,
             "rate_limit_general_per_minute": self.rate_limit_general_per_minute,
+            "chat_max_concurrent_generations": self.chat_max_concurrent_generations,
             "google_drive_configured": self.google_drive_configured,
             "microsoft_365_configured": self.microsoft_365_configured,
             "oidc_configured": self.oidc_configured,

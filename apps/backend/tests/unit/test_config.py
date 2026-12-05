@@ -404,6 +404,16 @@ def test_general_rate_limit_setting() -> None:
     assert make_settings().safe_summary()["rate_limit_general_per_minute"] == 300
 
 
+def test_installation_generation_limit_setting() -> None:
+    """Audit SEC-03: concurrent answers of the whole installation."""
+    assert make_settings().chat_max_concurrent_generations == 32
+    assert make_settings(chat_max_concurrent_generations=1).chat_max_concurrent_generations == 1
+    for invalid in (0, -1, 10_001):
+        with pytest.raises(ConfigurationError):
+            make_settings(chat_max_concurrent_generations=invalid)
+    assert make_settings().safe_summary()["chat_max_concurrent_generations"] == 32
+
+
 # --- outgoing mail (ADR-027 §1) -------------------------------------------------------------------------
 
 

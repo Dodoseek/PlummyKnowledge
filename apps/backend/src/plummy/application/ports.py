@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import enum
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -144,11 +145,27 @@ class GenerationControlUnavailableError(Exception):
     """The coordination store is unreachable; no generation starts without its limits (ADR-019 §2)."""
 
 
-class GenerationControl(Protocol):
-    """Concurrent generations per user and stop requests, shared by all API processes (ADR-019 §2-3)."""
+class SlotOutcome(enum.Enum):
+    TAKEN = "taken"
+    USER_BUSY = "user_busy"  # the user already runs ``limit`` generations
+    INSTANCE_BUSY = "instance_busy"  # the installation already runs ``instance_limit`` generations
 
-    async def acquire(self, user_id: UUID, run_id: UUID, *, limit: int, ttl_seconds: int) -> bool:
-        """Takes one of ``limit`` slots of the user; a slot not released expires after ``ttl_seconds``."""
+
+class GenerationControl(Protocol):
+    """Concurrent generations per user and for the installation, and stop requests, shared by all API
+    processes (ADR-019 §2-3, audit SEC-03)."""
+
+    async def acquire(
+        self,
+        user_id: UUID,
+        run_id: UUID,
+        *,
+        limit: int,
+        ttl_seconds: int,
+        instance_limit: int | None = None,
+    ) -> SlotOutcome:
+        """Takes one of ``limit`` slots of the user and one of ``instance_limit`` slots of the installation
+        (``None``: no installation limit); a slot not released expires after ``ttl_seconds``."""
         ...
 
     async def release(self, user_id: UUID, run_id: UUID) -> None: ...
