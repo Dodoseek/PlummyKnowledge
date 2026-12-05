@@ -15,7 +15,12 @@ import {
   List,
   ListItem,
   Stack,
+  Tab,
   Table,
+  TabList,
+  TabPanel,
+  TabPanels,
+  Tabs,
   TableContainer,
   Tbody,
   Td,
@@ -26,13 +31,14 @@ import {
 } from '@chakra-ui/react';
 import type { SerializedError } from '@reduxjs/toolkit';
 import type { FetchBaseQueryError } from '@reduxjs/toolkit/query';
-import { useRef, useState, type FormEvent } from 'react';
-import { useParams } from 'react-router';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useParams, useSearchParams } from 'react-router';
 
 import { toApiError } from '../../shared/api/errors';
 import { fieldErrorMessage, messageFor } from '../../shared/api/messages';
 import { ApiErrorAlert } from '../../shared/components/ApiErrorAlert';
 import { PageSpinner } from '../../shared/components/PageSpinner';
+import { PageHeader } from '../../shared/components/layout';
 import { ConfirmButton, Pager } from '../admin/components';
 import { PERMISSIONS, useHasPermission } from '../auth/permissions';
 import { SourcesCard } from '../sources/SourcesCard';
@@ -282,9 +288,15 @@ function DocumentsCard({
   );
 }
 
+/** The sections of a knowledge base page, kept in `?tab=` so a link or a reload opens the same one. */
+type KbTab = 'documents' | 'search' | 'sources' | 'settings' | 'access';
+
 export function KnowledgeBasePage() {
   const { t } = useI18n();
   const { kbId = '' } = useParams();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tabList = useRef<HTMLDivElement>(null);
+  const tabParam = searchParams.get('tab');
   const pager = useCursorPager();
   const canReadSources = useHasPermission(PERMISSIONS.dataSourcesRead);
   // The previous result decides whether to keep polling: stop once nothing is queued or processing.
@@ -300,6 +312,23 @@ export function KnowledgeBasePage() {
   );
   if (inProgress !== polling) setPolling(inProgress);
 
+  const loaded = kb.data !== undefined;
+  // On a narrow screen the tabs scroll sideways: keep the open one in view (a link may open any of them).
+  useEffect(() => {
+    // Chakra marks the selected tab after its own effects: look a frame later.
+    const frame = requestAnimationFrame(() => {
+      const selected = tabList.current?.querySelector('[aria-selected="true"]');
+      // Not every environment implements scrollIntoView (jsdom in tests does not).
+      const scroll = (selected as Partial<HTMLElement> | null | undefined)?.scrollIntoView;
+      if (selected instanceof HTMLElement && typeof scroll === 'function') {
+        selected.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      }
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+    };
+  }, [tabParam, loaded]);
+
   if (kb.isLoading) return <PageSpinner />;
   if (kb.isError || kb.data === undefined) {
     return (
@@ -311,24 +340,85 @@ export function KnowledgeBasePage() {
   // Only for showing controls: the backend checks access to the knowledge base on every request.
   const canManage = kb.data.my_access_level === 'manage';
 
+  const tabs: { id: KbTab; label: string; panel: ReactNode }[] = [
+    {
+      id: 'documents',
+      label: t('docs.title'),
+      panel: (
+        <Stack spacing={6}>
+          {canManage && <UploadCard kbId={kbId} />}
+          <DocumentsCard kbId={kbId} canManage={canManage} pager={pager} documents={documents} />
+        </Stack>
+      ),
+    },
+    { id: 'search', label: t('search.title'), panel: <SearchCard kbId={kbId} /> },
+    ...(canReadSources
+      ? [
+          {
+            id: 'sources' as const,
+            label: t('sources.title'),
+            panel: <SourcesCard kbId={kbId} canManageKb={canManage} />,
+          },
+        ]
+      : []),
+    ...(canManage
+      ? [
+          {
+            id: 'settings' as const,
+            label: t('kbSettings.title'),
+            panel: <KnowledgeBaseSettingsCard kb={kb.data} />,
+          },
+          { id: 'access' as const, label: t('kb.access'), panel: <KnowledgeBaseAccessCard kbId={kbId} /> },
+        ]
+      : []),
+  ];
+  // The OAuth redirect of a data source lands on this page: open its tab.
+  const requested = searchParams.get('tab') ?? (searchParams.has('oauth') ? 'sources' : null);
+  const index = Math.max(
+    0,
+    tabs.findIndex((tab) => tab.id === requested),
+  );
+
   return (
     <Stack spacing={6}>
-      <Stack spacing={2}>
-        <HStack spacing={3}>
-          <Heading as="h1" size="lg">
-            {kb.data.name}
-          </Heading>
-          <AccessBadge level={kb.data.my_access_level} />
-        </HStack>
-        {kb.data.description !== null && <Text color="fg.subtle">{kb.data.description}</Text>}
+      <PageHeader
+        title={kb.data.name}
+        badge={<AccessBadge level={kb.data.my_access_level} />}
+        description={kb.data.description ?? undefined}
+      >
         <IndexingSummary indexing={kb.data.indexing} />
-      </Stack>
-      <SearchCard kbId={kbId} />
-      {canManage && <UploadCard kbId={kbId} />}
-      <DocumentsCard kbId={kbId} canManage={canManage} pager={pager} documents={documents} />
-      {canReadSources && <SourcesCard kbId={kbId} canManageKb={canManage} />}
-      {canManage && <KnowledgeBaseSettingsCard kb={kb.data} />}
-      {canManage && <KnowledgeBaseAccessCard kbId={kbId} />}
+      </PageHeader>
+      <Tabs
+        index={index}
+        onChange={(next) => {
+          const id = tabs[next]?.id ?? 'documents';
+          setSearchParams(
+            (params) => {
+              if (id === 'documents') params.delete('tab');
+              else params.set('tab', id);
+              return params;
+            },
+            { replace: true },
+          );
+        }}
+        isLazy
+        lazyBehavior="keepMounted"
+      >
+        <TabList ref={tabList} overflowX="auto" overflowY="hidden" sx={{ scrollbarWidth: 'none' }}>
+          {tabs.map((tab) => (
+            <Tab key={tab.id} whiteSpace="nowrap" flexShrink={0}>
+              {tab.label}
+            </Tab>
+          ))}
+        </TabList>
+        <TabPanels>
+          {tabs.map((tab) => (
+            <TabPanel key={tab.id} px={0} pt={6}>
+              {tab.panel}
+            </TabPanel>
+          ))}
+        </TabPanels>
+      </Tabs>
     </Stack>
   );
 }

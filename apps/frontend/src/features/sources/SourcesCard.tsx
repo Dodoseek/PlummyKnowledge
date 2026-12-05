@@ -138,6 +138,8 @@ function OAuthNotice({ sources }: { sources: DataSource[] }) {
       ['oauth', 'source', 'reason'].forEach((key) => {
         next.delete(key);
       });
+      // Stay on this tab of the knowledge base page once the redirect parameters are gone.
+      next.set('tab', 'sources');
       setParams(next, { replace: true });
     }
   }, [params, setParams]);

@@ -85,13 +85,28 @@ describe('knowledge base settings', () => {
     expect(await screen.findByText('No documents yet.')).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Settings' })).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Access' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: 'Settings' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: 'Access' })).not.toBeInTheDocument();
     expect(requests(fetchMock, 'GET', '/access')).toHaveLength(0);
+  });
+
+  it('keeps the open tab in the address and ignores a tab the user cannot open', async () => {
+    const user = userEvent.setup();
+    const { router } = renderAt(`/knowledge-bases/${KB_ID}?tab=settings`, MEMBER_SESSION, {
+      [`GET /knowledge-bases/${KB_ID}`]: jsonResponse({ ...KB, my_access_level: 'read' }),
+    });
+    expect(await screen.findByRole('tab', { name: 'Documents' })).toHaveAttribute('aria-selected', 'true');
+    await user.click(screen.getByRole('tab', { name: 'Search' }));
+    expect(router.state.location.search).toBe('?tab=search');
+    expect(await screen.findByRole('textbox', { name: 'Query' })).toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: 'Documents' }));
+    expect(router.state.location.search).toBe('');
   });
 
   it('renames with only the edited fields and clears an emptied description', async () => {
     const user = userEvent.setup();
     let current: Record<string, unknown> = KB;
-    const { fetchMock } = renderAt(`/knowledge-bases/${KB_ID}`, MANAGER, {
+    const { fetchMock } = renderAt(`/knowledge-bases/${KB_ID}?tab=settings`, MANAGER, {
       [`GET /knowledge-bases/${KB_ID}`]: () => jsonResponse(current),
       [`PATCH /knowledge-bases/${KB_ID}`]: () => {
         current = { ...KB, name: 'People', description: null, updated_at: '2026-11-19T10:00:00Z' };
@@ -114,7 +129,7 @@ describe('knowledge base settings', () => {
 
   it('shows a taken name on the field', async () => {
     const user = userEvent.setup();
-    renderAt(`/knowledge-bases/${KB_ID}`, MANAGER, {
+    renderAt(`/knowledge-bases/${KB_ID}?tab=settings`, MANAGER, {
       [`GET /knowledge-bases/${KB_ID}`]: jsonResponse(KB),
       [`PATCH /knowledge-bases/${KB_ID}`]: problem(409, 'knowledge_base_name_taken'),
     });
@@ -125,7 +140,7 @@ describe('knowledge base settings', () => {
 
   it('reindexes every document and reports the counts', async () => {
     const user = userEvent.setup();
-    renderAt(`/knowledge-bases/${KB_ID}`, MANAGER, {
+    renderAt(`/knowledge-bases/${KB_ID}?tab=settings`, MANAGER, {
       [`GET /knowledge-bases/${KB_ID}`]: jsonResponse(KB),
       [`POST /knowledge-bases/${KB_ID}/reindex`]: jsonResponse(
         { jobs_created: 2, job_ids: ['a', 'b'], already_queued: 1, without_version: 0 },
@@ -140,7 +155,7 @@ describe('knowledge base settings', () => {
 
   it('deletes with knowledge_bases.manage after confirming, then returns to the list', async () => {
     const user = userEvent.setup();
-    const { fetchMock, router } = renderAt(`/knowledge-bases/${KB_ID}`, MANAGER, {
+    const { fetchMock, router } = renderAt(`/knowledge-bases/${KB_ID}?tab=settings`, MANAGER, {
       [`GET /knowledge-bases/${KB_ID}`]: jsonResponse(KB),
       [`DELETE /knowledge-bases/${KB_ID}`]: new Response(null, { status: 204 }),
       'GET /knowledge-bases': page([]),
@@ -155,12 +170,15 @@ describe('knowledge base settings', () => {
   });
 
   it('offers no deletion and no directory to a manager through the access list only', async () => {
-    const { fetchMock } = renderAt(`/knowledge-bases/${KB_ID}`, KB_OWNER, {
+    const user = userEvent.setup();
+    const { fetchMock } = renderAt(`/knowledge-bases/${KB_ID}?tab=access`, KB_OWNER, {
       [`GET /knowledge-bases/${KB_ID}`]: jsonResponse(KB),
     });
     expect(await screen.findByText('member@example.com')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Delete knowledge base' })).not.toBeInTheDocument();
     expect(screen.getByText(/needs the users.read or groups.read permission/)).toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: 'Settings' }));
+    expect(await screen.findByRole('button', { name: 'Reindex all documents' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Delete knowledge base' })).not.toBeInTheDocument();
     expect(requests(fetchMock, 'GET', '/users')).toHaveLength(0);
     expect(requests(fetchMock, 'GET', '/groups')).toHaveLength(0);
   });
@@ -169,7 +187,7 @@ describe('knowledge base settings', () => {
 describe('knowledge base access', () => {
   it('adds a group, changes its level and saves the whole list', async () => {
     const user = userEvent.setup();
-    const { fetchMock } = renderAt(`/knowledge-bases/${KB_ID}`, MANAGER, {
+    const { fetchMock } = renderAt(`/knowledge-bases/${KB_ID}?tab=access`, MANAGER, {
       [`GET /knowledge-bases/${KB_ID}`]: jsonResponse(KB),
       'GET /users': page([]),
       'GET /groups': page([GROUP]),
@@ -205,7 +223,7 @@ describe('knowledge base access', () => {
 
   it('explains a refused change, such as losing your own manage access, and can discard it', async () => {
     const user = userEvent.setup();
-    renderAt(`/knowledge-bases/${KB_ID}`, KB_OWNER, {
+    renderAt(`/knowledge-bases/${KB_ID}?tab=access`, KB_OWNER, {
       [`GET /knowledge-bases/${KB_ID}`]: jsonResponse(KB),
       [`PUT /knowledge-bases/${KB_ID}/access`]: problem(422, 'validation_error', {
         errors: [
@@ -230,7 +248,7 @@ describe('knowledge base access', () => {
 
   it('shows the user search to users.read and leaves disabled users out', async () => {
     const user = userEvent.setup();
-    renderAt(`/knowledge-bases/${KB_ID}`, MANAGER, {
+    renderAt(`/knowledge-bases/${KB_ID}?tab=access`, MANAGER, {
       [`GET /knowledge-bases/${KB_ID}`]: jsonResponse(KB),
       [`GET /knowledge-bases/${KB_ID}/access`]: jsonResponse({ items: [] }),
       'GET /users': page([

@@ -17,6 +17,7 @@ test.beforeAll(() => {
 });
 
 async function search(page: Page, query: string): Promise<void> {
+  await page.getByRole('tab', { name: 'Search' }).click();
   await page.getByRole('textbox', { name: 'Query' }).fill(query);
   await page.getByRole('combobox', { name: 'Mode' }).selectOption('keyword');
   await page.getByRole('button', { name: 'Search' }).click();
@@ -33,7 +34,7 @@ test.describe('administrator', () => {
   test('connects Microsoft 365, syncs a SharePoint folder and drops a deleted file', async ({ page }) => {
     test.setTimeout(240_000);
     const kb = state.microsoftKnowledgeBase;
-    await openSignedIn(page, `/knowledge-bases/${kb.id}`);
+    await openSignedIn(page, `/knowledge-bases/${kb.id}?tab=sources`);
     await expect(page.getByRole('heading', { name: kb.name })).toBeVisible();
 
     await page.getByRole('combobox', { name: 'Provider' }).selectOption('microsoft_365');
@@ -42,7 +43,7 @@ test.describe('administrator', () => {
     await page.getByRole('button', { name: 'Connect Microsoft account' }).click();
 
     // The fake sign-in page approves at once and sends the browser back to the callback.
-    await expect(page).toHaveURL(new RegExp(`/knowledge-bases/${kb.id}$`));
+    await expect(page).toHaveURL(new RegExp(`/knowledge-bases/${kb.id}\\?tab=sources$`));
     await expect(page.getByTestId('oauth-notice')).toContainText('“Legal SharePoint” is connected.');
     const scopes = page.getByTestId('granted-scopes');
     await expect(scopes).toContainText('https://graph.microsoft.com/Files.Read.All');
@@ -60,6 +61,7 @@ test.describe('administrator', () => {
 
     await expect(page.getByTestId('latest-sync-job')).toContainText('succeeded', { timeout: 90_000 });
     await expect(page.getByTestId('latest-sync-job')).toContainText('2 added');
+    await page.getByRole('tab', { name: 'Documents' }).click();
     const documents = page.getByRole('table');
     await expect(documents.getByRole('row', { name: /nda\.md.*indexed/ })).toBeVisible({ timeout: 120_000 });
     await expect(documents.getByRole('row', { name: /terms\.txt.*indexed/ })).toBeVisible({
@@ -88,13 +90,16 @@ test.describe('administrator', () => {
       body: JSON.stringify({ name: 'nda.md' }),
     });
     expect(removed.ok).toBe(true);
+    await page.getByRole('tab', { name: 'External sources' }).click();
     await page.getByRole('button', { name: 'Sync now' }).click();
     await expect(page.getByTestId('latest-sync-job')).toContainText('(incremental)');
     await expect(page.getByTestId('latest-sync-job')).toContainText('1 deleted', { timeout: 90_000 });
+    await page.getByRole('tab', { name: 'Documents' }).click();
     await expect(documents.getByText('nda.md')).toHaveCount(0, { timeout: 30_000 });
     await search(page, 'Velmora-2281 confidentiality code');
     await expect(page.getByText('Nothing found.')).toBeVisible();
 
+    await page.getByRole('tab', { name: 'External sources' }).click();
     // Disconnecting deletes the token here; Microsoft has no endpoint to revoke it, and the UI says so.
     await page.getByRole('button', { name: 'Disconnect', exact: true }).click();
     await page.getByRole('button', { name: 'Disconnect account' }).click();

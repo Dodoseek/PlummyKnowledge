@@ -366,7 +366,7 @@ describe('knowledge base search', () => {
   };
 
   function renderSearch(response: Response) {
-    return renderAt(`/knowledge-bases/${KB_ID}`, MEMBER_SESSION, {
+    return renderAt(`/knowledge-bases/${KB_ID}?tab=search`, MEMBER_SESSION, {
       [`GET /knowledge-bases/${KB_ID}`]: jsonResponse({ ...KB, my_access_level: 'read' }),
       'GET /documents': page([INDEXED]),
       [`POST /knowledge-bases/${KB_ID}/search`]: response,

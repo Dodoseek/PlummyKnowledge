@@ -121,7 +121,9 @@ function renderKb(session: unknown, handlers: Handlers = {}, search = '') {
     'GET /jobs': page([job()]),
     ...handlers,
   });
-  const router = createMemoryRouter(routes, { initialEntries: [`/knowledge-bases/${KB_ID}${search}`] });
+  const router = createMemoryRouter(routes, {
+    initialEntries: [`/knowledge-bases/${KB_ID}${search === '' ? '?tab=sources' : search}`],
+  });
   render(
     <AppProviders store={makeStore()}>
       <RouterProvider router={router} />
@@ -247,7 +249,7 @@ describe('external sources of a knowledge base', () => {
     );
     expect(await screen.findByTestId('oauth-notice')).toHaveTextContent('did not grant offline access');
     await waitFor(() => {
-      expect(router.state.location.search).toBe('');
+      expect(router.state.location.search).toBe('?tab=sources');
     });
     expect(screen.getByTestId('oauth-notice')).toBeInTheDocument();
   });

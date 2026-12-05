@@ -431,6 +431,8 @@ export const theme = extendTheme({
           letterSpacing: 'normal',
           fontWeight: 700,
         },
+        // Long words still wrap, but a column never shrinks to one letter (body uses overflow-wrap: anywhere).
+        td: { overflowWrap: 'break-word', minW: '6rem' },
       },
       variants: {
         simple: {

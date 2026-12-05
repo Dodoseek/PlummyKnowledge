@@ -22,6 +22,7 @@ test.beforeAll(() => {
 });
 
 async function search(page: Page, query: string): Promise<void> {
+  await page.getByRole('tab', { name: 'Search' }).click();
   await page.getByRole('textbox', { name: 'Query' }).fill(query);
   await page.getByRole('combobox', { name: 'Mode' }).selectOption('keyword');
   await page.getByRole('button', { name: 'Search' }).click();
@@ -38,7 +39,7 @@ test.describe('administrator', () => {
   test('connects Google Drive, syncs a folder and drops a file deleted in Drive', async ({ page }) => {
     test.setTimeout(240_000);
     const kb = state.driveKnowledgeBase;
-    await openSignedIn(page, `/knowledge-bases/${kb.id}`);
+    await openSignedIn(page, `/knowledge-bases/${kb.id}?tab=sources`);
     await expect(page.getByRole('heading', { name: kb.name })).toBeVisible();
 
     await page.getByRole('combobox', { name: 'Provider' }).selectOption('google_drive');
@@ -47,7 +48,7 @@ test.describe('administrator', () => {
     await page.getByRole('button', { name: 'Connect Google account' }).click();
 
     // The fake consent page approves at once and Google sends the browser back to the callback.
-    await expect(page).toHaveURL(new RegExp(`/knowledge-bases/${kb.id}$`));
+    await expect(page).toHaveURL(new RegExp(`/knowledge-bases/${kb.id}\\?tab=sources$`));
     await expect(page.getByTestId('oauth-notice')).toContainText('“Sales drive” is connected.');
     await expect(page.getByTestId('granted-scopes')).toContainText(
       'https://www.googleapis.com/auth/drive.readonly',
@@ -62,6 +63,7 @@ test.describe('administrator', () => {
     // Choosing the folder queued the initial sync; its documents then go through the ingestion pipeline.
     await expect(page.getByTestId('latest-sync-job')).toContainText('succeeded', { timeout: 90_000 });
     await expect(page.getByTestId('latest-sync-job')).toContainText('2 added');
+    await page.getByRole('tab', { name: 'Documents' }).click();
     const documents = page.getByRole('table');
     await expect(documents.getByRole('row', { name: /pricing\.md.*indexed/ })).toBeVisible({
       timeout: 120_000,
@@ -93,9 +95,11 @@ test.describe('administrator', () => {
       body: JSON.stringify({ name: 'pricing.md' }),
     });
     expect(removed.ok).toBe(true);
+    await page.getByRole('tab', { name: 'External sources' }).click();
     await page.getByRole('button', { name: 'Sync now' }).click();
     await expect(page.getByTestId('latest-sync-job')).toContainText('(incremental)');
     await expect(page.getByTestId('latest-sync-job')).toContainText('1 deleted', { timeout: 90_000 });
+    await page.getByRole('tab', { name: 'Documents' }).click();
     await expect(documents.getByText('pricing.md')).toHaveCount(0, { timeout: 30_000 });
     await search(page, 'Quillon-4412 partner discount');
     await expect(page.getByText('Nothing found.')).toBeVisible();
