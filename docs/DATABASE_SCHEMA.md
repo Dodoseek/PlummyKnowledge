@@ -86,7 +86,7 @@ erDiagram
 | AI | `ai_providers`, `embedding_provider_configs`, `model_configs`, `secret_references` |
 | Knowledge | `knowledge_bases`, `knowledge_base_access`, `assistants`, `assistant_knowledge_bases`, `data_sources`, `data_source_credentials`, `knowledge_base_sources`, `documents`, `document_versions`, `document_chunks`, `embeddings` |
 | Chat | `conversations`, `messages`, `message_citations`, `generation_runs` |
-| Jobs / audit | `ingestion_jobs`, `sync_jobs`, `audit_logs`; позднее `usage_events` |
+| Jobs / audit | `ingestion_jobs`, `sync_jobs`, `audit_logs`; Фаза 17 [Proposed] — `ai_usage_events` и таблицы учёта стоимости (§7.4) |
 | Система ([ADR-006](adr/0006-initial-setup-and-system-configuration.md), [ADR-028](adr/0028-setup-wizard-and-mail-settings.md)) | `instance_state`, `application_settings` (§3.1), `mail_settings` (§3.7) |
 | Служебные **[Proposed]** | `idempotency_keys` (§10) |
 
@@ -750,9 +750,11 @@ Append-only ([ADR-024](adr/0024-database-owner-and-runtime-roles.md)): runtime-�
 `test_database_roles.py`). Индексы: `(created_at DESC)`, `(action, created_at)`,
 `(target_type, target_id)`, `(actor_user_id, created_at)`. Реализовано, `0005`.
 
-### 7.4 `usage_events` (позднее, §9)
+### 7.4 `ai_usage_events` и учёт стоимости **[Proposed]** ([ADR-031](adr/0031-ai-usage-and-cost-accounting.md))
 
-Не входит в MVP. Будет хранить потребление токенов/операций для analytics (§14).
+Фаза 17, миграция `0024`: `ai_usage_events` (событие на вызов провайдера, append-only), `ai_usage_rollups`,
+`model_prices`, `provider_billing_settings`, `provider_billing_costs`, `usage_recalculation_jobs`. Колонки и индексы —
+в ADR-031 §3; раздел дополняется при реализации.
 
 ### 7.5 `idempotency_keys` **[Proposed]** (§10)
 
