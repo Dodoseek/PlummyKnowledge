@@ -105,7 +105,7 @@ function ActorCell({
     <HStack spacing={1} align="flex-start">
       <Stack spacing={0}>
         {canOpenUsers ? (
-          <Link as={RouterLink} to={`/admin/users/${actor.id}`} color="brand.500" fontWeight="medium">
+          <Link as={RouterLink} to={`/admin/users/${actor.id}`} color="fg.accent" fontWeight="medium">
             {actor.display_name}
           </Link>
         ) : (
@@ -158,7 +158,7 @@ function TargetCell({
         </Text>
         {name !== null &&
           (canOpen ? (
-            <Link as={RouterLink} to={`${page.path}/${id}`} color="brand.500">
+            <Link as={RouterLink} to={`${page.path}/${id}`} color="fg.accent">
               {name}
             </Link>
           ) : (
@@ -408,7 +408,7 @@ function AuditList() {
                     </Tbody>
                   </Table>
                 </TableContainer>
-                {events.data.items.length === 0 && <Text color="gray.500">{t('audit.noMatch')}</Text>}
+                {events.data.items.length === 0 && <Text color="fg.subtle">{t('audit.noMatch')}</Text>}
                 <Pager pager={pager} nextCursor={events.data.next_cursor} />
               </>
             )}

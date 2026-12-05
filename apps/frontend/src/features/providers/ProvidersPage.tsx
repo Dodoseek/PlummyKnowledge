@@ -161,7 +161,7 @@ function CreateProviderForm() {
               <ApiErrorAlert error={error} title={t('providers.notAdded')} />
             )}
             {error?.code === 'endpoint_not_allowed' && (
-              <Text fontSize="sm" color="red.500">
+              <Text fontSize="sm" color="status.danger">
                 {messageFor(error, lookup)}
               </Text>
             )}
@@ -191,7 +191,7 @@ function ProvidersList() {
     <Stack spacing={6}>
       <HStack justify="space-between">
         <Heading size="lg">{t('providers.title')}</Heading>
-        <Link as={RouterLink} to="/admin/embedding-profiles" color="brand.500">
+        <Link as={RouterLink} to="/admin/embedding-profiles" color="fg.accent">
           {t('providers.embeddingProfiles')}
         </Link>
       </HStack>
@@ -218,7 +218,7 @@ function ProvidersList() {
                     {providers.data.items.map((provider) => (
                       <Tr key={provider.id}>
                         <Td>
-                          <Link as={RouterLink} to={`/admin/providers/${provider.id}`} color="brand.500">
+                          <Link as={RouterLink} to={`/admin/providers/${provider.id}`} color="fg.accent">
                             {provider.name}
                           </Link>
                         </Td>
@@ -240,7 +240,7 @@ function ProvidersList() {
                   </Tbody>
                 </Table>
               </TableContainer>
-              {providers.data.items.length === 0 && <Text color="gray.500">{t('providers.empty')}</Text>}
+              {providers.data.items.length === 0 && <Text color="fg.subtle">{t('providers.empty')}</Text>}
               {pager.cursor === undefined &&
                 providers.data.next_cursor === null &&
                 !providers.data.items.some((provider) =>

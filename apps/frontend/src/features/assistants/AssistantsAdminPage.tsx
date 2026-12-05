@@ -67,7 +67,7 @@ function AssistantsTable() {
   return (
     <Stack spacing={4}>
       {list.data.items.length === 0 ? (
-        <Text color="gray.500">{t('assistants.empty')}</Text>
+        <Text color="fg.subtle">{t('assistants.empty')}</Text>
       ) : (
         <TableContainer>
           <Table size="sm">
@@ -86,7 +86,7 @@ function AssistantsTable() {
                     <Link
                       as={RouterLink}
                       to={`/admin/assistants/${encodeURIComponent(assistant.id)}`}
-                      color="brand.500"
+                      color="fg.accent"
                     >
                       {assistant.name}
                     </Link>
@@ -114,7 +114,7 @@ export function AssistantsAdminPage() {
       <Stack spacing={6}>
         <Stack spacing={2}>
           <Heading size="lg">{t('assistants.title')}</Heading>
-          <Text color="gray.500">{t('assistants.adminSubtitle')}</Text>
+          <Text color="fg.subtle">{t('assistants.adminSubtitle')}</Text>
         </Stack>
         <Card>
           <CardBody>

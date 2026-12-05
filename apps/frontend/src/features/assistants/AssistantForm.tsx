@@ -249,7 +249,7 @@ export function AssistantForm({ assistant, submitLabel, isLoading, error, onSubm
             {t('assistants.knowledgeBases')}
           </Text>
           {kbOptions.length === 0 ? (
-            <Text fontSize="sm" color="gray.500">
+            <Text fontSize="sm" color="fg.subtle">
               {t('assistantForm.noKb')}
             </Text>
           ) : (
@@ -268,11 +268,11 @@ export function AssistantForm({ assistant, submitLabel, isLoading, error, onSubm
             </Stack>
           )}
           {fields.knowledge_base_ids !== undefined && (
-            <Text fontSize="sm" color="red.500" mt={2} role="alert">
+            <Text fontSize="sm" color="status.danger" mt={2} role="alert">
               {fields.knowledge_base_ids}
             </Text>
           )}
-          <Text fontSize="sm" color="gray.500" mt={2}>
+          <Text fontSize="sm" color="fg.subtle" mt={2}>
             {t('assistantForm.kbHint')}
             {hidden.length > 0 && ` ${t('assistantForm.kbRemoved')}`}
           </Text>

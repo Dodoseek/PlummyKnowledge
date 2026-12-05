@@ -141,7 +141,7 @@ function RolesCard({ user }: { user: UserDetails }) {
     <Card>
       <CardHeader pb={0}>
         <Heading size="md">{t('users.roles')}</Heading>
-        <Text fontSize="sm" color="gray.500">
+        <Text fontSize="sm" color="fg.subtle">
           {t('user.rolesHint')}
         </Text>
       </CardHeader>
@@ -183,7 +183,7 @@ function SignInCard({ user, canManage }: { user: UserDetails; canManage: boolean
     <Card>
       <CardHeader pb={0}>
         <Heading size="md">{t('user.signIn')}</Heading>
-        <Text fontSize="sm" color="gray.500">
+        <Text fontSize="sm" color="fg.subtle">
           {t('user.signInHint')}
         </Text>
       </CardHeader>
@@ -194,12 +194,12 @@ function SignInCard({ user, canManage }: { user: UserDetails; canManage: boolean
           {identities.isError && (
             <ApiErrorAlert error={toApiError(identities.error)} title={t('user.identitiesFailed')} />
           )}
-          {identities.data?.items.length === 0 && <Text color="gray.500">{t('user.noIdentities')}</Text>}
+          {identities.data?.items.length === 0 && <Text color="fg.subtle">{t('user.noIdentities')}</Text>}
           {identities.data?.items.map((identity) => (
             <HStack key={identity.id} data-testid="identity-row" justify="space-between" align="start">
               <Stack spacing={0}>
                 <Text>{identity.email ?? t('user.noEmail')}</Text>
-                <Text fontSize="sm" color="gray.500" wordBreak="break-all">
+                <Text fontSize="sm" color="fg.subtle" wordBreak="break-all">
                   {t('user.lastSignIn', {
                     issuer: identity.issuer,
                     time: formatDate(identity.last_login_at),
@@ -262,8 +262,8 @@ function UserDetail({ id }: { id: string }) {
           <Heading size="lg">{details.display_name}</Heading>
           <StatusBadge status={details.status} />
         </HStack>
-        <Text color="gray.500">{details.email}</Text>
-        <Text fontSize="sm" color="gray.500">
+        <Text color="fg.subtle">{details.email}</Text>
+        <Text fontSize="sm" color="fg.subtle">
           {t('user.groups', {
             groups: details.groups.map((group) => group.name).join(', ') || t('user.noGroups'),
           })}

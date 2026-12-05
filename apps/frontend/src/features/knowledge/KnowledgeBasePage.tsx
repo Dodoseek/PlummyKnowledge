@@ -180,7 +180,7 @@ function DocumentRow({
         <Td>
           <DocumentStatusBadge status={document.processing_status} />
           {errorCode != null && (
-            <Text fontSize="sm" color="red.600" whiteSpace="normal">
+            <Text fontSize="sm" color="status.danger" whiteSpace="normal">
               {ingestionErrorMessage(errorCode, lookup)}
             </Text>
           )}
@@ -253,7 +253,7 @@ function DocumentsCard({
         {documents.data !== undefined && (
           <Stack spacing={4}>
             {items.length === 0 ? (
-              <Text color="gray.500">{t('docs.empty')}</Text>
+              <Text color="fg.subtle">{t('docs.empty')}</Text>
             ) : (
               <TableContainer>
                 <Table size="sm">
@@ -318,7 +318,7 @@ export function KnowledgeBasePage() {
           <Heading size="lg">{kb.data.name}</Heading>
           <AccessBadge level={kb.data.my_access_level} />
         </HStack>
-        {kb.data.description !== null && <Text color="gray.500">{kb.data.description}</Text>}
+        {kb.data.description !== null && <Text color="fg.subtle">{kb.data.description}</Text>}
         <IndexingSummary indexing={kb.data.indexing} />
       </Stack>
       <SearchCard kbId={kbId} />

@@ -90,7 +90,7 @@ function JobActions({ job }: { job: AnyJob }) {
         )}
       </HStack>
       {error !== undefined && (
-        <Text fontSize="xs" color="red.500" role="alert">
+        <Text fontSize="xs" color="status.danger" role="alert">
           {messageFor(toApiError(error), lookup)}
         </Text>
       )}
@@ -227,7 +227,7 @@ function JobsList() {
                     </Tbody>
                   </Table>
                 </TableContainer>
-                {jobs.data.items.length === 0 && <Text color="gray.500">{t('jobs.noMatch')}</Text>}
+                {jobs.data.items.length === 0 && <Text color="fg.subtle">{t('jobs.noMatch')}</Text>}
                 <Pager pager={pager} nextCursor={jobs.data.next_cursor} />
               </>
             )}

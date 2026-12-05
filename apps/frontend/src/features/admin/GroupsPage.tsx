@@ -131,7 +131,7 @@ function GroupsList() {
                       {groups.data.items.map((group) => (
                         <Tr key={group.id}>
                           <Td>
-                            <Link as={RouterLink} to={`/admin/groups/${group.id}`} color="brand.500">
+                            <Link as={RouterLink} to={`/admin/groups/${group.id}`} color="fg.accent">
                               {group.name}
                             </Link>
                           </Td>
@@ -144,7 +144,7 @@ function GroupsList() {
                     </Tbody>
                   </Table>
                 </TableContainer>
-                {groups.data.items.length === 0 && <Text color="gray.500">{t('groups.empty')}</Text>}
+                {groups.data.items.length === 0 && <Text color="fg.subtle">{t('groups.empty')}</Text>}
                 <Pager pager={pager} nextCursor={groups.data.next_cursor} />
               </>
             )}

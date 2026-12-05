@@ -352,7 +352,7 @@ function Composer({
         )}
       </Flex>
       {tooLong && (
-        <Text fontSize="xs" color="red.500" mt={1} px={4}>
+        <Text fontSize="xs" color="status.danger" mt={1} px={4}>
           {t('chat.tooLong', { length: text.length, max: MAX_LENGTH })}
         </Text>
       )}

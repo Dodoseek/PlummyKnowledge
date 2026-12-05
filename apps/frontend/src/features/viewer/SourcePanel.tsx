@@ -12,6 +12,7 @@ import {
 import { Link as RouterLink } from 'react-router';
 
 import { useI18n } from '../../i18n/context';
+import { OpenInNewIcon } from '../../shared/components/icons';
 import { viewerPath, type SourceAddress } from '../chat/chatApi';
 import { SourceContent } from './SourceViewerPage';
 
@@ -31,15 +32,45 @@ export function SourcePanel({ address, onClose }: { address: SourceAddress | nul
     <Drawer isOpen={address !== null} onClose={onClose} placement="right" size={size}>
       <DrawerOverlay bg="blackAlpha.300" />
       <DrawerContent bg="bg.surface" data-testid="source-panel">
-        <DrawerCloseButton aria-label={t('viewer.close')} />
-        <DrawerHeader fontSize="sm" color="fg.subtle" fontWeight={700}>
+        <DrawerCloseButton aria-label={t('viewer.close')} top={4} right={4} color="fg.muted" />
+        <DrawerHeader
+          as="h2"
+          fontFamily="heading"
+          fontWeight={600}
+          fontSize="20px"
+          borderBottomWidth="1px"
+          borderColor="border.subtle"
+          mx={5}
+          px={0}
+          pt={5}
+          pb={3}
+        >
           {t('viewer.source')}
         </DrawerHeader>
-        <DrawerBody>{address !== null && <SourceContent {...address} />}</DrawerBody>
+        <DrawerBody px={5} py={4}>
+          {address !== null && <SourceContent {...address} />}
+        </DrawerBody>
         {path !== null && (
-          <DrawerFooter justifyContent="flex-start">
-            <Link as={RouterLink} to={path} fontSize="sm" color="fg.accent" onClick={onClose}>
+          <DrawerFooter
+            justifyContent="flex-start"
+            borderTopWidth="1px"
+            borderColor="border.subtle"
+            mx={5}
+            px={0}
+            py={3}
+          >
+            <Link
+              as={RouterLink}
+              to={path}
+              display="inline-flex"
+              alignItems="center"
+              gap={1.5}
+              fontWeight={700}
+              color="fg.accent"
+              onClick={onClose}
+            >
               {t('viewer.openSeparately')}
+              <OpenInNewIcon boxSize={4} aria-hidden />
             </Link>
           </DrawerFooter>
         )}

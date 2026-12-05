@@ -32,11 +32,13 @@ export function IndexingSummary({ indexing }: { indexing: KnowledgeBase['indexin
   return (
     <HStack spacing={3} fontSize="sm">
       <Text>{t('indexing.total', { count: indexing.documents_total })}</Text>
-      <Text color="green.600">{t('indexing.indexed', { count: indexing.indexed })}</Text>
+      <Text color="status.success">{t('indexing.indexed', { count: indexing.indexed })}</Text>
       {indexing.processing > 0 && (
-        <Text color="blue.600">{t('indexing.processing', { count: indexing.processing })}</Text>
+        <Text color="status.info">{t('indexing.processing', { count: indexing.processing })}</Text>
       )}
-      {indexing.failed > 0 && <Text color="red.600">{t('indexing.failed', { count: indexing.failed })}</Text>}
+      {indexing.failed > 0 && (
+        <Text color="status.danger">{t('indexing.failed', { count: indexing.failed })}</Text>
+      )}
     </HStack>
   );
 }

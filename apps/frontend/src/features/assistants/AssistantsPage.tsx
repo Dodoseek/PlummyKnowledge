@@ -28,7 +28,7 @@ export function AssistantsPage() {
     body = (
       <Stack spacing={4}>
         {available.length === 0 ? (
-          <Text color="gray.500">{t('assistants.noneAvailable')}</Text>
+          <Text color="fg.subtle">{t('assistants.noneAvailable')}</Text>
         ) : (
           <SimpleGrid columns={{ base: 1, md: 2 }} spacing={4}>
             {available.map((assistant) => (
@@ -37,7 +37,7 @@ export function AssistantsPage() {
                   <Stack spacing={1}>
                     <Heading size="sm">{assistant.name}</Heading>
                     {assistant.description !== null && (
-                      <Text fontSize="sm" color="gray.500">
+                      <Text fontSize="sm" color="fg.subtle">
                         {assistant.description}
                       </Text>
                     )}
@@ -66,7 +66,7 @@ export function AssistantsPage() {
     <Stack spacing={6}>
       <Stack spacing={2}>
         <Heading size="lg">{t('assistants.title')}</Heading>
-        <Text color="gray.500">{t('assistants.subtitle')}</Text>
+        <Text color="fg.subtle">{t('assistants.subtitle')}</Text>
       </Stack>
       {body}
     </Stack>

@@ -86,7 +86,7 @@ export function RoleCheckboxes({
             <Text as="span" fontWeight="medium">
               {roleText.name(role)}
             </Text>{' '}
-            <Text as="span" color="gray.500" fontSize="sm">
+            <Text as="span" color="fg.subtle" fontSize="sm">
               {roleText.description(role)}
             </Text>
           </Checkbox>

@@ -17,6 +17,7 @@ import { config } from '../../shared/config/env';
 import { toApiError } from '../../shared/api/errors';
 import { ApiErrorAlert } from '../../shared/components/ApiErrorAlert';
 import { PageSpinner } from '../../shared/components/PageSpinner';
+import { ArrowBackIcon, OpenInNewIcon } from '../../shared/components/icons';
 import { useViewSourceQuery, type SourceAddress, type SourceView } from '../chat/chatApi';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -65,7 +66,7 @@ function Passage({ text, cited = false }: { text: string; cited?: boolean }) {
       borderRadius="md"
       borderLeftWidth={cited ? '4px' : '0'}
       borderColor="brand.500"
-      {...(cited ? { bg: 'bg.highlight' } : { color: 'fg.subtle' })}
+      {...(cited ? { bg: 'bg.highlight' } : { color: 'fg.muted' })}
       data-testid={cited ? 'cited-passage' : 'context-passage'}
     >
       {text}
@@ -114,7 +115,7 @@ export function SourceContent({ documentId, versionId, chunkId }: SourceAddress)
             {document.filename}
           </Heading>
           <HStack spacing={2} flexWrap="wrap">
-            <Text fontSize="sm" color="gray.500">
+            <Text fontSize="sm" color="fg.subtle">
               {t('viewer.version', { number: version.version_number })}
             </Text>
             {!version.is_current && (
@@ -123,7 +124,7 @@ export function SourceContent({ documentId, versionId, chunkId }: SourceAddress)
               </Badge>
             )}
             {where !== null && (
-              <Text fontSize="sm" color="gray.500">
+              <Text fontSize="sm" color="fg.subtle">
                 {where}
               </Text>
             )}
@@ -136,11 +137,8 @@ export function SourceContent({ documentId, versionId, chunkId }: SourceAddress)
                 target="_blank"
                 rel="noopener noreferrer"
                 size="sm"
-                variant="outline"
-                whiteSpace="normal"
-                height="auto"
-                minH={8}
-                py={1}
+                variant="secondary"
+                rightIcon={<OpenInNewIcon boxSize={4} />}
                 data-testid="open-original"
               >
                 {chunk.page_start === null
@@ -179,6 +177,7 @@ export function SourceViewerPage() {
         <Button
           size="sm"
           variant="ghost"
+          leftIcon={<ArrowBackIcon boxSize={4} />}
           onClick={() => {
             void navigate(-1);
           }}

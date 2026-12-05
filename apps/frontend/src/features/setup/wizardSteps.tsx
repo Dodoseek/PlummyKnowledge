@@ -64,7 +64,7 @@ function ErrorAlert({ error }: { error: ApiError }) {
       <AlertDescription>
         {messageFor(error, lookup)}{' '}
         {error.code === 'setup_already_completed' && (
-          <Link as={RouterLink} to="/login" color="brand.500">
+          <Link as={RouterLink} to="/login" color="fg.accent">
             {t('setup.goSignIn')}
           </Link>
         )}
@@ -98,7 +98,7 @@ export function LanguageStep({ onNext }: { onNext: () => void }) {
         <Heading size="md" id="setup-language">
           {t('setup.wizard.step.language')}
         </Heading>
-        <Text color="gray.500">{t('setup.wizard.languageIntro')}</Text>
+        <Text color="fg.subtle">{t('setup.wizard.languageIntro')}</Text>
       </Stack>
       <RadioGroup
         aria-labelledby="setup-language"
@@ -234,7 +234,7 @@ export function MailStep(props: StepProps) {
     <Stack spacing={5}>
       <Stack spacing={1}>
         <Heading size="md">{t('setup.wizard.step.mail')}</Heading>
-        <Text color="gray.500">{t('setup.wizard.mailIntro')}</Text>
+        <Text color="fg.subtle">{t('setup.wizard.mailIntro')}</Text>
       </Stack>
       {!state.secrets_configured && !serverManaged && (
         <Alert status="warning" borderRadius="md">
@@ -269,7 +269,7 @@ export function MailStep(props: StepProps) {
           <Divider />
           <Stack spacing={2}>
             <Heading size="sm">{t('mail.test.title')}</Heading>
-            <Text color="gray.500">{t('setup.wizard.testIntro')}</Text>
+            <Text color="fg.subtle">{t('setup.wizard.testIntro')}</Text>
             <MailTestForm
               isTesting={isTesting}
               error={testError}
@@ -304,7 +304,7 @@ export function MailStep(props: StepProps) {
           {t('setup.wizard.next')}
         </Button>
       </HStack>
-      {!state.mail_verified && <Text color="gray.500">{t('setup.wizard.testRequired')}</Text>}
+      {!state.mail_verified && <Text color="fg.subtle">{t('setup.wizard.testRequired')}</Text>}
     </Stack>
   );
 }
@@ -376,7 +376,7 @@ export function AdministratorStep(props: StepProps) {
       <Stack spacing={4}>
         <Stack spacing={1}>
           <Heading size="md">{t('setup.wizard.step.administrator')}</Heading>
-          <Text color="gray.500">{t('setup.wizard.administratorIntro')}</Text>
+          <Text color="fg.subtle">{t('setup.wizard.administratorIntro')}</Text>
         </Stack>
         {error !== undefined && error.fieldErrors === undefined && <ErrorAlert error={error} />}
         <FormControl isRequired isInvalid={fieldError('email', 'email') !== undefined}>
@@ -523,7 +523,7 @@ export function VerificationStep(props: StepProps & { onDone: () => void }) {
       <Stack spacing={4}>
         <Stack spacing={1}>
           <Heading size="md">{t('setup.wizard.step.verification')}</Heading>
-          <Text color="gray.500">
+          <Text color="fg.subtle">
             {t('setup.wizard.codeIntro', { email: state.administrator?.email ?? '' })}
           </Text>
         </Stack>
@@ -578,11 +578,11 @@ export function VerificationStep(props: StepProps & { onDone: () => void }) {
             {wait > 0 ? t('setup.wizard.resendIn', { seconds: wait }) : t('setup.wizard.resend')}
           </Button>
         </HStack>
-        <Text fontSize="sm" color="gray.500">
+        <Text fontSize="sm" color="fg.subtle">
           {t('setup.wizard.wrongAddress')}
         </Text>
         {fieldErrorsByName(error, lookup).code !== undefined && (
-          <Text color="red.500">{fieldErrorsByName(error, lookup).code}</Text>
+          <Text color="status.danger">{fieldErrorsByName(error, lookup).code}</Text>
         )}
       </Stack>
     </form>

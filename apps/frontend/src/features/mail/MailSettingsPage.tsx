@@ -56,7 +56,7 @@ function MailSettingsView() {
     <Stack spacing={6}>
       <Stack spacing={1}>
         <Heading size="lg">{t('mail.page.title')}</Heading>
-        <Text color="gray.500">{t('mail.page.description')}</Text>
+        <Text color="fg.subtle">{t('mail.page.description')}</Text>
       </Stack>
       {!mail.public_url_configured && (
         <Alert status="warning" borderRadius="md">
@@ -120,10 +120,10 @@ function MailSettingsView() {
         </CardHeader>
         <CardBody>
           {mail.source === null ? (
-            <Text color="gray.500">{t('mail.page.testUnavailable')}</Text>
+            <Text color="fg.subtle">{t('mail.page.testUnavailable')}</Text>
           ) : (
             <Stack spacing={3}>
-              <Text color="gray.500">{t('mail.page.testHint')}</Text>
+              <Text color="fg.subtle">{t('mail.page.testHint')}</Text>
               <MailTestForm
                 isTesting={isTesting}
                 error={testError}

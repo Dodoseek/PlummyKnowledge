@@ -45,7 +45,7 @@ function Hit({ hit }: { hit: SearchHit }) {
             {hit.filename}
           </Text>
           {location !== '' && (
-            <Text fontSize="sm" color="gray.500" wordBreak="break-word">
+            <Text fontSize="sm" color="fg.subtle" wordBreak="break-word">
               {location}
             </Text>
           )}
@@ -139,7 +139,7 @@ export function SearchCard({ kbId }: { kbId: string }) {
                 </Alert>
               )}
               {state.data.items.length === 0 ? (
-                <Text color="gray.500">{t('search.nothing')}</Text>
+                <Text color="fg.subtle">{t('search.nothing')}</Text>
               ) : (
                 state.data.items.map((hit) => <Hit key={hit.chunk_id} hit={hit} />)
               )}

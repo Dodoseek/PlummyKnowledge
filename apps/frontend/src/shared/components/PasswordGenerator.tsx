@@ -48,7 +48,7 @@ export function PasswordGenerator({ value, onGenerate }: PasswordGeneratorProps)
               {hasCopied ? t('password.copied') : t('password.copy')}
             </Button>
           </HStack>
-          <Text fontSize="xs" color="gray.500" mt={1}>
+          <Text fontSize="xs" color="fg.subtle" mt={1}>
             {t('password.generatedHint')}
           </Text>
         </Box>

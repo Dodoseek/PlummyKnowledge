@@ -261,7 +261,7 @@ function FolderPage({
   return (
     <>
       {cursor === undefined && items.length === 0 && (
-        <Text color="gray.500" fontSize="sm">
+        <Text color="fg.subtle" fontSize="sm">
           {t('sources.noFolders')}
         </Text>
       )}
@@ -405,7 +405,7 @@ function JobLine({ job, provider }: { job: SyncJob; provider: Provider }) {
       <Text>{t('sources.latestJob', { mode: status('sources.mode', job.mode) })}</Text>
       <Badge colorScheme={JOB_COLORS[job.status] ?? 'gray'}>{status('jobStatus', job.status)}</Badge>
       {counts.length > 0 && (
-        <Text color="gray.600">
+        <Text color="fg.muted">
           {counts
             .map(
               ([key, value]) => lookup(`sources.stat.${key}`, { count: value }) ?? `${String(value)} ${key}`,
@@ -414,7 +414,7 @@ function JobLine({ job, provider }: { job: SyncJob; provider: Provider }) {
         </Text>
       )}
       {job.error !== null && (
-        <Text color="red.600">{sourceErrorMessage(job.error.code, provider, lookup)}</Text>
+        <Text color="status.danger">{sourceErrorMessage(job.error.code, provider, lookup)}</Text>
       )}
     </HStack>
   );
@@ -517,7 +517,7 @@ function SourceItem({
       </HStack>
 
       {credentials === null ? (
-        <Text fontSize="sm" color="gray.600">
+        <Text fontSize="sm" color="fg.muted">
           {t('sources.notConnected', { account: provider.account })}
         </Text>
       ) : (
@@ -570,7 +570,7 @@ function SourceItem({
               </Text>
             )}
             {source.sync.last_error !== null && (
-              <Text color="red.600" data-testid="last-sync-error">
+              <Text color="status.danger" data-testid="last-sync-error">
                 {sourceErrorMessage(source.sync.last_error, provider, lookup)}
               </Text>
             )}
@@ -733,7 +733,7 @@ export function SourcesCard({ kbId, canManageKb }: { kbId: string; canManageKb: 
             />
           )}
           {sources.data !== undefined && external.length === 0 && (
-            <Text color="gray.500">{t('sources.empty')}</Text>
+            <Text color="fg.subtle">{t('sources.empty')}</Text>
           )}
           {external.map((source, index) => (
             <Stack key={source.id} spacing={4}>

@@ -264,7 +264,7 @@ function UsersList() {
                       {users.data.items.map((user) => (
                         <Tr key={user.id}>
                           <Td>
-                            <Link as={RouterLink} to={`/admin/users/${user.id}`} color="brand.500">
+                            <Link as={RouterLink} to={`/admin/users/${user.id}`} color="fg.accent">
                               {user.display_name}
                             </Link>
                           </Td>
@@ -278,7 +278,7 @@ function UsersList() {
                     </Tbody>
                   </Table>
                 </TableContainer>
-                {users.data.items.length === 0 && <Text color="gray.500">{t('users.noMatch')}</Text>}
+                {users.data.items.length === 0 && <Text color="fg.subtle">{t('users.noMatch')}</Text>}
                 <Pager pager={pager} nextCursor={users.data.next_cursor} />
               </>
             )}

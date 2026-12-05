@@ -48,7 +48,7 @@ function AssistantDetail({ id }: { id: string }) {
           <Heading size="lg">{data.name}</Heading>
           <AvailabilityBadge assistant={data} />
         </HStack>
-        {data.description !== null && <Text color="gray.500">{data.description}</Text>}
+        {data.description !== null && <Text color="fg.subtle">{data.description}</Text>}
       </Stack>
       <Card>
         <CardBody>

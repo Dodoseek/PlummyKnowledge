@@ -263,7 +263,7 @@ function ConnectionCard({
             <Text>{t('provider.lastTest')}</Text>
             <LastTestBadge lastTest={provider.last_test} />
             {provider.last_test !== null && (
-              <Text color="gray.500" fontSize="sm">
+              <Text color="fg.subtle" fontSize="sm">
                 {formatDateTime(provider.last_test.tested_at)}
                 {provider.last_test.error_code !== null && ` · ${provider.last_test.error_code}`}
               </Text>
@@ -353,7 +353,7 @@ function ModelsCard({
           {models.isError && (
             <ApiErrorAlert error={toApiError(models.error)} title={t('provider.modelsFailed')} />
           )}
-          {models.data?.items.length === 0 && <Text color="gray.500">{t('provider.noModels')}</Text>}
+          {models.data?.items.length === 0 && <Text color="fg.subtle">{t('provider.noModels')}</Text>}
           {models.data !== undefined && models.data.items.length > 0 && (
             <TableContainer>
               <Table size="sm">
@@ -533,7 +533,7 @@ function ProviderDetail({ providerId }: { providerId: string }) {
         <Stack spacing={1}>
           <Heading size="lg">{data.name}</Heading>
           <HStack>
-            <Text color="gray.500">{providerTypeLabel(data.provider_type, lookup)}</Text>
+            <Text color="fg.subtle">{providerTypeLabel(data.provider_type, lookup)}</Text>
             <EnabledBadge enabled={data.enabled} />
           </HStack>
         </Stack>

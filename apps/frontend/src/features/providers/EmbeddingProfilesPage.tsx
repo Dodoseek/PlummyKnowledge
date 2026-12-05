@@ -127,7 +127,7 @@ function CreateProfileForm({ providers }: { providers: Provider[] }) {
       </CardHeader>
       <CardBody>
         {candidates.length === 0 ? (
-          <Text color="gray.500">{t('profiles.needProvider')}</Text>
+          <Text color="fg.subtle">{t('profiles.needProvider')}</Text>
         ) : (
           <form onSubmit={(event) => void onSubmit(event)} noValidate>
             <Stack spacing={4}>
@@ -161,7 +161,7 @@ function CreateProfileForm({ providers }: { providers: Provider[] }) {
                 </FormControl>
               </SimpleGrid>
               {presets === undefined ? (
-                <Text fontSize="sm" color="gray.500">
+                <Text fontSize="sm" color="fg.subtle">
                   {t('profiles.noPresets')}
                 </Text>
               ) : (
@@ -191,18 +191,18 @@ function CreateProfileForm({ providers }: { providers: Provider[] }) {
                           dimensions: preset.dimensions,
                         })}
                       </Text>
-                      <Text fontSize="sm" color="gray.500">
+                      <Text fontSize="sm" color="fg.subtle">
                         {t(preset.note)}
                       </Text>
                       {provider?.provider_type === 'ollama' && (
-                        <Text fontSize="sm" color="gray.500">
+                        <Text fontSize="sm" color="fg.subtle">
                           {t('profiles.pullFirst', { command: `ollama pull ${preset.modelId}` })}
                         </Text>
                       )}
                     </Stack>
                   )}
                   {preset === undefined && (
-                    <Text fontSize="sm" color="gray.500" mt={2}>
+                    <Text fontSize="sm" color="fg.subtle" mt={2}>
                       {t('profiles.customHint')}
                     </Text>
                   )}
@@ -262,7 +262,7 @@ function CreateProfileForm({ providers }: { providers: Provider[] }) {
                   </Checkbox>
                 </SimpleGrid>
               )}
-              <Text fontSize="sm" color="gray.500">
+              <Text fontSize="sm" color="fg.subtle">
                 {t('profiles.immutableHint')}
               </Text>
               {apiError !== undefined && Object.keys(fields).length === 0 && (
@@ -404,7 +404,7 @@ function ProfilesList() {
                   </Tbody>
                 </Table>
               </TableContainer>
-              {profiles.data.items.length === 0 && <Text color="gray.500">{t('profiles.empty')}</Text>}
+              {profiles.data.items.length === 0 && <Text color="fg.subtle">{t('profiles.empty')}</Text>}
               <Pager pager={pager} nextCursor={profiles.data.next_cursor} />
             </Stack>
           )}

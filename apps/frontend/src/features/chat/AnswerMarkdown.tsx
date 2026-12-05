@@ -103,7 +103,7 @@ function CitationMarker({ citation }: { citation: Citation }) {
       fontWeight={700}
       lineHeight={1}
       verticalAlign="super"
-      _hover={{ textDecoration: 'none', bg: 'brand.200', color: 'brand.800' }}
+      _hover={{ textDecoration: 'none', bg: 'brand.500', color: 'white' }}
     >
       {label}
     </Link>
@@ -115,7 +115,7 @@ function ExternalLink({ href, children }: { href: string | undefined; children: 
   if (url === null) return <>{children}</>;
   return (
     <>
-      <Link href={url.href} target="_blank" rel="noopener noreferrer nofollow" color="brand.500">
+      <Link href={url.href} target="_blank" rel="noopener noreferrer nofollow" color="fg.accent">
         {children}
       </Link>{' '}
       <Text as="span" fontSize="xs" color="fg.subtle">

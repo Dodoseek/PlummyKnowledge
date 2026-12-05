@@ -266,7 +266,7 @@ export function AccountPage() {
       <Stack spacing={1}>
         <Heading size="lg">{t('account.title')}</Heading>
         {session !== undefined && (
-          <Text color="gray.500">
+          <Text color="fg.subtle">
             {session.user.display_name} · {session.user.email}
           </Text>
         )}

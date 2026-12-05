@@ -6,7 +6,7 @@ export function PageSpinner({ label }: { label?: string }) {
   const { t } = useI18n();
   return (
     <Center py={16}>
-      <Spinner size="lg" color="brand.500" label={label ?? t('common.loading')} data-testid="page-spinner" />
+      <Spinner size="lg" color="fg.accent" label={label ?? t('common.loading')} data-testid="page-spinner" />
     </Center>
   );
 }

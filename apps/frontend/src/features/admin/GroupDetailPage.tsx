@@ -129,7 +129,7 @@ function MembersCard({ group, run, canManage }: { group: GroupDetails; run: Run;
                 <HStack justify="space-between">
                   <HStack>
                     <Text>{member.display_name}</Text>
-                    <Text color="gray.500" fontSize="sm">
+                    <Text color="fg.subtle" fontSize="sm">
                       {member.email}
                     </Text>
                     <StatusBadge status={member.status} />
@@ -148,7 +148,7 @@ function MembersCard({ group, run, canManage }: { group: GroupDetails; run: Run;
               </ListItem>
             ))}
           </List>
-          {group.members.length === 0 && <Text color="gray.500">{t('group.noMembers')}</Text>}
+          {group.members.length === 0 && <Text color="fg.subtle">{t('group.noMembers')}</Text>}
           {canManage && canReadUsers && (
             <Stack spacing={2}>
               <HStack>
@@ -219,7 +219,7 @@ function RolesCard({ group, run }: { group: GroupDetails; run: Run }) {
     <Card>
       <CardHeader pb={0}>
         <Heading size="md">{t('users.roles')}</Heading>
-        <Text fontSize="sm" color="gray.500">
+        <Text fontSize="sm" color="fg.subtle">
           {t('group.rolesHint')}
         </Text>
       </CardHeader>
@@ -293,7 +293,7 @@ function GroupDetail({ id }: { id: string }) {
           />
         )}
       </HStack>
-      {details.description !== null && <Text color="gray.500">{details.description}</Text>}
+      {details.description !== null && <Text color="fg.subtle">{details.description}</Text>}
       {error !== null && <ApiErrorAlert error={error} title={t('common.actionFailed')} />}
       {/* Forms remount with the saved values as their new starting point. */}
       {canManage && (

@@ -155,7 +155,7 @@ export function KnowledgeBaseSettingsCard({ kb }: { kb: KnowledgeBase }) {
           </form>
           <Stack spacing={2}>
             <Text fontWeight="medium">{t('kbSettings.reindex')}</Text>
-            <Text fontSize="sm" color="gray.500">
+            <Text fontSize="sm" color="fg.subtle">
               {t('kbSettings.reindexHint')}
             </Text>
             <Button
@@ -180,7 +180,7 @@ export function KnowledgeBaseSettingsCard({ kb }: { kb: KnowledgeBase }) {
           {canDelete && (
             <Stack spacing={2}>
               <Text fontWeight="medium">{t('kbSettings.delete')}</Text>
-              <Text fontSize="sm" color="gray.500">
+              <Text fontSize="sm" color="fg.subtle">
                 {t('kbSettings.deleteHint')}
               </Text>
               <HStack>
@@ -244,7 +244,7 @@ function PrincipalSearch({
         <ApiErrorAlert error={toApiError(result.error)} title={t('kbAccess.searchFailed')} />
       )}
       {result.data !== undefined && candidates.length === 0 && (
-        <Text fontSize="sm" color="gray.500">
+        <Text fontSize="sm" color="fg.subtle">
           {t('search.nothing')}
         </Text>
       )}
@@ -255,7 +255,7 @@ function PrincipalSearch({
               <Text fontSize="sm">
                 {candidate.name}
                 {candidate.detail !== null && (
-                  <Text as="span" color="gray.500">
+                  <Text as="span" color="fg.subtle">
                     {' '}
                     {candidate.detail}
                   </Text>
@@ -326,7 +326,7 @@ export function KnowledgeBaseAccessCard({ kbId }: { kbId: string }) {
     body = (
       <Stack spacing={4}>
         {grants.length === 0 ? (
-          <Text color="gray.500">{t('kbAccess.empty')}</Text>
+          <Text color="fg.subtle">{t('kbAccess.empty')}</Text>
         ) : (
           <TableContainer>
             <Table size="sm">
@@ -349,7 +349,7 @@ export function KnowledgeBaseAccessCard({ kbId }: { kbId: string }) {
                         </Badge>
                         <Text as="span">{grant.name}</Text>
                         {grant.email !== null && (
-                          <Text as="span" color="gray.500" fontSize="sm">
+                          <Text as="span" color="fg.subtle" fontSize="sm">
                             {grant.email}
                           </Text>
                         )}
@@ -427,7 +427,7 @@ export function KnowledgeBaseAccessCard({ kbId }: { kbId: string }) {
             />
           </Stack>
         ) : (
-          <Text fontSize="sm" color="gray.500">
+          <Text fontSize="sm" color="fg.subtle">
             {t('kbAccess.needPermission')}
           </Text>
         )}

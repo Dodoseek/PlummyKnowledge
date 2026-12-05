@@ -72,16 +72,16 @@ function CreateKnowledgeBaseForm() {
 
   let body;
   if (!canReadProfiles) {
-    body = <Text color="gray.500">{t('kb.profilesNeedPermission')}</Text>;
+    body = <Text color="fg.subtle">{t('kb.profilesNeedPermission')}</Text>;
   } else if (profiles.isLoading) {
     body = <PageSpinner />;
   } else if (profiles.isError) {
     body = <ApiErrorAlert error={toApiError(profiles.error)} title={t('kb.profilesFailed')} />;
   } else if (active.length === 0) {
     body = (
-      <Text color="gray.500">
+      <Text color="fg.subtle">
         {t('kb.addProfileBefore')}{' '}
-        <Link as={RouterLink} to="/admin/providers" color="brand.500">
+        <Link as={RouterLink} to="/admin/providers" color="fg.accent">
           {t('kb.addProfileLink')}
         </Link>
         {t('kb.addProfileAfter')}
@@ -184,7 +184,7 @@ export function KnowledgeBasesPage() {
           {list.data !== undefined && (
             <Stack spacing={4}>
               {list.data.items.length === 0 ? (
-                <Text color="gray.500">{canManage ? t('kb.emptyManage') : t('kb.emptyRead')}</Text>
+                <Text color="fg.subtle">{canManage ? t('kb.emptyManage') : t('kb.emptyRead')}</Text>
               ) : (
                 <TableContainer>
                   <Table size="sm">
@@ -202,13 +202,13 @@ export function KnowledgeBasesPage() {
                             <Link
                               as={RouterLink}
                               to={`/knowledge-bases/${encodeURIComponent(kb.id)}`}
-                              color="brand.500"
+                              color="fg.accent"
                               fontWeight="medium"
                             >
                               {kb.name}
                             </Link>
                             {kb.description !== null && (
-                              <Text fontSize="sm" color="gray.500" noOfLines={1}>
+                              <Text fontSize="sm" color="fg.subtle" noOfLines={1}>
                                 {kb.description}
                               </Text>
                             )}

@@ -25,7 +25,7 @@ export function LastTestBadge({ lastTest }: { lastTest: Provider['last_test'] })
 /** The key itself is never available to the browser after it was saved; only a masked hint is. */
 export function KeySummary({ provider }: { provider: Provider }) {
   const { t } = useI18n();
-  if (!provider.has_secret) return <Text color="gray.500">{t('providers.noKey')}</Text>;
+  if (!provider.has_secret) return <Text color="fg.subtle">{t('providers.noKey')}</Text>;
   return <Text fontFamily="mono">{provider.secret_hint ?? t('providers.keySet')}</Text>;
 }
 
@@ -56,7 +56,7 @@ export function TestOutcome({
           {error !== null && (
             <Text>
               {lookup(`testError.${error.code}`) ?? error.message}{' '}
-              <Text as="span" color="gray.500">
+              <Text as="span" color="fg.subtle">
                 ({error.code})
               </Text>
             </Text>

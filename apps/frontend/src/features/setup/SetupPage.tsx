@@ -158,7 +158,7 @@ export function SetupPage() {
           <Heading as="h1" size="lg" textAlign="center">
             {t('setup.title')}
           </Heading>
-          <Text color="gray.500">{t('setup.wizard.welcome')}</Text>
+          <Text color="fg.subtle">{t('setup.wizard.welcome')}</Text>
         </Stack>
         <Card>
           <CardBody>
