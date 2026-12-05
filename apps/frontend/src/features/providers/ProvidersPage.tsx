@@ -1,4 +1,5 @@
 import {
+  Flex,
   Alert,
   AlertIcon,
   Button,
@@ -189,14 +190,19 @@ function ProvidersList() {
 
   return (
     <Stack spacing={6}>
-      <HStack justify="space-between">
+      <Flex
+        direction={{ base: 'column', md: 'row' }}
+        justify="space-between"
+        align={{ base: 'stretch', md: 'flex-start' }}
+        gap={4}
+      >
         <Heading as="h1" size="lg">
           {t('providers.title')}
         </Heading>
         <Link as={RouterLink} to="/admin/embedding-profiles" color="fg.accent">
           {t('providers.embeddingProfiles')}
         </Link>
-      </HStack>
+      </Flex>
       <Card>
         <CardBody>
           {providers.isLoading && <PageSpinner />}

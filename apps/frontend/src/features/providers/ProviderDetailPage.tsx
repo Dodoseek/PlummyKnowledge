@@ -1,4 +1,5 @@
 import {
+  Flex,
   Badge,
   Button,
   Card,
@@ -529,7 +530,12 @@ function ProviderDetail({ providerId }: { providerId: string }) {
 
   return (
     <Stack spacing={6}>
-      <HStack justify="space-between" align="flex-start">
+      <Flex
+        direction={{ base: 'column', md: 'row' }}
+        justify="space-between"
+        align={{ base: 'stretch', md: 'flex-start' }}
+        gap={4}
+      >
         <Stack spacing={1}>
           <Heading as="h1" size="lg">
             {data.name}
@@ -552,7 +558,7 @@ function ProviderDetail({ providerId }: { providerId: string }) {
             }}
           />
         )}
-      </HStack>
+      </Flex>
       {deleteError !== undefined && <ApiErrorAlert error={deleteError} title={t('common.notDeleted')} />}
       {standardChatModel !== undefined && <StandardChatModelNotice outcome={standardChatModel} />}
       {standardProfile !== undefined && <StandardProfileNotice outcome={standardProfile} />}

@@ -236,7 +236,7 @@ function AuditList() {
         <CardBody>
           <Stack spacing={4}>
             <HStack align="flex-end" flexWrap="wrap" rowGap={2}>
-              <FormControl maxW="64">
+              <FormControl maxW={{ md: '64' }}>
                 <FormLabel fontSize="sm">{t('audit.actorSearch')}</FormLabel>
                 <Input
                   size="sm"
@@ -248,7 +248,7 @@ function AuditList() {
                   }}
                 />
               </FormControl>
-              <FormControl maxW="64">
+              <FormControl maxW={{ md: '64' }}>
                 <FormLabel fontSize="sm">{t('audit.action')}</FormLabel>
                 <Select
                   size="sm"
@@ -265,7 +265,7 @@ function AuditList() {
                   ))}
                 </Select>
               </FormControl>
-              <FormControl maxW="52">
+              <FormControl maxW={{ md: '52' }}>
                 <FormLabel fontSize="sm">{t('audit.targetType')}</FormLabel>
                 <Select
                   size="sm"
@@ -283,7 +283,7 @@ function AuditList() {
                   ))}
                 </Select>
               </FormControl>
-              <FormControl maxW="40">
+              <FormControl maxW={{ md: '40' }}>
                 <FormLabel fontSize="sm">{t('audit.outcome')}</FormLabel>
                 <Select
                   size="sm"
@@ -300,7 +300,7 @@ function AuditList() {
                   ))}
                 </Select>
               </FormControl>
-              <FormControl maxW="56">
+              <FormControl maxW={{ md: '56' }}>
                 <FormLabel fontSize="sm">{t('audit.from')}</FormLabel>
                 <Input
                   size="sm"
@@ -311,7 +311,7 @@ function AuditList() {
                   }}
                 />
               </FormControl>
-              <FormControl maxW="56">
+              <FormControl maxW={{ md: '56' }}>
                 <FormLabel fontSize="sm">{t('audit.to')}</FormLabel>
                 <Input
                   size="sm"

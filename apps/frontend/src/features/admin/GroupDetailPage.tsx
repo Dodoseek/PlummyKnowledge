@@ -1,4 +1,5 @@
 import {
+  Flex,
   Button,
   Card,
   CardBody,
@@ -277,7 +278,12 @@ function GroupDetail({ id }: { id: string }) {
 
   return (
     <Stack spacing={6}>
-      <HStack justify="space-between">
+      <Flex
+        direction={{ base: 'column', md: 'row' }}
+        justify="space-between"
+        align={{ base: 'stretch', md: 'flex-start' }}
+        gap={4}
+      >
         <Heading as="h1" size="lg">
           {details.name}
         </Heading>
@@ -294,7 +300,7 @@ function GroupDetail({ id }: { id: string }) {
             }
           />
         )}
-      </HStack>
+      </Flex>
       {details.description !== null && <Text color="fg.subtle">{details.description}</Text>}
       {error !== null && <ApiErrorAlert error={error} title={t('common.actionFailed')} />}
       {/* Forms remount with the saved values as their new starting point. */}

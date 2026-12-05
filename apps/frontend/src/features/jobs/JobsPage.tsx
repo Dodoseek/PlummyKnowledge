@@ -162,7 +162,7 @@ function JobsList() {
               </Tabs>
               <Select
                 aria-label={t('common.status')}
-                maxW="44"
+                maxW={{ md: '44' }}
                 value={status}
                 onChange={(event) => {
                   setStatus(event.target.value as JobStatus | '');

@@ -7,7 +7,6 @@ import {
   FormErrorMessage,
   FormHelperText,
   FormLabel,
-  HStack,
   Input,
   Radio,
   RadioGroup,
@@ -188,10 +187,10 @@ export function MailSettingsForm({
               setValues((current) => ({ ...current, security: value as MailSecurity }));
             }}
           >
-            <HStack spacing={6}>
+            <Stack direction={{ base: 'column', md: 'row' }} spacing={{ base: 2, md: 6 }}>
               <Radio value="starttls">{t('mail.form.starttls')}</Radio>
               <Radio value="tls">{t('mail.form.tls')}</Radio>
-            </HStack>
+            </Stack>
           </RadioGroup>
           <FormHelperText>{t('mail.form.securityHint')}</FormHelperText>
         </FormControl>
