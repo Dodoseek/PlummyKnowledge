@@ -47,6 +47,7 @@
 | [ADR-028](0028-setup-wizard-and-mail-settings.md) | Setup Wizard and Mail Settings in the Database | Accepted | 2026-12-04 |
 | [ADR-029](0029-interface-localization.md) | Interface Localization (i18n) | Proposed | 2026-12-04 |
 | [ADR-031](0031-ai-usage-and-cost-accounting.md) | AI Usage and Cost Accounting | Proposed | 2026-12-05 |
+| [ADR-032](0032-original-pdf-viewing.md) | Opening the Original PDF at the Cited Page | Proposed | 2026-12-05 |
 
 ADR-001…004 оформляют решения, уже зафиксированные в blueprint v1.0; новых решений они не вводят. ADR-012 изменяет
 блупринт: инсталляция принадлежит одной организации (multi-tenancy упразднена); ADR-005…008, 010, 011 содержат
