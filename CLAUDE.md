@@ -80,7 +80,11 @@ audit `maintenance prune-audit`; threat model пересмотрена (SECURITY
 (`mail_settings`, состояние мастера в `instance_state`), сервис `worker-mail` (общая задача `plummy.mail.send` с
 шаблонами), маршруты `/setup/*` (организация → почта с обязательным тестовым письмом → администратор → код из
 письма), `/mail/*` и страница `/admin/mail` (`system.mail.manage` + пароль администратора), приглашения письмом;
-`SMTP_HOST` главнее настроек в БД; CLI `setup link` печатает ссылку на мастер; E2E проходит мастер в браузере. Application Settings ещё нет ([DEVELOPMENT_ROADMAP.md](docs/DEVELOPMENT_ROADMAP.md)).
+`SMTP_HOST` главнее настроек в БД; CLI `setup link` печатает ссылку на мастер; E2E проходит мастер в браузере. Учёт токенов и стоимости AI (Фаза 17, [ADR-031](docs/adr/0031-ai-usage-and-cost-accounting.md), `Unreleased`, backend):
+миграции `0024`–`0027`, события `ai_usage_events` и агрегаты, прайс-лист и пересчёт, billing OpenAI/Anthropic по
+admin-ключу (`infrastructure/integrations/billing/`), статистика `/usage/*` (`usage.read`) и `/me/usage/*`, лимиты
+расходов `/usage/limits` (жёсткий лимит — `UsageLimitGuard` до вызова провайдера) и уведомления `/me/notifications`;
+руководство `docs/guides/usage-and-costs.md`. Application Settings ещё нет ([DEVELOPMENT_ROADMAP.md](docs/DEVELOPMENT_ROADMAP.md)).
 Не начинать Google OAuth, Microsoft Graph и сложный RAG до стабильного запуска каркаса.
 
 ## Приоритет источников

@@ -158,10 +158,13 @@ API и worker запускаются независимо (§11). Healthcheck и
 | `retrieval` | Vector + FTS, hybrid fusion, фильтры, context assembly, citations |
 | `synchronization` | Sync jobs, cursor/checkpoint, locks, reconciliation |
 | `audit` | Запись и чтение audit log |
+| `usage` | Учёт токенов и стоимости AI ([ADR-031](adr/0031-ai-usage-and-cost-accounting.md)): события вызовов провайдеров, агрегаты, прайс-лист и пересчёт, billing API провайдеров, статистика, лимиты расходов |
+| `notifications` | Свои уведомления пользователя в интерфейсе и письма о них (ADR-031 §9) |
 | `integrations/ai` | Адаптеры `LLMProvider`: OpenAI, Anthropic, Ollama, OpenAI-compatible |
 | `integrations/embeddings` | Адаптеры `EmbeddingProvider` |
 | `integrations/storage` | `StorageProvider`: local FS, S3/MinIO |
 | `integrations/sources` | `DataSourceConnector`: Google Drive, Microsoft 365 |
+| `integrations/billing` | Чтение начисленных сумм: OpenAI Costs API, Anthropic Cost API (за `BillingClient`) |
 | `workers` | Celery tasks и orchestration |
 
 ## 7. Структура репозитория (§4)
@@ -554,6 +557,30 @@ I/O-bound, не «долгая операция» в смысле §11. Жёст
 - Важно: выбранная в UI папка — это **application-level filtering**, а не OAuth-level isolation (§7).
 - Google Drive: начальная синхронизация, Changes API, правила области папки, форматы экспорта, расписание и
   backoff — [ADR-020](adr/0020-google-drive-connector.md) §8.
+
+### 9.6 Учёт расходов AI ([ADR-031](adr/0031-ai-usage-and-cost-accounting.md))
+
+```mermaid
+flowchart LR
+  call[Вызов провайдера<br/>чат, эмбеддинги, тест профиля] -->|usage из ответа| event[(ai_usage_events<br/>+ оценка по прайс-листу)]
+  event -->|каждые 5 мин| rollup[(ai_usage_rollups<br/>час / день)]
+  rollup --> check[Проверка порогов лимитов] --> notes[(notifications)] --> mail[worker-mail]
+  billing[Billing API провайдера<br/>раз в час, admin-ключ] --> costs[(provider_billing_costs)]
+  rollup --> stats["API: /usage, /me/usage"]
+  event --> stats
+  costs --> stats
+  guard{Жёсткий лимит?} -.->|до вызова| call
+```
+
+- Каждый вызов провайдера записывает одно событие с токенами **из ответа провайдера** (без токенизатора) и
+  оценкой по цене, действовавшей в момент вызова; сбой записи не ломает ответ (`record_usage` логирует и
+  проглатывает ошибку).
+- Статистика: дни до сегодняшнего (UTC) — из дневных агрегатов, сегодня — из событий; начисленные суммы billing
+  заменяют оценку только для закрытых провайдером дней и только для вопросов о провайдерах.
+- Лимиты: `UsageLimitGuard` проверяет жёсткие лимиты инсталляции, провайдера, ассистента и пользователя **до**
+  вызова провайдера в `SendMessage.prepare`, `RetrieveChunks` (поиск и чат) и `RunIndexingJob`; расход — оценка
+  месяца из тех же агрегатов и событий. Пороги проверяет задача агрегирования; `Notifier` пишет уведомления в
+  транзакции и после commit ставит письма в очередь `mail`.
 
 ## 10. Конфигурация, первоначальная настройка и сеть (§5, [ADR-006](adr/0006-initial-setup-and-system-configuration.md), [ADR-007](adr/0007-network-access-and-local-llm.md))
 

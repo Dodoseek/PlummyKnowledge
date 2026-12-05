@@ -13,6 +13,7 @@ Russian), which wins if the two ever disagree.
 | [Local models](local-models.md) | Ollama or another OpenAI-compatible server inside your network |
 | [Connectors](connectors.md) | Google Drive and Microsoft 365 |
 | [Single sign-on](sso.md) | Sign-in through your OpenID Connect provider: Keycloak, Google Workspace, Entra ID |
+| [AI usage and costs](usage-and-costs.md) | Token and cost statistics, the price list, billed costs from OpenAI and Anthropic, spending limits |
 | [Upgrade](upgrade.md) | Moving to a new release |
 | [Backup and restore](backup-restore.md) | Backups, restore, deletions made after a backup |
 | [Operations](operations.md) | Scaling, key rotation, audit retention, the server CLI |

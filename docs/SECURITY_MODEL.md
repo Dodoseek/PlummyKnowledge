@@ -106,6 +106,7 @@ injection; скомпрометированный внешний провайд�
 | `jobs.read` / `jobs.manage` | Просмотр / retry, cancel jobs |
 | `audit.read` | Журнал аудита |
 | `chat.use` | Работа с доступными ассистентами |
+| `usage.read` | Статистика расходов AI всей инсталляции, прайс-лист, лимиты ([ADR-031](adr/0031-ai-usage-and-cost-accounting.md) §7; миграция `0024`). Изменение цен, ключей billing и лимитов — `providers.manage`; своя статистика (`/me/usage`) и свои уведомления — без права |
 
 ### 3.3 Матрица ролей
 
@@ -124,6 +125,7 @@ injection; скомпрометированный внешний провайд�
 | `jobs.read`, `jobs.manage` | ✓ | ✓ | | |
 | `audit.read` | ✓ | | | ✓ |
 | `chat.use` | ✓ | ✓ | ✓ | |
+| `usage.read` | ✓ | | | |
 
 Обоснование: Administrator создаёт KB и Assistant и видит аудит (§2, сценарии 5 и 8); Knowledge Manager —
 документы, KB и синхронизация (§2); Auditor видит только журнал аудита.
@@ -156,8 +158,8 @@ review как изменения кода.
 | Вид | Маршруты | Проверка |
 |---|---|---|
 | Без сессии | `health/*`, `setup/*`, `auth/login`, `auth/logout`, `auth/activate`, `auth/password/reset-request`, `auth/password/reset`, `data-sources/oauth/callback` | bootstrap token (§4.5), токен активации (§4.6), токен сброса пароля (ADR-027), OAuth state, привязанный к сессии (§15), или ничего (health) |
-| Своё (`own`) | `auth/me`, `auth/sessions*`, `auth/password/change`, `conversations*`, `chat/*` | Данные владельца сессии, чужие — `404`; диалоги и чат — ещё `chat.use` и доступность ассистента (§6.3). Администратор чужие диалоги тоже не видит |
-| Право (`permission`) | `users*`, `groups*`, `roles*`, `providers*`, `embedding-profiles*`, `data-sources*`, `jobs*`, `system/settings`, `POST`/`DELETE knowledge-bases` | `require_permission` в маршруте (ранний отказ) и повторно в use case; отказ — `403 permission_denied` |
+| Своё (`own`) | `auth/me`, `auth/sessions*`, `auth/password/change`, `conversations*`, `chat/*`, `me/usage/*`, `me/notifications*` | Данные владельца сессии, чужие — `404`; диалоги и чат — ещё `chat.use` и доступность ассистента (§6.3). Администратор чужие диалоги тоже не видит |
+| Право (`permission`) | `users*`, `groups*`, `roles*`, `providers*`, `embedding-profiles*`, `data-sources*`, `jobs*`, `usage/*`, `system/settings`, `POST`/`DELETE knowledge-bases` | `require_permission` в маршруте (ранний отказ) и повторно в use case; отказ — `403 permission_denied` |
 | Доступ к KB | Остальные `knowledge-bases/*`, `documents/*` | Уровень доступа к KB (§3.4) в use case: без доступа — `404 not_found`, `read` вместо `manage` — `403 permission_denied`; список KB — только доступные |
 | Ассистент | `assistants*` | ADR-005 (§6.3) |
 
@@ -440,6 +442,10 @@ review как изменения кода.
 - Секреты не передаются в prompt (§8), не включаются в тексты ошибок, не пишутся в логи (secret redaction, §8 п.3):
   `SecretStr` в DTO/настройках, фильтр логирования, санитизация исключений SDK.
 - Backup БД содержит только шифртексты; ключ хранится и резервируется **отдельно** от backup БД.
+- Admin-ключ billing провайдера ([ADR-031](adr/0031-ai-usage-and-cost-accounting.md) §6) — отдельный вид секрета
+  `billing_admin_key`: расшифровывается только в worker синхронизации и тесте ключа, используется только для
+  чтения расходов (адреса billing API провайдеров зашиты в адаптер), уходит только через `SafeHttpClient` с
+  назначением `billing`. Удаление ключа удаляет секрет; замена ключа или области сбрасывает состояние синхронизации.
 
 ## 8. SSRF, сетевые разрешения и локальные LLM (§8 п.7, [ADR-007](adr/0007-network-access-and-local-llm.md))
 
@@ -625,6 +631,9 @@ append-only обеспечивает runtime-роль без `UPDATE`/`DELETE` �
   только нагрузку, а лимиты login, setup и activation, защищающие секреты, по-прежнему отвечают `503`. Значения —
   [API_CONTRACTS.md](API_CONTRACTS.md), раздел 5 «Rate limits».
 - Лимит одновременных генераций на пользователя и общий лимит на инсталляцию.
+- Лимиты расходов AI ([ADR-031](adr/0031-ai-usage-and-cost-accounting.md) §9): жёсткий месячный лимит инсталляции,
+  провайдера, ассистента или пользователя отклоняет новые вызовы провайдера (`429 usage_limit_reached`) **до**
+  вызова; экспорт статистики — 5 в час на пользователя (`usage_export`), синхронизация billing — раз в 5 минут.
 - Ограниченные DB pools, лимиты очередей, timeouts на всех внешних вызовах (§11).
 - Ограничение длины сообщения чата, числа сообщений истории и context budget (§5, §6).
 
@@ -739,6 +748,7 @@ append-only обеспечивает runtime-роль без `UPDATE`/`DELETE` �
 | Доступ к ассистенту без доступа ко всем его KB | ADR-005, проверка на каждом запросе | SC-01 (`test_assistant_access.py`, `test_chat_stream.py`) | 12.3 (выполнен): SC-прогон, §18.2 |
 | Чрезмерные OAuth permissions | Минимальные scopes, фактические scopes в UI, предупреждение о широте токена (§15) | `test_microsoft_sources_api.py`, E2E `drive.spec.ts`, `microsoft.spec.ts` | — (Selected permissions — отдельный ADR при потребности) |
 | Уязвимые зависимости и образы | pip-audit, npm audit, Dependabot, dependency review в CI | CI: `scan-images.sh` (Trivy), `test_image_scan.py` | 12.6 (выполнен): Trivy для всех образов production-стека (§19) |
+| Неконтролируемые расходы на AI и утечка данных о расходах (Фаза 17, [ADR-031](adr/0031-ai-usage-and-cost-accounting.md)) | Учёт каждого вызова по usage провайдера; жёсткий лимит проверяется до вызова провайдера в чате, поиске и индексации; статистика всей инсталляции — только `usage.read`, своя — только по пользователю из сессии (`user_id` не принимается); в событиях, уведомлениях, письмах, CSV и audit нет текста запросов и документов; CSV экранирует формулы; admin-ключ billing write-only | `test_usage_stats_api.py`, `test_usage_limits_api.py`, `test_billing_api.py`, `test_chat_stream.py`, `test_indexing.py`, `test_knowledge_search_api.py`, `test_rbac_matrix.py` | — |
 | Компрометация backup | Ключ шифрования и setup token не попадают в backup (`backup.sh` отказывается), каталог `0700`, checksums в manifest (ADR-023 §6) | Restore drill в CI | — |
 
 ## 18. Обязательные security-тесты (§12)
@@ -759,6 +769,10 @@ append-only обеспечивает runtime-роль без `UPDATE`/`DELETE` �
 - [x] выдуманные citation IDs отклоняются (Фазы 6, 8: потоковый фильтр, `test_chat_stream.py`, E2E).
 - [x] ссылка сброса пароля одноразовая и не раскрывает существование учётной записи; сброс отзывает все сессии
   (Фаза 15: `test_password_reset_flow.py`, `test_password_reset_api.py`, E2E `password-reset.spec.ts`).
+- [x] статистика расходов AI: без `usage.read` — `403`, своя статистика и уведомления — только свои (чужое
+  уведомление — `404`), admin-ключ billing не возвращается, исчерпанный жёсткий лимит не доходит до провайдера
+  (Фаза 17: `test_usage_stats_api.py`, `test_usage_limits_api.py`, `test_billing_api.py`, `test_chat_stream.py`,
+  `test_indexing.py`, `test_knowledge_search_api.py`).
 
 Security gate Фазы 8 — `test_chat_security_gate.py`: CSRF-токен и доверенный `Origin` на каждом изменяющем запросе
 чата (поток, stop, rename, delete), отказ не занимает слот генерации и лимит, приватные ответы с `no-store`, текст

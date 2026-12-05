@@ -549,6 +549,35 @@ Entra ID не выдаёт claim `email_verified`, поэтому первый �
 сброс недоступен (`403`). События — `auth.password.reset_requested` (отказы с причиной, ошибки доставки с кодом
 SMTP) и `auth.password.reset` в журнале аудита.
 
+### 7.8 Учёт расходов AI и billing API провайдеров ([ADR-031](adr/0031-ai-usage-and-cost-accounting.md))
+
+Учёт токенов и оценка стоимости работают без настройки: события пишут `backend` и `worker`, суммы
+пересобирает задача `scheduler` раз в 5 минут. Фактические суммы читает `worker` (очередь `connectors`) раз в
+час у провайдеров, которым администратор добавил admin-ключ на странице провайдера:
+
+| Провайдер | Адрес | Ключ |
+|---|---|---|
+| OpenAI | `https://api.openai.com/v1/organization/costs` | Admin key организации (`sk-admin-…`) |
+| Anthropic | `https://api.anthropic.com/v1/organizations/analytics/cost` | Admin API key (`sk-ant-admin…`) или ключ со scope `read:analytics` |
+
+- Это публичные адреса: запись allowlist не нужна. Второй рубеж egress (§7.2) должен пропускать к ним `worker`.
+- Если выход в интернет идёт через внутренний прокси или шлюз, ему нужна запись allowlist с назначением
+  `billing` (отдельно от `llm`: ключ billing даёт доступ к расходам всей организации у провайдера):
+
+  ```toml
+  [[network.allowlist]]
+  name          = "billing-gateway"
+  url           = "https://ai-gateway.corp.example"
+  purposes      = ["billing"]
+  allowed_cidrs = ["10.20.0.15/32"]
+  ```
+
+- Локальные модели и OpenAI-compatible billing не имеют (`billing_not_supported`); их стоимость — по прайс-листу
+  (для локальных — 0).
+- Лимиты расходов и уведомления не требуют настроек; письма о порогах уходят через ту же почту (§7.7), без почты —
+  только уведомления в интерфейсе. Уведомления хранятся 90 дней и удаляются автоматически.
+- Retention событий и дневных сумм — §6.1 (`maintenance prune-usage`).
+
 ## 8. TLS и Nginx (реализовано, шаг 11.2)
 
 Образ — таргет `web` в `apps/frontend/Dockerfile` (официальный `nginx` на Alpine от uid 101, порты `8080`/`8443` внутри контейнера, статика

@@ -750,11 +750,68 @@ Append-only ([ADR-024](adr/0024-database-owner-and-runtime-roles.md)): runtime-�
 `test_database_roles.py`). Индексы: `(created_at DESC)`, `(action, created_at)`,
 `(target_type, target_id)`, `(actor_user_id, created_at)`. Реализовано, `0005`.
 
-### 7.4 `ai_usage_events` и учёт стоимости (Фаза 17, в работе) ([ADR-031](adr/0031-ai-usage-and-cost-accounting.md))
+### 7.4 Учёт токенов и стоимости AI (Фаза 17) ([ADR-031](adr/0031-ai-usage-and-cost-accounting.md))
 
-Фаза 17, миграция `0024`: `ai_usage_events` (событие на вызов провайдера, append-only), `ai_usage_rollups`,
-`model_prices`, `provider_billing_settings`, `provider_billing_costs`, `usage_recalculation_jobs`. Колонки и индексы —
-в ADR-031 §3; раздел дополняется при реализации.
+Миграции `0024` (события, агрегаты, прайс-лист, право `usage.read`, `generation_runs.usage_event_id`), `0025`
+(`usage_recalculation_jobs`), `0026` (billing), `0027` (лимиты и уведомления). Деньги — `numeric(24,12)` в USD
+(цены — `numeric(18,6)` за миллион токенов), без округления при записи.
+
+**`ai_usage_events`** — одна строка на вызов провайдера (чат, эмбеддинги запроса и документов, тест профиля,
+evaluation). Runtime-роль только вставляет строки и меняет стоимость (`estimated_cost`, `price_id`,
+`cost_calculated_at`); токены не меняются, удаляет только `maintenance prune-usage` под владельцем схемы.
+
+| Колонка | Тип | Примечание |
+|---|---|---|
+| `id` | `uuid` PK | |
+| `occurred_at` | `timestamptz` | BRIN-индекс; `(occurred_at, id)` — cursor списка |
+| `operation`, `status` | `text` | `chat_answer`, `query_embedding`, `document_embedding`, …; `succeeded` \| `failed` \| `cancelled` |
+| `provider_id` | `uuid` NULL | FK `ai_providers` `SET NULL`; индекс `(provider_id, occurred_at)` |
+| `provider_type`, `model_id` | `text` | снимок на момент вызова; `model_id` ≤ 200 |
+| `model_config_id`, `embedding_profile_id`, `user_id`, `assistant_id`, `conversation_id`, `knowledge_base_id`, `document_id`, `job_id` | `uuid` NULL | атрибуция, FK `SET NULL`; индексы `(user_id\|assistant_id\|knowledge_base_id, occurred_at)` |
+| `input_tokens`, `output_tokens`, `cached_input_tokens`, `cache_write_tokens`, `reasoning_tokens`, `compute_ms` | `integer` NULL | только из ответа провайдера; NULL — не сообщил |
+| `tokens_unknown` | `boolean` | провайдер не вернул usage |
+| `error_code` | `text` NULL | ≤ 64, без текста провайдера |
+| `estimated_cost`, `currency` | `numeric(24,12)` NULL, `text` | NULL — модели нет в прайс-листе; `USD` |
+| `price_id`, `cost_calculated_at` | `uuid` NULL, `timestamptz` NULL | строка прайс-листа, по которой посчитано |
+| `provider_request_id`, `idempotency_key` | `text` NULL | ≤ 128; ключ делает повторную запись того же вызова безвредной (уникальный) |
+
+**`ai_usage_rollups`** — часовые (`granularity = 'hour'`, 8 дней) и дневные (`day`, 1830 дней) суммы по
+измерениям `provider_id`, `provider_type`, `model_id`, `operation`, `status`, `error_code`, `assistant_id`,
+`user_id`, `knowledge_base_id`: `event_count`, `tokens_unknown_count`, все токены, `compute_ms`, `estimated_cost`,
+`cached_savings`, `unpriced_input_tokens`, `unpriced_output_tokens`. Индекс `(granularity, bucket_start)`. Задача
+`plummy.maintenance.usage_rollup` раз в 5 минут пересобирает окно последних часов и дней из событий; статистика
+берёт дни до сегодняшнего из дневных сумм, сегодня — из событий.
+
+**`model_prices`** — прайс-лист с историей: `provider_type`, `model_id` (пусто при `match = 'any'`), `match`
+(`exact` \| `prefix` \| `any`), `min_prompt_tokens` (ступень длинного промпта), `input_per_mtok`,
+`cached_input_per_mtok`, `cache_write_per_mtok`, `output_per_mtok`, `effective_from`, `effective_to` (NULL —
+действует), `source` (`builtin` \| `admin`), `updated_by`. Индекс `(provider_type, model_id, effective_from)`.
+Изменение цены закрывает строку и добавляет новую; прошлые события меняет только пересчёт.
+
+**`usage_recalculation_jobs`** — пересчёт стоимости периода: `status` (`queued` \| `running` \| `succeeded` \|
+`failed`), `period_from`, `period_to`, `requested_by`, `events_updated`, `error_code`, `created_at`, `started_at`,
+`finished_at`; частичный уникальный индекс допускает один незавершённый пересчёт.
+
+**`provider_billing_settings`** — PK `provider_id` (FK `CASCADE`): `admin_key_secret_id` (FK `secret_references`
+`SET NULL`, уникальный; вид секрета `billing_admin_key`), `scope_filter` (проект OpenAI / workspace Anthropic,
+≤ 200), `enabled`, `last_sync_at`, `last_sync_status` (`ok` \| `failed`), `last_error_code`,
+`consecutive_failures`, `data_complete_until`. **`provider_billing_costs`** — строки отчёта billing:
+`provider_id`, `day`, `model_id`, `line_item`, `token_type`, `scope`, `amount`, `currency`, `fetched_at`; уникальный
+индекс `(provider_id, day, line_item, token_type, scope, currency)` с `NULLS NOT DISTINCT`; синхронизация
+переписывает дни своего окна.
+
+**`usage_limits`** (`0027`) — месячный лимит: `scope` (`instance` \| `provider` \| `assistant` \| `user`),
+`scope_id` (NULL только у `instance`; без FK — объект проверяется при создании), `period` (`month`), `amount`
+(> 0, ≤ 10¹²), `currency`, `hard`, `thresholds smallint[]` (1–10 значений от 1 до 100, по умолчанию
+`{50,80,100}`), `notify_email`, `created_by`, `updated_by` (FK `users` `SET NULL`), `created_at`, `updated_at`;
+уникальный индекс `(scope, scope_id)` с `NULLS NOT DISTINCT`. **`usage_limit_alerts`** — PK
+`(limit_id, month, threshold)`, `fired_at`, FK `usage_limits` `CASCADE`: порог срабатывает один раз в месяц;
+изменение суммы лимита удаляет строки текущего месяца.
+
+**`notifications`** (`0027`) — свои уведомления пользователя: `id`, `user_id` (FK `users` `CASCADE`), `kind`
+(`usage_limit_threshold` \| `usage_limit_reached` \| `billing_sync_failed`), `params jsonb` (только ID, проценты и
+суммы), `created_at`, `read_at`. Индексы `(user_id, created_at, id)`, частичный `(user_id) WHERE read_at IS NULL`,
+`(created_at)` для удаления через 90 дней.
 
 ### 7.5 `idempotency_keys` **[Proposed]** (§10)
 
@@ -777,6 +834,7 @@ Blueprint требует **определить** lifecycle и сроки; ко�
 | Embeddings | Как chunks; при смене profile старые удаляются после переключения | Вместе с версией/profile |
 | Chat history | Удаление диалога пользователем → soft delete, purge | Без автоудаления в MVP; настраиваемо |
 | Audit logs | Не удаляются пользователем | 1 год (`AUDIT_RETENTION_DAYS`, минимум 30): CLI `maintenance prune-audit` под ролью владельца схемы по cron/systemd timer хоста ([ADR-024](adr/0024-database-owner-and-runtime-roles.md) §6, реализовано в шаге 12.1; DEPLOYMENT §6.1) |
+| Уведомления (`notifications`) | Пользователь отмечает прочитанными | 90 дней: удаляются при проверке лимитов после агрегирования (раз в 5 минут) |
 | AI usage events | Не удаляются runtime-ролью (меняется только стоимость) | 400 дней (`USAGE_EVENTS_RETENTION_DAYS`), дневные суммы — 1830 (`USAGE_ROLLUPS_RETENTION_DAYS`), часовые — 8 дней; `maintenance prune-usage` под владельцем схемы ([ADR-031](adr/0031-ai-usage-and-cost-accounting.md) §3) |
 | Credentials | При disconnect/revoke — немедленное удаление `secret_references` | — |
 | Quarantine/temp | Cleanup после обработки или по TTL (`scheduler`, раз в час) | 24 часа (`QUARANTINE_TTL`) |
