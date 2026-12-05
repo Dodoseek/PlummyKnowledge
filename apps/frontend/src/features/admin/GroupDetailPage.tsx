@@ -278,7 +278,9 @@ function GroupDetail({ id }: { id: string }) {
   return (
     <Stack spacing={6}>
       <HStack justify="space-between">
-        <Heading size="lg">{details.name}</Heading>
+        <Heading as="h1" size="lg">
+          {details.name}
+        </Heading>
         {canManage && (
           <ConfirmButton
             label={t('group.delete')}

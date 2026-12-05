@@ -259,7 +259,9 @@ function UserDetail({ id }: { id: string }) {
     <Stack spacing={6}>
       <Stack spacing={1}>
         <HStack>
-          <Heading size="lg">{details.display_name}</Heading>
+          <Heading as="h1" size="lg">
+            {details.display_name}
+          </Heading>
           <StatusBadge status={details.status} />
         </HStack>
         <Text color="fg.subtle">{details.email}</Text>

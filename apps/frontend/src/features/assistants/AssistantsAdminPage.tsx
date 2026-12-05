@@ -113,7 +113,9 @@ export function AssistantsAdminPage() {
     <RequirePermission permission={PERMISSIONS.assistantsManage}>
       <Stack spacing={6}>
         <Stack spacing={2}>
-          <Heading size="lg">{t('assistants.title')}</Heading>
+          <Heading as="h1" size="lg">
+            {t('assistants.title')}
+          </Heading>
           <Text color="fg.subtle">{t('assistants.adminSubtitle')}</Text>
         </Stack>
         <Card>

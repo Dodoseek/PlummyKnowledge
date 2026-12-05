@@ -139,7 +139,9 @@ function JobsList() {
 
   return (
     <Stack spacing={6}>
-      <Heading size="lg">{t('jobs.title')}</Heading>
+      <Heading as="h1" size="lg">
+        {t('jobs.title')}
+      </Heading>
       <Card>
         <CardBody>
           <Stack spacing={4}>

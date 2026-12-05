@@ -22,7 +22,7 @@ separately.
   accent, flat cards with thin borders and status colors that stay readable in both themes. Buttons follow one
   hierarchy (main, secondary, danger), wrap instead of leaving their card and take the full width on a phone;
   form fields are 44 px high, and every control shows a visible focus ring. A theme switcher (light, dark or
-  the system's choice) sits next to the language on the pages before sign-in and in the account menu; the
+  the system's choice) sits next to the language on the pages before sign-in, in the account menu and in the new Appearance card of My account; the
   choice is kept in the browser. Code, IDs and commands use the bundled Spline Sans Mono font; only the font
   weights and Latin subsets the interface uses are shipped.
 

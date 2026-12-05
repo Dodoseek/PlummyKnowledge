@@ -2,7 +2,7 @@ import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
-import { ThemeSegmented } from '../shared/components/ThemeSwitcher';
+import { ThemeSegmented, ThemeTiles } from '../shared/components/ThemeSwitcher';
 import { renderWithProviders } from '../test/utils';
 import { readThemePreference, themeStorageManager } from './themePreference';
 
@@ -32,5 +32,14 @@ describe('theme preference', () => {
     await user.click(screen.getByRole('radio', { name: 'System' }));
     expect(window.localStorage.getItem('plummy.theme')).toBe('system');
     expect(themeStorageManager.get()).toBeUndefined();
+  });
+
+  it('offers the same choice as tiles on the account page', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<ThemeTiles />);
+    expect(screen.getAllByRole('radio')).toHaveLength(3);
+    await user.click(screen.getByRole('radio', { name: 'Light' }));
+    expect(screen.getByRole('radio', { name: 'Light' })).toHaveAttribute('aria-checked', 'true');
+    expect(window.localStorage.getItem('plummy.theme')).toBe('light');
   });
 });

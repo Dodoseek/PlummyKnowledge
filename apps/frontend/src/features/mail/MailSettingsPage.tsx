@@ -55,7 +55,9 @@ function MailSettingsView() {
   return (
     <Stack spacing={6}>
       <Stack spacing={1}>
-        <Heading size="lg">{t('mail.page.title')}</Heading>
+        <Heading as="h1" size="lg">
+          {t('mail.page.title')}
+        </Heading>
         <Text color="fg.subtle">{t('mail.page.description')}</Text>
       </Stack>
       {!mail.public_url_configured && (

@@ -315,7 +315,9 @@ export function KnowledgeBasePage() {
     <Stack spacing={6}>
       <Stack spacing={2}>
         <HStack spacing={3}>
-          <Heading size="lg">{kb.data.name}</Heading>
+          <Heading as="h1" size="lg">
+            {kb.data.name}
+          </Heading>
           <AccessBadge level={kb.data.my_access_level} />
         </HStack>
         {kb.data.description !== null && <Text color="fg.subtle">{kb.data.description}</Text>}

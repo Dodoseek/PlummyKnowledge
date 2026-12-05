@@ -201,6 +201,8 @@
   "account.title": "Мой аккаунт",
   "account.language": "Язык",
   "account.languageHint": "Язык интерфейса и писем, которые вам отправляет система.",
+  "account.appearance": "Оформление",
+  "account.appearanceHint": "Цветовая тема интерфейса в этом браузере. «Системная» следует настройке устройства.",
   "shell.expandSidebar": "Развернуть панель",
   "shell.collapseSidebar": "Свернуть панель",
   "shell.closeMenu": "Закрыть меню",

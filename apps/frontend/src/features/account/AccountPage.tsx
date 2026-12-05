@@ -24,6 +24,8 @@ import { useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router';
 
 import { LanguageSelect } from '../../i18n/LanguageSwitcher';
+import { PageHeader } from '../../shared/components/layout';
+import { ThemeTiles } from '../../shared/components/ThemeSwitcher';
 import { useI18n } from '../../i18n/context';
 import { baseApi } from '../../shared/api/baseApi';
 import { toApiError } from '../../shared/api/errors';
@@ -75,7 +77,9 @@ function ChangePasswordCard() {
   return (
     <Card>
       <CardHeader pb={0}>
-        <Heading size="md">{t('account.changePassword')}</Heading>
+        <Heading as="h2" size="md">
+          {t('account.changePassword')}
+        </Heading>
       </CardHeader>
       <CardBody>
         <form onSubmit={(event) => void onSubmit(event)} noValidate>
@@ -167,7 +171,9 @@ function SessionsCard() {
   return (
     <Card>
       <CardHeader pb={0}>
-        <Heading size="md">{t('account.sessions')}</Heading>
+        <Heading as="h2" size="md">
+          {t('account.sessions')}
+        </Heading>
       </CardHeader>
       <CardBody>
         {sessions.isLoading && <PageSpinner />}
@@ -231,7 +237,9 @@ function PasswordSignInDisabledCard() {
   return (
     <Card>
       <CardHeader pb={0}>
-        <Heading size="md">{t('account.passwordCard')}</Heading>
+        <Heading as="h2" size="md">
+          {t('account.passwordCard')}
+        </Heading>
       </CardHeader>
       <CardBody>
         <Text>{t('account.passwordSsoOnly')}</Text>
@@ -245,12 +253,33 @@ function LanguageCard() {
   return (
     <Card>
       <CardHeader pb={0}>
-        <Heading size="md">{t('account.language')}</Heading>
+        <Heading as="h2" size="md">
+          {t('account.language')}
+        </Heading>
       </CardHeader>
       <CardBody>
         <Stack spacing={2} maxW="xs">
           <Text color="fg.muted">{t('account.languageHint')}</Text>
           <LanguageSelect />
+        </Stack>
+      </CardBody>
+    </Card>
+  );
+}
+
+function AppearanceCard() {
+  const { t } = useI18n();
+  return (
+    <Card>
+      <CardHeader pb={0}>
+        <Heading as="h2" size="md">
+          {t('account.appearance')}
+        </Heading>
+      </CardHeader>
+      <CardBody>
+        <Stack spacing={3}>
+          <Text color="fg.muted">{t('account.appearanceHint')}</Text>
+          <ThemeTiles />
         </Stack>
       </CardBody>
     </Card>
@@ -263,16 +292,15 @@ export function AccountPage() {
   const oidc = useGetOidcConfigQuery();
   return (
     <Stack spacing={6}>
-      <Stack spacing={1}>
-        <Heading size="lg">{t('account.title')}</Heading>
-        {session !== undefined && (
-          <Text color="fg.subtle">
-            {session.user.display_name} · {session.user.email}
-          </Text>
-        )}
-      </Stack>
+      <PageHeader
+        title={t('account.title')}
+        description={
+          session !== undefined ? `${session.user.display_name} · ${session.user.email}` : undefined
+        }
+      />
       {oidc.data?.password_login_enabled === false ? <PasswordSignInDisabledCard /> : <ChangePasswordCard />}
       <LanguageCard />
+      <AppearanceCard />
       <SessionsCard />
     </Stack>
   );

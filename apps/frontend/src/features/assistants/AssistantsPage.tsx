@@ -5,6 +5,8 @@ import { useI18n } from '../../i18n/context';
 import { toApiError } from '../../shared/api/errors';
 import { ApiErrorAlert } from '../../shared/components/ApiErrorAlert';
 import { PageSpinner } from '../../shared/components/PageSpinner';
+import { EmptyState, PageHeader } from '../../shared/components/layout';
+import { SparkleIcon } from '../../shared/components/icons';
 import { Pager } from '../admin/components';
 import { useCursorPager } from '../admin/useCursorPager';
 import { useListAssistantsQuery } from './assistantsApi';
@@ -28,14 +30,16 @@ export function AssistantsPage() {
     body = (
       <Stack spacing={4}>
         {available.length === 0 ? (
-          <Text color="fg.subtle">{t('assistants.noneAvailable')}</Text>
+          <EmptyState icon={<SparkleIcon boxSize={6} />} text={t('assistants.noneAvailable')} />
         ) : (
-          <SimpleGrid columns={{ base: 1, md: 2 }} spacing={4}>
+          <SimpleGrid columns={{ base: 1, md: 2, xl: 3 }} spacing={4}>
             {available.map((assistant) => (
               <Card key={assistant.id} variant="outline" data-testid="assistant-card">
-                <CardBody>
-                  <Stack spacing={1}>
-                    <Heading size="sm">{assistant.name}</Heading>
+                <CardBody display="flex" flexDirection="column">
+                  <Stack spacing={1} flex="1">
+                    <Heading as="h2" size="sm">
+                      {assistant.name}
+                    </Heading>
                     {assistant.description !== null && (
                       <Text fontSize="sm" color="fg.subtle">
                         {assistant.description}
@@ -44,10 +48,10 @@ export function AssistantsPage() {
                     <Button
                       as={RouterLink}
                       to={`/chat?assistant=${encodeURIComponent(assistant.id)}`}
-                      size="sm"
-                      colorScheme="brand"
-                      alignSelf="flex-start"
-                      mt={2}
+                      variant="primary"
+                      alignSelf={{ base: 'stretch', md: 'flex-start' }}
+                      mt="auto"
+                      pt={2}
                     >
                       {t('assistants.startChat')}
                     </Button>
@@ -64,10 +68,7 @@ export function AssistantsPage() {
 
   return (
     <Stack spacing={6}>
-      <Stack spacing={2}>
-        <Heading size="lg">{t('assistants.title')}</Heading>
-        <Text color="fg.subtle">{t('assistants.subtitle')}</Text>
-      </Stack>
+      <PageHeader title={t('assistants.title')} description={t('assistants.subtitle')} />
       {body}
     </Stack>
   );

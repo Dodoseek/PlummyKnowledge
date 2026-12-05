@@ -203,7 +203,9 @@ function UsersList() {
   return (
     <Stack spacing={6}>
       <HStack justify="space-between">
-        <Heading size="lg">{t('users.title')}</Heading>
+        <Heading as="h1" size="lg">
+          {t('users.title')}
+        </Heading>
         {canManage && (
           <Button colorScheme="brand" onClick={createModal.onOpen}>
             {t('users.invite')}

@@ -1,8 +1,10 @@
 import {
+  Button,
   HStack,
   IconButton,
   MenuItemOption,
   MenuOptionGroup,
+  SimpleGrid,
   Tooltip,
   type StackProps,
 } from '@chakra-ui/react';
@@ -80,5 +82,47 @@ export function ThemeMenuGroup() {
         </MenuItemOption>
       ))}
     </MenuOptionGroup>
+  );
+}
+
+/** Three large choices with icons, on the account page (Appearance). */
+export function ThemeTiles() {
+  const { t } = useI18n();
+  const [preference, setPreference] = useThemePreference();
+  return (
+    <SimpleGrid role="radiogroup" aria-label={t('theme.label')} columns={3} spacing={3} maxW="md">
+      {THEME_PREFERENCES.map((value) => {
+        const checked = value === preference;
+        return (
+          <Button
+            key={value}
+            role="radio"
+            aria-checked={checked}
+            variant="unstyled"
+            display="flex"
+            flexDirection="column"
+            alignItems="center"
+            gap={1.5}
+            h="auto"
+            minH="72px"
+            p={3}
+            borderRadius="xl"
+            borderWidth={checked ? '2px' : '1px'}
+            borderColor={checked ? 'brand.500' : 'border.strong'}
+            bg={checked ? 'bg.active' : 'transparent'}
+            color={checked ? 'fg.accent' : 'fg.default'}
+            fontSize="sm"
+            fontWeight={700}
+            _hover={{ bg: checked ? 'bg.active' : 'bg.hover' }}
+            onClick={() => {
+              setPreference(value);
+            }}
+          >
+            {ICONS[value]}
+            {t(`theme.${value}`)}
+          </Button>
+        );
+      })}
+    </SimpleGrid>
   );
 }

@@ -32,6 +32,8 @@ import { toApiError } from '../../shared/api/errors';
 import { fieldErrorsByName } from '../../shared/api/messages';
 import { ApiErrorAlert } from '../../shared/components/ApiErrorAlert';
 import { PageSpinner } from '../../shared/components/PageSpinner';
+import { EmptyState, PageHeader } from '../../shared/components/layout';
+import { FolderIcon } from '../../shared/components/icons';
 import { Pager } from '../admin/components';
 import { useCursorPager } from '../admin/useCursorPager';
 import { PERMISSIONS, useHasPermission } from '../auth/permissions';
@@ -149,7 +151,12 @@ function CreateKnowledgeBaseForm() {
           {apiError !== undefined && Object.keys(fields).length === 0 && (
             <ApiErrorAlert error={apiError} title={t('kb.notCreated')} />
           )}
-          <Button type="submit" colorScheme="brand" alignSelf="flex-start" isLoading={isLoading}>
+          <Button
+            type="submit"
+            variant="primary"
+            alignSelf={{ base: 'stretch', md: 'flex-start' }}
+            isLoading={isLoading}
+          >
             {t('kb.create')}
           </Button>
         </Stack>
@@ -160,7 +167,9 @@ function CreateKnowledgeBaseForm() {
   return (
     <Card>
       <CardHeader pb={0}>
-        <Heading size="md">{t('kb.new')}</Heading>
+        <Heading as="h2" size="md">
+          {t('kb.new')}
+        </Heading>
       </CardHeader>
       <CardBody>{body}</CardBody>
     </Card>
@@ -176,7 +185,8 @@ export function KnowledgeBasesPage() {
 
   return (
     <Stack spacing={6}>
-      <Heading size="lg">{t('kb.title')}</Heading>
+      <PageHeader title={t('kb.title')} />
+      {canManage && <CreateKnowledgeBaseForm />}
       <Card>
         <CardBody>
           {list.isLoading && <PageSpinner />}
@@ -184,7 +194,10 @@ export function KnowledgeBasesPage() {
           {list.data !== undefined && (
             <Stack spacing={4}>
               {list.data.items.length === 0 ? (
-                <Text color="fg.subtle">{canManage ? t('kb.emptyManage') : t('kb.emptyRead')}</Text>
+                <EmptyState
+                  icon={<FolderIcon boxSize={6} />}
+                  text={canManage ? t('kb.emptyManage') : t('kb.emptyRead')}
+                />
               ) : (
                 <TableContainer>
                   <Table size="sm">
@@ -230,7 +243,6 @@ export function KnowledgeBasesPage() {
           )}
         </CardBody>
       </Card>
-      {canManage && <CreateKnowledgeBaseForm />}
     </Stack>
   );
 }

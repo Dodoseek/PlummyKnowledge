@@ -201,6 +201,8 @@
   "account.title": "My account",
   "account.language": "Language",
   "account.languageHint": "The language of the interface and of messages sent to you.",
+  "account.appearance": "Appearance",
+  "account.appearanceHint": "The color theme of the interface in this browser. System follows your device setting.",
   "shell.expandSidebar": "Expand sidebar",
   "shell.collapseSidebar": "Collapse sidebar",
   "shell.closeMenu": "Close menu",

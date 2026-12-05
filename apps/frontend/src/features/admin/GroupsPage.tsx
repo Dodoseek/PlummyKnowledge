@@ -88,7 +88,9 @@ function GroupsList() {
 
   return (
     <Stack spacing={6}>
-      <Heading size="lg">{t('groups.title')}</Heading>
+      <Heading as="h1" size="lg">
+        {t('groups.title')}
+      </Heading>
       {canManage && <CreateGroupForm />}
       <Card>
         <CardBody>

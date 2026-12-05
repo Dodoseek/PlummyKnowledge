@@ -229,7 +229,9 @@ function AuditList() {
 
   return (
     <Stack spacing={6}>
-      <Heading size="lg">{t('audit.title')}</Heading>
+      <Heading as="h1" size="lg">
+        {t('audit.title')}
+      </Heading>
       <Card>
         <CardBody>
           <Stack spacing={4}>

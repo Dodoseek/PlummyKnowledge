@@ -370,7 +370,9 @@ function ProfilesList() {
 
   return (
     <Stack spacing={6}>
-      <Heading size="lg">{t('profiles.title')}</Heading>
+      <Heading as="h1" size="lg">
+        {t('profiles.title')}
+      </Heading>
       <Card>
         <CardBody>
           {profiles.isLoading && <PageSpinner />}

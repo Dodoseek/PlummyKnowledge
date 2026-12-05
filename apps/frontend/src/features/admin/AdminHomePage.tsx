@@ -34,7 +34,9 @@ export function AdminHomePage() {
   return (
     <Stack spacing={8}>
       <Stack spacing={1}>
-        <Heading size="lg">{t('admin.title')}</Heading>
+        <Heading as="h1" size="lg">
+          {t('admin.title')}
+        </Heading>
         <Text color="fg.muted">{t('admin.subtitle')}</Text>
       </Stack>
       {sections.length === 0 ? (

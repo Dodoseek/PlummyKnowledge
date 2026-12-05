@@ -531,7 +531,9 @@ function ProviderDetail({ providerId }: { providerId: string }) {
     <Stack spacing={6}>
       <HStack justify="space-between" align="flex-start">
         <Stack spacing={1}>
-          <Heading size="lg">{data.name}</Heading>
+          <Heading as="h1" size="lg">
+            {data.name}
+          </Heading>
           <HStack>
             <Text color="fg.subtle">{providerTypeLabel(data.provider_type, lookup)}</Text>
             <EnabledBadge enabled={data.enabled} />

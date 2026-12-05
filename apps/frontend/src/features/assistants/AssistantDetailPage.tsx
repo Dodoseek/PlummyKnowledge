@@ -45,7 +45,9 @@ function AssistantDetail({ id }: { id: string }) {
     <Stack spacing={6}>
       <Stack spacing={2}>
         <HStack spacing={3} flexWrap="wrap">
-          <Heading size="lg">{data.name}</Heading>
+          <Heading as="h1" size="lg">
+            {data.name}
+          </Heading>
           <AvailabilityBadge assistant={data} />
         </HStack>
         {data.description !== null && <Text color="fg.subtle">{data.description}</Text>}

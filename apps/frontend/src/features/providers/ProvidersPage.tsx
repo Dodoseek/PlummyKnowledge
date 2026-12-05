@@ -190,7 +190,9 @@ function ProvidersList() {
   return (
     <Stack spacing={6}>
       <HStack justify="space-between">
-        <Heading size="lg">{t('providers.title')}</Heading>
+        <Heading as="h1" size="lg">
+          {t('providers.title')}
+        </Heading>
         <Link as={RouterLink} to="/admin/embedding-profiles" color="fg.accent">
           {t('providers.embeddingProfiles')}
         </Link>

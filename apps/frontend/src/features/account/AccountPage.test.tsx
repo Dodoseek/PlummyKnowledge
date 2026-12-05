@@ -63,6 +63,13 @@ async function changePassword(current: string, next: string) {
 }
 
 describe('AccountPage', () => {
+  it('shows the appearance card with the theme choice', async () => {
+    renderAccount({});
+    expect(await screen.findByRole('heading', { name: 'Appearance', level: 2 })).toBeInTheDocument();
+    expect(screen.getByRole('radiogroup', { name: 'Theme' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'My account', level: 1 })).toBeInTheDocument();
+  });
+
   it('changes the password and switches to the new CSRF token', async () => {
     const renewed = { ...SESSION, csrf_token: 'csrf-after-password-change' };
     const { fetchMock, store } = renderAccount({ 'POST /auth/password/change': jsonResponse(renewed) });
