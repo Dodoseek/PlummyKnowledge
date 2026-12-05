@@ -1,10 +1,11 @@
 # ADR-031: AI Usage and Cost Accounting
 
-- **Status:** Proposed
-- **Date:** 2026-12-05
+- **Status:** Accepted
+- **Date:** 2026-12-05 (утверждено владельцем проекта: «Утверждаю»; решения по вопросам ТЗ §7 — ниже)
 - **Amends:** [ADR-007](0007-network-access-and-local-llm.md) (назначение allowlist `billing`),
   [ADR-024](0024-database-owner-and-runtime-roles.md) (новая append-only таблица с колоночным `UPDATE`),
-  [ADR-025](0025-semver-and-contract-stability.md) (новые маршруты — только добавления 1.x)
+  [ADR-025](0025-semver-and-contract-stability.md) (новые маршруты — только добавления 1.x),
+  [ADR-028](0028-setup-wizard-and-mail-settings.md) (новые шаблоны писем об уведомлениях лимитов)
 - **ТЗ:** [docs/specs/ai-usage-and-costs.md](../specs/ai-usage-and-costs.md)
 
 ## Context
@@ -43,6 +44,16 @@
 `claude-sonnet-5-5`, `claude-opus-5-5` из `chatPresets.ts` проверяется live contract-тестом при реализации.
 Отдельные пункты OpenAI Costs API (полный список `group_by`, лимит `limit`) прочитаны из сводки длинной страницы и
 перепроверяются на шаге 17.5 по записанным ответам.
+
+## Решения владельца (2026-12-05, ТЗ §7)
+
+1. Статистику всей инсталляции (`usage.read`) видит **только Administrator**; Auditor — нет.
+2. Личная статистика «мой расход» на `/account` — **в этой фазе** (шаг 17.6).
+3. Синхронизация фактических сумм из billing API по admin-ключу — **в этой фазе** (шаг 17.5); ключ необязателен.
+4. Лимиты расходов — **в этой фазе** (шаг 17.8): при пороге уведомление **в самой системе и по почте**; у каждого
+   лимита администратор выбирает, жёсткий он или нет. Жёсткий лимит блокирует последующие запросы, нежёсткий только
+   уведомляет, и работа продолжается (§9).
+5. Срок хранения владелец не менял: события 400 дней, дневные агрегаты 5 лет (значения по умолчанию, настраиваются).
 
 ## Decision
 
@@ -208,12 +219,13 @@ cost     = (uncached × input_per_mtok + cached_input × cached_input_per_mtok
 
 ### 7. Права
 
-- Новое право **`usage.read`** — статистика всей инсталляции; роль Administrator (Auditor — вопрос владельцу §7
-  п.1). Каталог прав — миграция `0024`, SECURITY_MODEL §3.
+- Новое право **`usage.read`** — статистика всей инсталляции; только роль Administrator (решение владельца 1). Каталог прав — миграция `0024`, SECURITY_MODEL §3.
 - Прайс-лист: чтение `usage.read`, изменение и пересчёт — `providers.manage`. Billing-настройки: чтение
   `providers.read`, ключ, тест и синхронизация — `providers.manage`.
-- Личная статистика (`/me/usage/*`) — только свои события, без новых прав; реализуется, только если владелец
-  включит (вопрос §7 п.2). Фильтр `user_id` там не принимается (`422`).
+- Личная статистика (`/me/usage/*`) — только свои события, без новых прав, для любого вошедшего пользователя
+  (решение владельца 2): токены, оценка стоимости, разбивка по ассистентам, свой лимит, если он задан. Фильтр
+  `user_id` там не принимается (`422`).
+- Уведомления (`/me/notifications`) — только свои, без новых прав.
 
 ### 8. Публичный API (только добавления 1.x)
 
@@ -230,7 +242,10 @@ cost     = (uncached × input_per_mtok + cached_input × cached_input_per_mtok
 | POST | `/usage/prices/recalculate` → `202` + job | `providers.manage` | `usage.recalculate.requested` |
 | GET, PUT, DELETE | `/providers/{id}/billing` | `providers.read` / `providers.manage` | `provider.billing.key_set`, `provider.billing.removed` |
 | POST | `/providers/{id}/billing/test`, `/providers/{id}/billing/sync` | `providers.manage` | `provider.billing.synced` (без сумм) |
-| GET | `/me/usage/summary`, `/me/usage/timeseries` (если согласовано) | своя сессия | — |
+| GET | `/me/usage/summary`, `/me/usage/timeseries`, `/me/usage/breakdown` (`group_by=assistant\|model`) | своя сессия | — |
+| GET, POST, PATCH, DELETE | `/usage/limits`, `/usage/limits/{id}` | чтение `usage.read`, изменение `providers.manage` | `usage.limit.created`, `usage.limit.updated`, `usage.limit.deleted` |
+| GET | `/me/notifications` (cursor), `/me/notifications/unread-count` | своя сессия | — |
+| POST | `/me/notifications/{id}/read`, `/me/notifications/read-all` | своя сессия | — |
 
 - Параметры: `from`, `to` — даты UTC (`to` включительно), период ≤ 400 дней (`timeseries` с `interval=hour` —
   ≤ 7 дней); `interval` ∈ {`auto`, `hour`, `day`, `week`, `month`}; `group_by` (`provider`, `model`, `operation`, `assistant`,
@@ -244,7 +259,7 @@ cost     = (uncached × input_per_mtok + cached_input × cached_input_per_mtok
   `cached_savings`; у каждой денежной точки — `source` ∈ {`billed`, `estimate`, `mixed`} (сплошная или пунктирная
   линия). `cost_total` = billed за закрытые дни + estimate за остальные (§4).
 - `breakdown` отдаёт на строку сумму за период, сумму за текущий календарный месяц, токены, спарклайн (≤ 31 точки)
-  и, если лимиты в этой фазе (вопрос §7 п.4), лимит и его заполнение — одним запросом из rollups, без N+1.
+  и лимит с его заполнением — одним запросом из rollups, без N+1.
 - Дашборды макета не получают своих маршрутов: «Обзор», «Использование», «Расходы», «Кэширование промптов»
   (`cached_input_tokens`, `cached_savings`), «Локальные модели» (фильтр `provider_type=ollama,openai_compatible`,
   `compute_ms`), «Ошибки» (`metrics=errors`, `group_by=error_code`) — это параметры `timeseries`/`breakdown`;
@@ -258,22 +273,34 @@ cost     = (uncached × input_per_mtok + cached_input × cached_input_per_mtok
 - Ошибки: `422` на неверный период/фильтр, `404` на чужие ID не требуется (фильтр по несуществующему ID даёт
   пустой результат), `409 usage_recalculation_running`, `409 billing_not_supported`, `503 secrets_not_configured`.
 
-### 9. Лимиты расходов (ТЗ §3.8; в этой фазе или следующей — вопрос владельцу §7 п.4)
+### 9. Лимиты расходов и уведомления (решение владельца 4)
 
-Схема событий и rollups рассчитана на лимиты уже сейчас; сами лимиты — шаг 17.8, если владелец включит их в фазу.
-
-- Таблица `usage_limits`: `scope` (`instance` | `provider` | `assistant` | `user`), `scope_id`, `period` (`month`,
-  календарный UTC), `amount numeric(24,12)`, `currency`, `mode` (`notify` | `block`), `thresholds` (по умолчанию
-  50/80/100 %), `notified_levels` за текущий месяц, `updated_by`. Маршруты `GET/POST/PATCH/DELETE /usage/limits`
-  (чтение `usage.read`, изменение `providers.manage`), audit `usage.limit.created|updated|deleted|reached`.
-- Расход для лимита — **оценка в реальном времени** (billing приходит с задержкой до суток): сумма rollups за
-  месяц + события открытого бакета; кэш в Redis на 60 с.
-- `block`: use case чата и индексации проверяет лимит **до** вызова провайдера → ошибка `usage_limit_reached`
-  (`429`, новое значение в API_CONTRACTS, SSE `error`, job индексации — `failed` с этим кодом, без повторов до
-  смены месяца или лимита). Начатый ответ не обрывается. Модели без цены лимит не расходуют — это видно в «Качестве
-  данных».
-- Уведомления: письмо администраторам через существующую очередь `mail` (ADR-028) при пересечении порога, один раз
-  на порог в месяц; без почты — только баннер в UI.
+- Таблица `usage_limits`: `scope` (`instance` | `provider` | `assistant` | `user`), `scope_id` (`NULL` для
+  `instance`), `period` (`month`, календарный UTC), `amount numeric(24,12)`, `currency` (`USD`), **`hard bool`**,
+  `thresholds smallint[]` (по умолчанию `{50, 80, 100}`), `notify_email bool` (по умолчанию `true`), `created_by`,
+  `updated_by`; `UNIQUE (scope, scope_id)`. Таблица `usage_limit_alerts` (`limit_id`, `month`, `threshold`,
+  `fired_at`; `UNIQUE (limit_id, month, threshold)`) — порог срабатывает один раз в месяц.
+- **Расход для лимита — оценка в реальном времени** (billing приходит с задержкой до суток): сумма rollups за
+  месяц + события открытого бакета по измерению лимита; кэш в Redis на 60 с, сброс при записи события, которое
+  пересекает порог. Модели без цены лимит не расходуют — это видно в «Качестве данных».
+- **Нежёсткий лимит** (`hard = false`): только уведомления на порогах, запросы идут дальше, в том числе сверх 100 %.
+- **Жёсткий лимит** (`hard = true`): при расходе ≥ 100 % use case чата, поиска по KB и индексации проверяет лимит
+  **до** вызова провайдера и отказывает: `429 usage_limit_reached` (новое значение в API_CONTRACTS; в SSE —
+  событие `error` с этим кодом; job индексации — `failed` с этим кодом, без автоматических повторов; после смены
+  месяца, увеличения или снятия лимита администратор перезапускает job через `/jobs`). Ответ, начатый до
+  пересечения, не обрывается — поэтому фактический расход может немного превысить лимит. Проверяются все лимиты,
+  которые касаются запроса: инсталляции, его провайдера, ассистента и пользователя. Тесты профилей и соединения
+  администратора лимитом не блокируются.
+- **Уведомления** при пересечении порога (задача `usage.limits.check` после rollup и сразу после записи события,
+  пересёкшего порог):
+  - **в системе** — строка в `notifications` каждому пользователю с `providers.manage`, а для лимита `user` — ещё и
+    самому пользователю (его собственный лимит). Таблица `notifications`: `user_id`, `kind`
+    (`usage_limit_threshold` | `usage_limit_reached` | `billing_sync_failed`), `params jsonb` (только ID, проценты
+    и суммы, без текста запросов), `created_at`, `read_at`; хранение 90 дней. Колокольчик со счётчиком в шапке
+    интерфейса опрашивает `unread-count` (раз в 60 с);
+  - **по почте** — письмо тем же получателям через очередь `mail` и задачу `plummy.mail.send` с шаблонами (ADR-028),
+    если `notify_email` и почта настроена; без почты — только уведомление в системе, без ошибки.
+- Уведомление `billing_sync_failed` получают администраторы, если синхронизация провайдера не удалась 3 раза подряд.
 
 ### 10. Наблюдаемость
 
@@ -333,8 +360,7 @@ cost     = (uncached × input_per_mtok + cached_input × cached_input_per_mtok
 
 План — [DEVELOPMENT_ROADMAP.md, Фаза 17](../DEVELOPMENT_ROADMAP.md). Коммиты (ТЗ §8): 17.1 usage в портах и
 адаптерах; 17.2 миграция `0024`, запись событий, rollups, retention; 17.3 прайс-лист, расчёт, пересчёт; 17.4 API
-статистики; 17.5 billing-синхронизация и фейковые billing-серверы в `deploy/e2e`; 17.6 личная статистика (если
-согласована); 17.7 документация; 17.8 лимиты расходов (если включены в фазу). Frontend (`/admin/usage`, Stitch B5.15) — отдельная задача.
+статистики; 17.5 billing-синхронизация и фейковые billing-серверы в `deploy/e2e`; 17.6 личная статистика; 17.7 документация; 17.8 лимиты расходов и уведомления. Frontend (`/admin/usage`, «Мой расход», уведомления; Stitch B5.15, B3.1, A7.1) — отдельная задача.
 
 ## Related documents
 

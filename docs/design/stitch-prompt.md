@@ -170,7 +170,11 @@ Two patterns are used; design both:
     upward: "My account", "Documents", "Administration" (only with any admin permission), divider,
     **Language** radio group ("English", "Русский"), **Theme** radio group (new: "Light", "Dark", "System"),
     divider, "Sign out", and a tiny muted version label "v1.1.0".
-  - Collapsed rail: expand button, round "+" new-chat button, spacer, avatar button; tooltips on hover.
+  - **Notifications bell** (new, ADR-031) in the sidebar footer, right of the account button: icon button
+    "Notifications" with a small red counter badge ("3", "9+"; no badge when everything is read). Opens the
+    **notifications popover** (B3.3). In the collapsed rail the bell sits above the avatar; on mobile it is in the
+    top app bar left of the "New chat" pencil.
+  - Collapsed rail: expand button, round "+" new-chat button, spacer, bell, avatar button; tooltips on hover.
 - **Mobile < 768 px:** top app bar (hamburger "Open menu" · logo · "New chat" pencil icon), the sidebar slides in
   from the left as a drawer (max 300 px, overlay, "Close menu" ×). Tapping a chat or a menu link closes it.
 - **Secondary pages** (account, documents, administration) render in a scrollable centered column (max ~1024 px)
@@ -415,6 +419,12 @@ Layout: app shell; the content area is centered vertically on an empty chat.
      administrator to fix the assistant."), "Request ID:" + code chip, outlined button "Retry". The alert and its
      button stay inside the column on mobile.
   6. **Completed** with citations; completed **without** citations.
+- **Spending limit reached** (new, ADR-031): when a hard limit stops requests, the composer is disabled and a red
+  banner above it says, depending on the limit: "The monthly AI budget of this installation is used up. Ask your
+  administrator." / "Your monthly AI budget is used up. It renews on {date}, or ask your administrator." /
+  "This assistant's monthly budget is used up. Ask your administrator." A failed send shows the same text in the
+  turn's error alert. **Soft warning** (own limit, not blocking): amber one-line note above the composer "You have
+  used 80 % of your monthly AI budget." with a "Details" link to "My account".
 - **Assistant no longer available**: amber banner above the composer "This assistant is no longer available to
   you. You can read this chat but not continue it." and a disabled composer.
 - **Loading messages**: spinner; **error**: "Cannot load messages"; **cannot open**: "Cannot open the
@@ -459,10 +469,34 @@ Title "My account". Cards (stacked):
    managed."
 2. **Language** — "The language of the interface and of messages sent to you." + select English/Русский.
 3. **Appearance** (new) — theme choice Light / Dark / System as three radio cards with a small preview.
-4. **Active sessions** — table: "Device" (user agent, 2 lines max; green badge "This browser" on the current one;
+4. **My usage** (new, ADR-031; every user) — "Tokens and estimated cost of your AI requests. Token counts come
+   from the AI provider; money is an estimate from the price list." Period toggle "This month | 30 days". Row of
+   three numbers: "Requests", "Tokens" ("1.2 M"), "Estimated cost" ("$3.41", tiny amounts with full precision,
+   e.g. "$0.00000014"); a 30-day bar sparkline; "By assistant" — top 5 rows (name, tokens, estimated cost; "Deleted
+   assistant"). If the user has a personal limit: "Monthly limit" with "$3.41 / $10.00", a progress bar (amber at
+   80 %, red at 100 %) and the mode text "Requests stop at the limit" or "Administrators are notified; you can keep
+   working". States: loading, "No AI requests yet.", "Cannot load your usage", local models only ("Local model —
+   no charge").
+5. **Active sessions** — table: "Device" (user agent, 2 lines max; green badge "This browser" on the current one;
    "Unknown device"), "Method" ("Password" / "Identity provider"), "IP address", "Signed in", "Last active", and
    an action per row: "Sign out" (current) / "End session" (others). Mobile: card list. States: loading, "Cannot
    load sessions", "Cannot end the session", many sessions.
+
+### B3.3 Notifications (new, ADR-031) — popover from the bell and `/notifications`
+
+- **Popover** (desktop: 380 px wide, anchored to the bell, max height 480 px with own scroll; mobile: full-screen
+  sheet with "Close"): header "Notifications" + ghost "Mark all as read". List items: icon (gauge for limit
+  thresholds, octagon for a reached hard limit, receipt for billing), bold first line, muted time ("5 min ago"),
+  unread dot on the left and slightly tinted background when unread; click marks as read and opens the target
+  (Analytics → Limits for administrators, "My account" for one's own limit, the provider page for billing).
+  Footer link "All notifications".
+- **Texts:** "Spending limit at 80 %: Whole installation — $80.00 of $100.00 in December." · "Spending limit
+  reached: Assistant "HR helper" — new requests are stopped." · "Spending limit reached: {person} — they can keep
+  working (notify only)." · "Your AI budget is at 80 % for December." · "Your AI budget is used up: new requests are
+  stopped until {date}." · "Billing sync failed for OpenAI — production: the key is not an admin key."
+- **Page `/notifications`** (back link "← Back to chat"): title "Notifications", filter segmented "All | Unread",
+  the same items in a full-width list with "Load more"; empty "No notifications." States: loading, "Cannot load
+  notifications", 100+ items, long names.
 
 ### B3.2 `/assistants` — Assistants available to me
 
@@ -621,6 +655,10 @@ Header: display name (h1) + status badge, email, "Groups: {groups}" / "none". Ca
    ("never"), inline confirm "Unlink" → "Confirm unlink". "No linked identities.", "Cannot load identities".
 4. **Roles** — "Direct roles. Roles of the user’s groups apply as well." checkboxes + "Save roles". "Roles saved." /
    "Roles not saved".
+5. **AI usage** (new, ADR-031; only with `usage.read`) — this month's requests, tokens and estimated cost, a 30-day
+   sparkline, link "Open in Analytics" (filtered by this person), and the person's **monthly limit**: "$3.41 /
+   $10.00" + progress bar + lock or bell icon, buttons "Set limit" / "Edit limit" (opens the B5.15 limit dialog with
+   "Applies to: {name}" preset). Without a limit: "No personal limit. The installation limit applies."
 States: loading, "Cannot load the user", viewing yourself (disable/delete hidden or disabled with reason), read-only
 viewer (`users.read` only: no actions).
 
@@ -664,7 +702,9 @@ choices".
 ### B5.7 `/admin/assistants/:assistantId` — Assistant
 
 Header: name + danger "Delete assistant" → "Confirm delete" ("Not deleted" on error). The same form with primary
-"Save" and success "Saved.". States: loading, "Assistant not available".
+"Save" and success "Saved.". Card **AI usage** (new, ADR-031; only with `usage.read`) as on the user page: this
+month's spend, sparkline, "Open in Analytics", the assistant's monthly limit with "Set limit" / "Edit limit".
+States: loading, "Assistant not available".
 
 ### B5.8 `/admin/providers` — AI providers
 
@@ -792,10 +832,10 @@ budget bar ("12 of 40 GB used"), installed models list with "Delete" (error "The
 server unavailable, queue full, disk budget exceeded, registry unreachable (offline install), success ("Standard
 search is ready").
 
-### B5.15 (New, spec in progress) `/admin/usage` — Analytics (usage and costs)
+### B5.15 (New, ADR-031 accepted) `/admin/usage` — Analytics (usage and costs)
 
-Spec: `docs/specs/ai-usage-and-costs.md`. Strings are **proposed copy** (not in the catalogs yet). Who: `usage.read`
-(Administrator, possibly Auditor); limits, price list and billing keys need `providers.manage`. Admin home gets a
+Spec: `docs/specs/ai-usage-and-costs.md`, decision ADR-031 (accepted). Strings are **proposed copy** (not in the
+catalogs yet). Who: `usage.read` (Administrator only); limits, price list and billing keys need `providers.manage`. Admin home gets a
 section card "Analytics — Tokens and money spent on AI, by model, assistant and person."
 
 **Visual reference: the usage dashboard of the OpenAI developer platform** (the owner's screenshot): a dense,
@@ -858,10 +898,16 @@ fonts, logo; no OpenAI branding). Its traits to keep:
    - **Usage** — tokens instead of money; metrics "Input", "Cached input", "Output", "Reasoning"; group by as above;
      breakdown tab "Requests" count.
    - **Limits** — list of limits with editing: dialog "Spending limit": "Applies to" (Whole installation / Provider /
-     Assistant / Person), "Monthly amount, $", "When reached" radio ("Only notify administrators" / "Stop new
-     requests"), "Notify at" (50 / 80 / 100 % checkboxes), primary "Save limit", danger "Remove limit". A banner shown
-     to chat users when a hard limit stopped requests is part of chat B2.2: "The monthly AI budget is used up. Ask
-     your administrator." (draw it there too).
+     Assistant / Person, with a searchable select for the item), "Monthly amount, $", **"When the limit is
+     reached"** radio cards: "Notify only — work continues" (bell icon; "Administrators are notified; requests keep
+     going over the limit.") / "Hard limit — stop new requests" (lock icon; "New chat answers, searches and document
+     indexing are refused until next month or until you raise the limit. An answer already being written is
+     finished."), "Notify at" (50 / 80 / 100 % checkboxes), "Notify by" checkboxes "In the app" (always on,
+     disabled) and "By email" (disabled with hint "Mail is not set up." when there is no mail), primary "Save
+     limit", danger "Remove limit". The list shows per limit: name, lock/bell, "$80.00 / $100.00", progress bar,
+     "Notified at 50 %, 80 %" muted line, "Stopped since 28 Dec" red tag for a reached hard limit, and an info
+     banner on top: "Limits use the real-time estimate; the provider's bill may differ slightly." Indexing jobs that
+     a hard limit stopped are listed with a link "Restart in Jobs". Chat banners — see B2.2; notifications — B3.3.
    - **Errors** — chart of failed requests by code ("Timeout", "Rate limited", "Key rejected", "Provider
      unavailable"), table by provider/model.
    - **Prompt caching** — share of cached input tokens over time and "Saved ≈ $12.40" from the price difference.
@@ -901,14 +947,13 @@ exceeded, billing sync failed, partial data warning ("3 % of requests have no to
 error, no permission, filters with no match, 30+ models, both themes, Russian labels ("Расходы за выбранный
 период", "Установить лимит").
 
-**Optional personal view** (if the owner enables it): card "My usage" on `/account` — this month's tokens and
-estimated cost, a 30-day sparkline, and "By assistant" top 3.
+**Personal view**: card "My usage" on `/account` (B3.1). Notifications: bell and popover (A7.1, B3.3).
 
 ---
 
 ## B6. Overlays summary (draw each once in both themes)
 
-Account menu (open, with Language and Theme groups) · mobile sidebar drawer · chat options menu · delete chat dialog ·
+Account menu (open, with Language and Theme groups) · notifications popover (B3.3) · mobile sidebar drawer · chat options menu · delete chat dialog ·
 invite user dialog (form and both result variants) · source panel drawer · assistant picker dropdown · toasts
 (success, error) · inline confirm buttons (armed state) · tooltip on collapsed sidebar.
 
@@ -921,13 +966,14 @@ Stitch works best with one focused request at a time. Always paste **Part A** fi
 1. Component sheet (A10) + app shell (A7) + switchers — "Create the design system and component sheet".
 2. B1 Auth & setup (setup wizard all steps, sign in variants, activate, forgot/reset, 404).
 3. B2 Chat (new chat incl. admin setup checklist, conversation with all turn states, source panel, viewer, dialogs).
-4. B3 + B4.1 Account, assistants, knowledge base list.
+4. B3 + B4.1 Account (with "My usage"), notifications (bell, popover, page), assistants, knowledge base list.
 5. B4.2 + B4.3 Knowledge base page with external sources (pay special attention to the wrapping action row).
 6. B5.1–B5.5 Administration home, users, user, groups, group.
 7. B5.6–B5.10 Assistants admin, providers, provider, embedding profiles.
 8. B5.11–B5.13 Jobs, audit log, mail (+ B5.14 if wanted).
 9. B5.15 Analytics in the style of the OpenAI platform usage dashboard: first "Costs" with the panel and toolbar,
-   then the other dashboards, limits dialog, price list, billing card, mobile.
+   then the other dashboards, limits dialog (notify only / hard limit), price list, billing card, AI usage cards on
+   the user and assistant pages, chat limit banners, mobile.
 
 Example request: "Using the design system above, design screens B5.2 and B5.3 at 390, 834 and 1440 px, in light
 and dark themes, in English and Russian, showing every listed state. Buttons must never extend outside their cards;

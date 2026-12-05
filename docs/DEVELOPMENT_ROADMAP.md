@@ -399,26 +399,27 @@ RP-initiated logout — вне фазы.
   §17, §18; DEPLOYMENT §7.7; `docs/guides/configuration.md`; CHANGELOG `Unreleased`).
 - **Выход:** сброс пароля по email с E2E в CI; выпуск — по решению владельца.
 
-### Фаза 17 — Учёт токенов и стоимости AI [Proposed]
+### Фаза 17 — Учёт токенов и стоимости AI
 
 Администратор видит расход токенов и денег по дням, провайдерам, моделям, ассистентам, пользователям, KB и видам
 операций — только на реальных данных провайдера. ТЗ — [docs/specs/ai-usage-and-costs.md](specs/ai-usage-and-costs.md),
-решение — [ADR-031](adr/0031-ai-usage-and-cost-accounting.md) (`Proposed`): usage из ответов провайдеров (включая
+решение — [ADR-031](adr/0031-ai-usage-and-cost-accounting.md) (утверждён 2026-12-05): usage из ответов провайдеров (включая
 embeddings, кэш, reasoning, время локальной модели и частичный usage остановленных ответов), события
 `ai_usage_events` (append-only), прайс-лист с историей, оценка в `numeric(24,12)` без округления, агрегаты `ai_usage_rollups`, фактические
-суммы из OpenAI Costs API и Anthropic Analytics API по admin-ключу, право `usage.read`. Миграция `0024` (`0023` —
-Фаза 16). **Код — только после утверждения ADR владельцем.** Frontend (`/admin/usage`) — отдельно по макетам Stitch.
+суммы из OpenAI Costs API и Anthropic Analytics API по admin-ключу, право `usage.read` (только Administrator),
+личная статистика, лимиты расходов (жёсткие и нежёсткие) с уведомлениями в системе и по почте. Миграция `0024`
+(`0023` — Фаза 16). Frontend (`/admin/usage`, «Мой расход», уведомления) — отдельно по макетам Stitch.
 
 | Шаг | Содержание | Файлы (основные) | Тесты |
 |---|---|---|---|
-| 17.0 | ADR-031 и план фазы (этот раздел), ответы на вопросы ТЗ §7 | `docs/adr/0031-…`, `docs/adr/README.md`, этот файл | Проверка ссылок |
+| 17.0 | ADR-031 и план фазы (этот раздел), ответы на вопросы ТЗ §7 — утверждены 2026-12-05 | `docs/adr/0031-…`, `docs/adr/README.md`, этот файл | Проверка ссылок |
 | 17.1 | Usage в портах и адаптерах: `UsageReport` (кэш, запись кэша, reasoning, `compute_ms`, `provider_request_id`), `UsageMeter` в `stream_chat`, `EmbeddingResult` из `embed`, `stream_options` у OpenAI-compatible с откатом | `application/ai/ports.py`, `infrastructure/integrations/ai/*`, вызывающие места embeddings, фейковые провайдеры тестов | Unit и contract на записанных ответах: все поля usage OpenAI, Anthropic (кумулятивный `message_delta`, кэш), Ollama (`prompt_eval_count`, `total_duration`), OpenAI-compatible без usage и с `400` на `stream_options`; частичный usage при остановке; сумма под-батчей embeddings |
 | 17.2 | Миграция `0024` (`ai_usage_events`, `ai_usage_rollups`, `model_prices` со встроенными ценами, `provider_billing_*`, `usage_recalculation_jobs`, право `usage.read`, `generation_runs.usage_event_id`), колоночные гранты в `roles.py`, порт `UsageRecorder`, запись событий из чата, индексации, поиска, теста профиля и `eval run`, задача rollup, `maintenance prune-usage`, Instance Settings retention | `alembic/versions/0024_…`, `infrastructure/db/*`, `infrastructure/db/roles.py`, `application/usage/*`, `application/chat/send.py`, `application/ingestion/indexing.py`, `workers/*`, `cli/*` | Integration на PostgreSQL: чат успешный / остановленный / с ошибкой / отключение клиента; повтор job индексации не дублирует события; сбой записи не ломает ответ; runtime-роль не может `UPDATE` токенов и `DELETE`; rollup по окну; prune; миграция на чистой БД и upgrade path с `v1.1.0` |
 | 17.3 | Прайс-лист и расчёт: выбор цены по дате, `exact`/`prefix`, ступень длинного контекста, локальные модели `0`, `NULL` без цены, пересчёт job `usage` | `application/usage/pricing.py`, `workers/tasks/usage.py` | Unit: формула в `Decimal` без float и без потери сверхмалых сумм ($0.00000014), OpenAI с кэшем, Anthropic с кэшем, Haiku свыше 100 000, экономия на кэше; integration: пересчёт периода, один активный пересчёт |
-| 17.4 | API статистики и прайс-листа под макет `/admin/usage` (ТЗ §3.8: `interval=auto`, `compare=previous`, `metrics`, `source` точки `billed`/`estimate`/`mixed`, разбивка с суммой за месяц и спарклайном одним запросом, `group_by=error_code`), `type=usage` в `/jobs`, audit, лимит `usage_export` | `api/v1/usage/*`, `api/v1/jobs/*`, `application/audit_events.py`, `tests/route_inventory.py`, snapshot OpenAPI, `docs/API_CONTRACTS.md` | API: права (без `usage.read` → `403` везде; Knowledge Manager, Member, Auditor по решению владельца), фильтры, группировки, пустой период, границы, cursor, CSV-инъекции и лимит строк, блок полноты данных; `scripts/openapi_compat.py --against-release` без ломающих изменений; производительность агрегатов на 10 млн событий (90 дней < 300 мс) |
+| 17.4 | API статистики и прайс-листа под макет `/admin/usage` (ТЗ §3.8: `interval=auto`, `compare=previous`, `metrics`, `source` точки `billed`/`estimate`/`mixed`, разбивка с суммой за месяц и спарклайном одним запросом, `group_by=error_code`), `type=usage` в `/jobs`, audit, лимит `usage_export` | `api/v1/usage/*`, `api/v1/jobs/*`, `application/audit_events.py`, `tests/route_inventory.py`, snapshot OpenAPI, `docs/API_CONTRACTS.md` | API: права (без `usage.read` → `403` везде; Knowledge Manager, Member и Auditor → `403`), фильтры, группировки, пустой период, границы, cursor, CSV-инъекции и лимит строк, блок полноты данных; `scripts/openapi_compat.py --against-release` без ломающих изменений; производительность агрегатов на 10 млн событий (90 дней < 300 мс) |
 | 17.5 | Billing: `EgressPurpose.BILLING`, порт `BillingProvider`, адаптеры OpenAI Costs и Anthropic Analytics (фиксированные хосты), настройки и admin-ключ (ADR-016), beat раз в час и ручная синхронизация, сверка `reconciliation`; фейковые billing-серверы | `core/network/policy.py`, `infrastructure/integrations/billing/*`, `api/v1/providers/billing*`, `deploy/e2e/fake_openai_billing.py` (или расширение существующих фейков), `deploy/*/plummy.toml` | Перезапись дня, пагинация и HTTP 410, `amount` как `Decimal` (доллары у OpenAI, центы у Anthropic), неверный и не-admin ключ, `egress_denied`, rate limit, `scope_filter`, ключ не возвращается и не логируется, ключ не уходит на `base_url` провайдера |
-| 17.6 | Личная статистика `/me/usage/*` (только если владелец согласует) | `api/v1/me/*` | Только свои события; `user_id` в фильтре → `422` |
-| 17.8 | Лимиты расходов (если владелец включит в фазу, ADR-031 §9): `usage_limits`, `/usage/limits`, проверка до вызова провайдера в чате и индексации (`usage_limit_reached`), письма на порогах | `application/usage/limits.py`, `api/v1/usage/limits*`, `application/chat/send.py`, `application/ingestion/indexing.py` | Блокировка до вызова провайдера, начатый ответ не обрывается, порог уведомляет один раз в месяц, без почты — без ошибки, права на изменение |
+| 17.6 | Личная статистика `/me/usage/*` (токены, оценка, по ассистентам, свой лимит) | `api/v1/me/*` | Только свои события; `user_id` в фильтре → `422` |
+| 17.8 | Лимиты расходов и уведомления (ADR-031 §9): `usage_limits` (жёсткий / нежёсткий), `usage_limit_alerts`, `notifications`, `/usage/limits`, `/me/notifications`, проверка жёсткого лимита до вызова провайдера в чате, поиске и индексации (`usage_limit_reached`), уведомления в системе и письма на порогах | `application/usage/limits.py`, `application/notifications/*`, `api/v1/usage/limits*`, `api/v1/me/notifications*`, `application/chat/send.py`, `application/retrieval/use_cases.py`, `application/ingestion/indexing.py` | Жёсткий лимит блокирует до вызова провайдера, нежёсткий — нет; начатый ответ не обрывается; порог уведомляет один раз в месяц (в системе и по почте); лимит `user` уведомляет и самого пользователя; без почты — без ошибки; чужие уведомления недоступны; права на изменение |
 | 17.7 | Документация: DATABASE_SCHEMA, SECURITY_MODEL §3, §8, §13, §17, §18, DEPLOYMENT (retention, allowlist `billing`), ARCHITECTURE, `docs/guides/usage-and-costs.md` (admin-ключ, отдельный проект/workspace), CHANGELOG `Unreleased` | `docs/*`, `CHANGELOG.md` | `scripts/tests/test_public_docs.py` |
 
 - **Security gate:** пункты ADR-031 «Security considerations» автоматизированы; admin-ключ не попадает в API, логи,
@@ -435,15 +436,9 @@ embeddings, кэш, reasoning, время локальной модели и ч�
   строки миграцией.
 - Объём событий при массовой индексации: проверяется нагрузочным тестом шага 17.4.
 
-**Вопросы владельцу (ТЗ §7, решить до утверждения ADR):**
-
-1. Кто видит статистику всей инсталляции: Administrator и Auditor или только Administrator?
-2. Нужна ли пользователям личная статистика «мой расход» на `/account` (шаг 17.6)?
-3. Готовы ли вы выдавать admin-ключи OpenAI/Anthropic для фактических сумм, или достаточно оценки по реальным
-   токенам и прайс-листу (тогда шаг 17.5 откладывается)?
-4. Лимиты расходов (ТЗ §3.8, шаг 17.8): делать в этой фазе или следующей? Нужен режим «остановить новые запросы»
-   или только уведомления?
-5. Срок хранения детальных событий 400 дней и дневных агрегатов 5 лет — подходят?
+**Решения владельца (2026-12-05):** статистику всей инсталляции видит только Administrator; личная статистика и
+billing-синхронизация — в этой фазе; лимиты — в этой фазе, уведомления в системе и по почте, жёсткость лимита
+выбирает администратор; сроки хранения — по умолчанию (400 дней / 5 лет).
 
 ## 3. Релизы (§19)
 
