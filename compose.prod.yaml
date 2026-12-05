@@ -160,7 +160,7 @@ services:
     restart: unless-stopped
 
   redis:
-    # redis:8.6-alpine with the Alpine security updates published after it was built.
+    # redis:8.12-alpine with the Alpine security updates published after it was built.
     build:
       context: deploy/redis
     image: ${PLUMMY_IMAGE_PREFIX:-plummy}/redis:${PLUMMY_IMAGE_TAG:-local}

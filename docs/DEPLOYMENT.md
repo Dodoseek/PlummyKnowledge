@@ -18,7 +18,7 @@
 | Сервис | Образ / сборка | Назначение | Порты на хосте | Сети |
 |---|---|---|---|---|
 | `postgres` | `pgvector/pgvector:0.8.7-pg17` | PostgreSQL 17 + pgvector | — | `data` |
-| `redis` | `redis:8.6-alpine` | Redis (AOF) | — | `data` |
+| `redis` | `redis:8.12-alpine` | Redis (AOF) | — | `data` |
 | `migrate` | `apps/backend/Dockerfile` (`dev`) | Одноразово: `python -m plummy.cli secrets init-keyring` (только dev, §4), `alembic upgrade head`, затем `python -m plummy.cli setup init-token` (§6); API стартует только после успешного завершения | — | `data` |
 | `backend` | `apps/backend/Dockerfile` (`dev`) | FastAPI, `uvicorn --reload`; healthcheck = `/api/v1/health/ready` | `127.0.0.1:8000` | `data`, `edge` |
 | `worker` | `apps/backend/Dockerfile` (`dev`) | Celery worker, очереди `default`, `embeddings`, `maintenance`, `connectors` (стадии 8–12 ingestion, purge, cleanup, синхронизация внешних источников — ADR-020); healthcheck = `celery inspect ping`. Вызывает embedding-провайдеров и Google Drive, поэтому в сети `edge` (каждое соединение — через `SafeHttpClient`, ADR-007). Изменения кода — `docker compose restart worker` (без auto-reload) | — | `data`, `edge` |
@@ -197,7 +197,7 @@ docker compose -f compose.prod.yaml --env-file deploy/prod/.env run --rm migrate
 | `scheduler` | Celery beat, ровно один | `data` | БД (runtime-роль), Redis | — |
 | `migrate` | Одноразовый шаг: `alembic upgrade head` + `db grant-runtime` + `setup init-token`; retention аудита по таймеру хоста (§6.1) | `data` | БД (владелец схемы, `migration_database_url`), Redis | `bootstrap-data` |
 | `postgres` | PostgreSQL + pgvector (образ — `deploy/postgres/Dockerfile`: `pgvector/pgvector:0.8.7-pg17` с обновлениями безопасности Debian); роли по ADR-011 и ADR-024 (`deploy/prod/postgres-initdb`) | `data` | пароли `postgres`, владельца и runtime-роли | `postgres-data` |
-| `redis` | Брокер, rate limits, locks; `requirepass` из секрета (образ — `deploy/redis/Dockerfile`: `redis:8.6-alpine` с обновлениями безопасности Alpine) | `data` | `redis_conf` | `redis-data` |
+| `redis` | Брокер, rate limits, locks; `requirepass` из секрета (образ — `deploy/redis/Dockerfile`: `redis:8.12-alpine` с обновлениями безопасности Alpine) | `data` | `redis_conf` | `redis-data` |
 | `s3`, `s3-init` | Встроенный S3-сервер (profile `s3`): versitygw (образ — `deploy/versitygw/Dockerfile`: `versity/versitygw:v1.11.0` с обновлениями безопасности Alpine), admin API только на loopback | `data` (`172.30.201.10`) | ключи root и приложения | `s3-data`, `s3-iam` |
 
 \* только при `STORAGE_BACKEND=local` (один хост). `PROCESS_ROLE` (`api`, `worker`, `ingestion`, `scheduler`,

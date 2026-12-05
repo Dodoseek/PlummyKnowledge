@@ -34,7 +34,7 @@ fi
 trivy image --quiet --download-db-only
 failed=""
 for image in "$@"; do
-  # redis:8.6-alpine → redis, plummy/worker-ingestion:local → worker-ingestion
+  # redis:8.12-alpine → redis, plummy/worker-ingestion:local → worker-ingestion
   name=${image%%@*}
   name=${name%:*}
   name=${name##*/}
