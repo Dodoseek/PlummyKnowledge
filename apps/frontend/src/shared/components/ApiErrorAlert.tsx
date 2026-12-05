@@ -1,4 +1,4 @@
-import { Alert, AlertDescription, AlertIcon, AlertTitle, Box, Code, Text } from '@chakra-ui/react';
+import { Alert, AlertDescription, AlertIcon, AlertTitle, Box, Button, Code, Text } from '@chakra-ui/react';
 
 import { useI18n } from '../../i18n/context';
 import type { ApiError } from '../api/errors';
@@ -9,21 +9,29 @@ interface ApiErrorAlertProps {
   title?: string;
   /** A message chosen by the feature (e.g. by its own error codes); by default the translated one by `code`. */
   message?: string;
+  /** Shows "Try again" inside the alert. */
+  onRetry?: () => void;
 }
 
-export function ApiErrorAlert({ error, title, message }: ApiErrorAlertProps) {
+/** A failed request: a title, the reason, the request ID to quote to support and, when useful, "Try again". */
+export function ApiErrorAlert({ error, title, message, onRetry }: ApiErrorAlertProps) {
   const { t, lookup } = useI18n();
   return (
-    <Alert status="error" borderRadius="md" alignItems="flex-start">
+    <Alert status="error" alignItems="flex-start">
       <AlertIcon />
-      <Box>
+      <Box minW={0} flex="1">
         <AlertTitle>{title ?? t('common.requestFailed')}</AlertTitle>
-        <AlertDescription>
+        <AlertDescription display="block">
           <Text>{message ?? messageFor(error, lookup)}</Text>
           {error.correlationId && (
             <Text fontSize="sm" mt={1}>
               {t('common.requestId')} <Code>{error.correlationId}</Code>
             </Text>
+          )}
+          {onRetry !== undefined && (
+            <Button size="sm" mt={3} onClick={onRetry} w={{ base: 'full', md: 'auto' }}>
+              {t('common.tryAgain')}
+            </Button>
           )}
         </AlertDescription>
       </Box>

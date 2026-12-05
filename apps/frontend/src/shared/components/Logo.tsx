@@ -2,7 +2,7 @@ import { Box, HStack, Text } from '@chakra-ui/react';
 import { Link as RouterLink } from 'react-router';
 
 import { useI18n } from '../../i18n/context';
-import { SparkleIcon } from './icons';
+import { BookIcon } from './icons';
 
 /** The product mark; links to the start page (the chat for users who can chat). */
 export function Logo({ compact = false }: { compact?: boolean }) {
@@ -19,17 +19,17 @@ export function Logo({ compact = false }: { compact?: boolean }) {
       <Box
         bg="brand.500"
         color="white"
-        borderRadius="lg"
+        borderRadius="md"
         boxSize="28px"
         display="flex"
         alignItems="center"
         justifyContent="center"
         flexShrink={0}
       >
-        <SparkleIcon boxSize="18px" />
+        <BookIcon boxSize="18px" />
       </Box>
       {!compact && (
-        <Text fontFamily="heading" fontWeight={600} fontSize="15px" whiteSpace="nowrap">
+        <Text fontFamily="heading" fontWeight={600} fontSize="16px" whiteSpace="nowrap" noOfLines={1}>
           PlummyKnowledge
         </Text>
       )}

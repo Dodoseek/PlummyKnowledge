@@ -16,6 +16,7 @@ import {
 import { useState } from 'react';
 
 import { useI18n } from '../../i18n/context';
+import { ActionRow } from '../../shared/components/layout';
 import { absoluteLink, type ActivationLink, type Role, type UserStatus } from './adminApi';
 import { useRoleText } from './roleText';
 import type { CursorPager } from './useCursorPager';
@@ -112,8 +113,7 @@ export function ConfirmButton({
     return (
       <Button
         size="sm"
-        colorScheme="red"
-        variant="outline"
+        variant="danger"
         onClick={() => {
           setArmed(true);
         }}
@@ -123,8 +123,8 @@ export function ConfirmButton({
     );
   }
   return (
-    <HStack>
-      <Button size="sm" colorScheme="red" onClick={onConfirm} isLoading={isLoading}>
+    <ActionRow>
+      <Button size="sm" variant="dangerSolid" onClick={onConfirm} isLoading={isLoading} autoFocus>
         {confirmLabel}
       </Button>
       <Button
@@ -136,15 +136,15 @@ export function ConfirmButton({
       >
         {t('common.cancel')}
       </Button>
-    </HStack>
+    </ActionRow>
   );
 }
 
 export function Pager({ pager, nextCursor }: { pager: CursorPager; nextCursor: string | null | undefined }) {
   const { t } = useI18n();
   return (
-    <HStack justify="flex-end" spacing={3}>
-      <Text fontSize="sm" color="gray.500">
+    <HStack justify="flex-end" spacing={3} wrap="wrap">
+      <Text fontSize="sm" color="fg.subtle">
         {t('pager.page', { page: pager.page })}
       </Text>
       <Button size="sm" onClick={pager.previous} isDisabled={pager.page === 1}>

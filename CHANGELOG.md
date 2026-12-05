@@ -18,6 +18,14 @@ separately.
   viewer, `409 original_not_viewable` for other formats), new viewer field `version.original_viewable` and audit
   event `document.file_opened`. The file is served in a CSP sandbox with its own origin. **Upgrade:** a custom
   Nginx in front of the API must not add the application's CSP to this path (see `deploy/nginx/`).
+- A new look based on the PlummyKnowledge design system (docs/design/stitch-prompt.md): calmer surfaces, one plum
+  accent, flat cards with thin borders and status colors that stay readable in both themes. Buttons follow one
+  hierarchy (main, secondary, danger), wrap instead of leaving their card and take the full width on a phone;
+  form fields are 44 px high, and every control shows a visible focus ring. A theme switcher (light, dark or
+  the system's choice) sits next to the language on the pages before sign-in and in the account menu; the
+  choice is kept in the browser. Code, IDs and commands use the bundled Spline Sans Mono font; only the font
+  weights and Latin subsets the interface uses are shipped.
+
 - Recommended chat models. A new OpenAI, Anthropic or Ollama provider gets its best-value chat model on its own
   (GPT-5 mini, Claude Sonnet, Qwen3 8B), checked against the provider's model list; the provider page says
   whether it is ready or which `ollama pull` is needed. The provider page lists three recommendations per

@@ -4,6 +4,7 @@ import { Link as RouterLink, useNavigate } from 'react-router';
 import { LanguageMenuGroup } from '../../i18n/LanguageSwitcher';
 import { useI18n } from '../../i18n/context';
 import { config } from '../../shared/config/env';
+import { ThemeMenuGroup } from '../../shared/components/ThemeSwitcher';
 import { FolderIcon, LogoutIcon, PersonIcon, ShieldIcon } from '../../shared/components/icons';
 import { allowedAdminSections } from '../admin/adminSections';
 import { authApi, useLogoutMutation } from './authApi';
@@ -46,7 +47,7 @@ export function UserMenu({ compact = false, onNavigate }: { compact?: boolean; o
         data-testid="current-user"
       >
         <HStack spacing={3} minW={0}>
-          <Avatar name={name} size="sm" bg="brand.500" color="white" />
+          <Avatar name={name} size="sm" bg="bg.active" color="fg.accent" fontWeight={700} />
           {!compact && (
             <Text fontSize="sm" fontWeight={700} noOfLines={1} textAlign="left">
               {name}
@@ -73,6 +74,7 @@ export function UserMenu({ compact = false, onNavigate }: { compact?: boolean; o
         )}
         <MenuDivider />
         <LanguageMenuGroup />
+        <ThemeMenuGroup />
         <MenuDivider />
         <MenuItem icon={<LogoutIcon boxSize={4} />} onClick={() => void onLogout()} isDisabled={isLoading}>
           {t('menu.signOut')}
