@@ -1466,6 +1466,120 @@
         "title": "ConnectorSettings",
         "type": "object"
       },
+      "ConnectorSettingsList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ConnectorSettingsResponse"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "ConnectorSettingsList",
+        "type": "object"
+      },
+      "ConnectorSettingsResponse": {
+        "description": "``source``: ``server`` (environment, read-only here), ``database`` or ``null`` (not configured).\nNever the client secret: only whether one is stored.",
+        "properties": {
+          "client_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Id"
+          },
+          "client_secret_configured": {
+            "title": "Client Secret Configured",
+            "type": "boolean"
+          },
+          "configured": {
+            "title": "Configured",
+            "type": "boolean"
+          },
+          "public_url_configured": {
+            "title": "Public Url Configured",
+            "type": "boolean"
+          },
+          "redirect_uri": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Redirect Uri"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "enum": [
+                  "server",
+                  "database"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "tenant_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tenant Id"
+          },
+          "type": {
+            "enum": [
+              "google_drive",
+              "microsoft_365"
+            ],
+            "title": "Type",
+            "type": "string"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          }
+        },
+        "required": [
+          "type",
+          "source",
+          "configured",
+          "client_id",
+          "tenant_id",
+          "client_secret_configured",
+          "redirect_uri",
+          "public_url_configured",
+          "updated_at"
+        ],
+        "title": "ConnectorSettingsResponse",
+        "type": "object"
+      },
       "ConnectorsSettings": {
         "properties": {
           "google_drive": {
@@ -2439,6 +2553,24 @@
         ],
         "title": "DataSourceType",
         "type": "string"
+      },
+      "DeleteConnectorSettingsRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "current_password": {
+            "format": "password",
+            "maxLength": 4096,
+            "minLength": 1,
+            "title": "Current Password",
+            "type": "string",
+            "writeOnly": true
+          }
+        },
+        "required": [
+          "current_password"
+        ],
+        "title": "DeleteConnectorSettingsRequest",
+        "type": "object"
       },
       "DeletionResponse": {
         "properties": {
@@ -6531,6 +6663,58 @@
         "title": "UnreadCountResponse",
         "type": "object"
       },
+      "UpdateConnectorSettingsRequest": {
+        "additionalProperties": false,
+        "description": "``client_secret`` omitted or empty: keep the stored one (refused for a new client or tenant).",
+        "properties": {
+          "client_id": {
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Client Id",
+            "type": "string"
+          },
+          "client_secret": {
+            "anyOf": [
+              {
+                "format": "password",
+                "maxLength": 8192,
+                "type": "string",
+                "writeOnly": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Secret"
+          },
+          "current_password": {
+            "format": "password",
+            "maxLength": 4096,
+            "minLength": 1,
+            "title": "Current Password",
+            "type": "string",
+            "writeOnly": true
+          },
+          "tenant_id": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tenant Id"
+          }
+        },
+        "required": [
+          "client_id",
+          "current_password"
+        ],
+        "title": "UpdateConnectorSettingsRequest",
+        "type": "object"
+      },
       "UpdateDataSourceRequest": {
         "additionalProperties": false,
         "properties": {
@@ -9515,6 +9699,139 @@
         "summary": "Chat Stream",
         "tags": [
           "chat"
+        ]
+      }
+    },
+    "/api/v1/connectors": {
+      "get": {
+        "operationId": "list_connectors_api_v1_connectors_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectorSettingsList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Connectors",
+        "tags": [
+          "connectors"
+        ]
+      }
+    },
+    "/api/v1/connectors/{connector_type}": {
+      "put": {
+        "operationId": "update_connector_api_v1_connectors__connector_type__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "connector_type",
+            "required": true,
+            "schema": {
+              "enum": [
+                "google_drive",
+                "microsoft_365"
+              ],
+              "title": "Connector Type",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateConnectorSettingsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectorSettingsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Connector",
+        "tags": [
+          "connectors"
+        ]
+      }
+    },
+    "/api/v1/connectors/{connector_type}/delete": {
+      "post": {
+        "operationId": "delete_connector_api_v1_connectors__connector_type__delete_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "connector_type",
+            "required": true,
+            "schema": {
+              "enum": [
+                "google_drive",
+                "microsoft_365"
+              ],
+              "title": "Connector Type",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeleteConnectorSettingsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectorSettingsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Connector",
+        "tags": [
+          "connectors"
         ]
       }
     },

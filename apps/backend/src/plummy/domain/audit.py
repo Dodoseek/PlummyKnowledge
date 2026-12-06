@@ -38,6 +38,9 @@ class AuditAction(StrEnum):
     MAIL_TESTED = "mail.tested"
     MAIL_SENT = "mail.sent"
     MAIL_FAILED = "mail.failed"
+    # OAuth clients of the connectors typed on the settings page (ADR-034 §2).
+    CONNECTORS_SETTINGS_UPDATED = "connectors.settings_updated"
+    CONNECTORS_SETTINGS_DELETED = "connectors.settings_deleted"
     AUTH_LOGIN_SUCCEEDED = "auth.login.succeeded"
     AUTH_LOGIN_FAILED = "auth.login.failed"
     AUTH_LOGOUT = "auth.logout"

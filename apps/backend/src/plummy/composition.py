@@ -161,7 +161,14 @@ from plummy.application.setup.use_cases import (
     ResetPassword,
 )
 from plummy.application.setup.wizard import SendSetupCode, SetupWizard
-from plummy.application.sources.ports import DataSourceConnector, OAuthClient
+from plummy.application.sources.ports import OAuthClientConfig
+from plummy.application.sources.providers import (
+    ConnectorSettingsService,
+    DeleteConnectorSettings,
+    ListConnectorSettings,
+    SourceProviderRegistry,
+    UpdateConnectorSettings,
+)
 from plummy.application.sources.sync import RunSyncJob, ScheduleSyncs
 from plummy.application.sources.use_cases import (
     BrowseDataSource,
@@ -266,12 +273,7 @@ from plummy.infrastructure.http.safe_client import SafeHttpClient
 from plummy.infrastructure.identity.oidc import OidcClient, ProviderMetadata
 from plummy.infrastructure.integrations.ai.factory import HttpProviderGateway
 from plummy.infrastructure.integrations.billing.gateway import HttpBillingGateway
-from plummy.infrastructure.integrations.sources.google_common import GoogleEndpoints
-from plummy.infrastructure.integrations.sources.google_drive import GoogleDriveConnector
-from plummy.infrastructure.integrations.sources.google_oauth import GoogleOAuthClient
-from plummy.infrastructure.integrations.sources.microsoft_common import MicrosoftEndpoints
-from plummy.infrastructure.integrations.sources.microsoft_graph import MicrosoftGraphConnector
-from plummy.infrastructure.integrations.sources.microsoft_oauth import MicrosoftOAuthClient
+from plummy.infrastructure.integrations.sources.factory import HttpSourceProviderFactory
 from plummy.infrastructure.mail.smtp import SmtpMailSenderFactory
 from plummy.infrastructure.parsing.isolated import IsolatedParser
 from plummy.infrastructure.parsing.text import PlainTextParser
@@ -514,6 +516,15 @@ class MailServices:
 
 
 @dataclass(frozen=True, slots=True)
+class ConnectorServices:
+    """The OAuth clients of the connectors on the settings page (ADR-034 §2)."""
+
+    list: ListConnectorSettings
+    update: UpdateConnectorSettings
+    delete: DeleteConnectorSettings
+
+
+@dataclass(frozen=True, slots=True)
 class AdminServices:
     """Administration use cases; each one checks the caller's permissions itself."""
 
@@ -525,6 +536,7 @@ class AdminServices:
     permissions: ListPermissions
     instance_settings: GetInstanceSettings
     mail: MailServices
+    connectors: ConnectorServices
 
 
 @dataclass(frozen=True, slots=True)
@@ -671,8 +683,7 @@ async def sync_runner(settings: Settings) -> AsyncIterator[RunSyncJob]:
             storage,
             clock,
             vault,
-            oauth_clients(settings, http),
-            source_connectors(settings, http, max_attempts=WORKER_CONNECTOR_ATTEMPTS),
+            source_providers(settings, uow, vault, http, max_attempts=WORKER_CONNECTOR_ATTEMPTS),
             jobs,
             max_bytes=settings.upload_max_bytes,
         )
@@ -889,30 +900,51 @@ def load_config(settings: Settings) -> InstanceConfig:
     return config
 
 
-def oauth_clients(settings: Settings, http: SafeHttpClient) -> dict[DataSourceType, OAuthClient]:
-    """Configured OAuth clients of external sources; an unconfigured type is simply absent."""
-    clients: dict[DataSourceType, OAuthClient] = {}
+def server_oauth_clients(settings: Settings) -> dict[DataSourceType, OAuthClientConfig]:
+    """OAuth clients of the server configuration (``GOOGLE_OAUTH_*``, ``MICROSOFT_OAUTH_*``): they win over
+    the settings page for their type (ADR-034 §1)."""
+    clients: dict[DataSourceType, OAuthClientConfig] = {}
     if settings.google_oauth_client_id is not None and settings.google_oauth_client_secret is not None:
-        clients[DataSourceType.GOOGLE_DRIVE] = GoogleOAuthClient(
-            http,
+        clients[DataSourceType.GOOGLE_DRIVE] = OAuthClientConfig(
+            source_type=DataSourceType.GOOGLE_DRIVE,
             client_id=settings.google_oauth_client_id,
             client_secret=SecretValue(settings.google_oauth_client_secret.get_secret_value()),
-            endpoints=GoogleEndpoints.from_config(load_config(settings).google_drive),
         )
     if (
         settings.microsoft_oauth_tenant_id is not None
         and settings.microsoft_oauth_client_id is not None
         and settings.microsoft_oauth_client_secret is not None
     ):
-        clients[DataSourceType.MICROSOFT_365] = MicrosoftOAuthClient(
-            http,
+        clients[DataSourceType.MICROSOFT_365] = OAuthClientConfig(
+            source_type=DataSourceType.MICROSOFT_365,
             client_id=settings.microsoft_oauth_client_id,
             client_secret=SecretValue(settings.microsoft_oauth_client_secret.get_secret_value()),
-            endpoints=MicrosoftEndpoints.for_tenant(
-                settings.microsoft_oauth_tenant_id, load_config(settings).microsoft_365
-            ),
+            tenant_id=settings.microsoft_oauth_tenant_id,
         )
     return clients
+
+
+def source_providers(
+    settings: Settings,
+    uow: UnitOfWorkFactory,
+    vault: SecretVault,
+    http: SafeHttpClient,
+    *,
+    max_attempts: int,
+) -> SourceProviderRegistry:
+    """The OAuth clients and connectors of external sources, resolved on every call (ADR-034);
+    ``max_attempts`` per provider request (few in the API process)."""
+    config = load_config(settings)
+    factory = HttpSourceProviderFactory(
+        http, google_drive=config.google_drive, microsoft_365=config.microsoft_365, max_attempts=max_attempts
+    )
+    return SourceProviderRegistry(
+        uow,
+        vault,
+        factory,
+        server=server_oauth_clients(settings),
+        public_url_configured=settings.public_url is not None,
+    )
 
 
 def identity_provider(settings: Settings, http: SafeHttpClient) -> OidcClient | None:
@@ -1024,25 +1056,6 @@ def oidc_policy(settings: Settings) -> OidcPolicy | None:
     )
 
 
-def source_connectors(
-    settings: Settings, http: SafeHttpClient, *, max_attempts: int
-) -> dict[DataSourceType, DataSourceConnector]:
-    """Connectors of the configured source types; ``max_attempts`` per request (few in the API process)."""
-    connectors: dict[DataSourceType, DataSourceConnector] = {}
-    if settings.google_drive_configured:
-        connectors[DataSourceType.GOOGLE_DRIVE] = GoogleDriveConnector(
-            http, GoogleEndpoints.from_config(load_config(settings).google_drive), max_attempts=max_attempts
-        )
-    if settings.microsoft_365_configured and settings.microsoft_oauth_tenant_id is not None:
-        endpoints = MicrosoftEndpoints.for_tenant(
-            settings.microsoft_oauth_tenant_id, load_config(settings).microsoft_365
-        )
-        connectors[DataSourceType.MICROSOFT_365] = MicrosoftGraphConnector(
-            http, endpoints, max_attempts=max_attempts
-        )
-    return connectors
-
-
 def load_egress_policy(settings: Settings) -> EgressPolicy:
     """The outbound network policy from CONFIG_FILE; an invalid file stops the process (ADR-007)."""
     config = load_config(settings)
@@ -1140,8 +1153,8 @@ def build_resources(
     limits = UsageLimitGuard(uow, stats, clock)
     retrieve = RetrieveChunks(uow, gateway, vault, usage, limits=limits)
     generation_control = RedisGenerationControl(redis)
-    clients = oauth_clients(settings, http)
-    connectors = source_connectors(settings, http, max_attempts=API_CONNECTOR_ATTEMPTS)
+    providers = source_providers(settings, uow, vault, http, max_attempts=API_CONNECTOR_ATTEMPTS)
+    connector_settings = ConnectorSettingsService(uow, providers, settings.oauth_redirect_uri)
     oauth_states = RedisOAuthStateStore(redis)
     redirect_uri = settings.oauth_redirect_uri
     chat_timeout = settings.chat_generation_timeout_seconds
@@ -1241,11 +1254,18 @@ def build_resources(
         ),
         roles=ListRoles(uow),
         permissions=ListPermissions(uow),
-        instance_settings=GetInstanceSettings(instance_settings_view(settings, cipher, egress_policy)),
+        instance_settings=GetInstanceSettings(
+            instance_settings_view(settings, cipher, egress_policy), providers
+        ),
         mail=MailServices(
             get=GetMailSettings(mail),
             update=UpdateMailSettings(uow, clock, vault, hasher, throttle, mail),
             test=CheckMailSettings(uow, clock, throttle, mail),
+        ),
+        connectors=ConnectorServices(
+            list=ListConnectorSettings(connector_settings),
+            update=UpdateConnectorSettings(uow, clock, vault, hasher, throttle, connector_settings),
+            delete=DeleteConnectorSettings(uow, clock, hasher, throttle, connector_settings),
         ),
     )
     return Resources(
@@ -1260,7 +1280,7 @@ def build_resources(
             get=GetKnowledgeBase(uow),
             create=CreateKnowledgeBase(uow, clock, jobs),
             update=UpdateKnowledgeBase(uow, clock),
-            delete=DeleteKnowledgeBase(uow, jobs, clock, vault, clients),
+            delete=DeleteKnowledgeBase(uow, jobs, clock, vault, providers),
             access=GetKnowledgeBaseAccess(uow),
             replace_access=ReplaceKnowledgeBaseAccess(uow, clock),
             retrieve=retrieve,
@@ -1311,14 +1331,14 @@ def build_resources(
         sources=SourceServices(
             list=ListDataSources(uow),
             get=GetDataSource(uow),
-            create=CreateDataSource(uow, clock, clients),
-            update=UpdateDataSource(uow, clock, vault, clients, connectors, jobs),
-            delete=DeleteDataSource(uow, jobs, clock, vault, clients),
-            disconnect=DisconnectDataSource(uow, clock, vault, clients),
-            start_oauth=StartOAuth(uow, oauth_states, clients, redirect_uri),
-            complete_oauth=CompleteOAuth(uow, clock, vault, oauth_states, clients, redirect_uri, jobs),
-            validate=ValidateDataSource(uow, clock, vault, clients, connectors, limiter),
-            browse=BrowseDataSource(uow, clock, vault, clients, connectors),
+            create=CreateDataSource(uow, clock, providers),
+            update=UpdateDataSource(uow, clock, vault, providers, jobs),
+            delete=DeleteDataSource(uow, jobs, clock, vault, providers),
+            disconnect=DisconnectDataSource(uow, clock, vault, providers),
+            start_oauth=StartOAuth(uow, oauth_states, providers, redirect_uri),
+            complete_oauth=CompleteOAuth(uow, clock, vault, oauth_states, providers, redirect_uri, jobs),
+            validate=ValidateDataSource(uow, clock, vault, providers, limiter),
+            browse=BrowseDataSource(uow, clock, vault, providers),
             sync=RequestSync(uow, jobs, limiter, clock),
         ),
         job_admin=JobServices(
@@ -1438,9 +1458,11 @@ def build_restore_services(settings: Settings, *, task: RestoreTask) -> RestoreS
         )
     resources = build_resources(settings)
     uow = SqlAlchemyUnitOfWorkFactory(resources.session_factory)
-    clients = oauth_clients(settings, resources.http)
+    providers = source_providers(
+        settings, uow, resources.secrets, resources.http, max_attempts=API_CONNECTOR_ATTEMPTS
+    )
     return RestoreServices(
-        reapply_deletions=ReapplyDeletions(uow, resources.jobs, clock, resources.secrets, clients),
+        reapply_deletions=ReapplyDeletions(uow, resources.jobs, clock, resources.secrets, providers),
         resources=resources,
     )
 

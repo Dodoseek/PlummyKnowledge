@@ -72,13 +72,12 @@ from plummy.application.sources.ports import (
     ConnectorError,
     ConnectorNotFoundError,
     ConnectorPermissionDeniedError,
-    Connectors,
     OAuthClient,
-    OAuthClients,
     OAuthStateStore,
     OAuthStateUnavailableError,
     PendingAuthorization,
     RemoteKind,
+    SourceProviders,
 )
 from plummy.core.ids import new_id
 from plummy.domain.audit import ActorType, AuditAction, AuditEntry, AuditOutcome
@@ -198,8 +197,8 @@ def _external(source: DataSource) -> None:
         raise UploadSourceManagedByKnowledgeBaseError()
 
 
-def _client(clients: OAuthClients, source_type: DataSourceType) -> OAuthClient:
-    client = clients.get(source_type)
+async def _client(providers: SourceProviders, source_type: DataSourceType) -> OAuthClient:
+    client = await providers.oauth(source_type)
     if client is None:
         raise ConnectorNotConfiguredError()
     return client
@@ -242,8 +241,8 @@ class GetDataSource:
 class CreateDataSource:
     """A new external source of one knowledge base, ``paused`` until connected and a folder is chosen."""
 
-    def __init__(self, uow: UnitOfWorkFactory, clock: Clock, clients: OAuthClients) -> None:
-        self._uow, self._clock, self._clients = uow, clock, clients
+    def __init__(self, uow: UnitOfWorkFactory, clock: Clock, providers: SourceProviders) -> None:
+        self._uow, self._clock, self._providers = uow, clock, providers
 
     async def execute(
         self, context: SecurityContext, client: ClientInfo, data: DataSourceInput
@@ -255,7 +254,8 @@ class CreateDataSource:
             )
         name = _name(data.name)
         interval = _interval(data.sync_interval_minutes)
-        _client(self._clients, data.type)
+        if not await self._providers.configured(data.type):
+            raise ConnectorNotConfiguredError()
         now = self._clock.now()
         async with self._uow() as uow:
             kb, _ = await require_kb_access(uow, context, data.knowledge_base_id, KbAccessLevel.MANAGE)
@@ -295,11 +295,10 @@ class UpdateDataSource:
         uow: UnitOfWorkFactory,
         clock: Clock,
         vault: SecretVault,
-        clients: OAuthClients,
-        connectors: Connectors,
+        providers: SourceProviders,
         queue: JobQueue,
     ) -> None:
-        self._uow, self._clock, self._clients, self._connectors = uow, clock, clients, connectors
+        self._uow, self._clock, self._providers = uow, clock, providers
         self._queue = queue
         self._tokens = AccessTokens(uow, clock, vault)
 
@@ -374,7 +373,7 @@ class UpdateDataSource:
         return DataSourceView(source, kb_id, credentials)
 
     async def _check_folder(self, source: DataSource, folder_id: str) -> _Folder:
-        oauth, connector = provider_of(self._clients, self._connectors, source)
+        oauth, connector = await provider_of(self._providers, source)
         try:
             token = await self._tokens.get(oauth, source.id)
             item = await connector.get_item(token, folder_id)
@@ -446,9 +445,9 @@ class DisconnectDataSource:
     deleted."""
 
     def __init__(
-        self, uow: UnitOfWorkFactory, clock: Clock, vault: SecretVault, clients: OAuthClients
+        self, uow: UnitOfWorkFactory, clock: Clock, vault: SecretVault, providers: SourceProviders
     ) -> None:
-        self._uow, self._clock, self._vault, self._clients = uow, clock, vault, clients
+        self._uow, self._clock, self._vault, self._providers = uow, clock, vault, providers
 
     async def execute(self, context: SecurityContext, client: ClientInfo, source_id: UUID) -> DataSourceView:
         context.require(Permission.DATA_SOURCES_MANAGE)
@@ -458,7 +457,7 @@ class DisconnectDataSource:
             _external(source)
             disconnection = await disconnect_source_in(uow, self._vault, source, now=now)
             await uow.commit()
-        revoked = await revoke_token(self._clients.get(source.type), disconnection.token, source.id)
+        revoked = await revoke_token(await self._providers.oauth(source.type), disconnection.token, source.id)
         async with self._uow() as uow:
             await uow.audit.record(
                 by_user(
@@ -487,9 +486,15 @@ class DeleteDataSource:
         queue: JobQueue,
         clock: Clock,
         vault: SecretVault,
-        clients: OAuthClients,
+        providers: SourceProviders,
     ) -> None:
-        self._uow, self._queue, self._clock, self._vault, self._clients = uow, queue, clock, vault, clients
+        self._uow, self._queue, self._clock, self._vault, self._providers = (
+            uow,
+            queue,
+            clock,
+            vault,
+            providers,
+        )
 
     async def execute(self, context: SecurityContext, client: ClientInfo, source_id: UUID) -> int:
         context.require(Permission.DATA_SOURCES_MANAGE)
@@ -513,7 +518,7 @@ class DeleteDataSource:
                 )
             )
             await uow.commit()
-        await finish_source_deletion(deletion, self._queue, self._clients, source)
+        await finish_source_deletion(deletion, self._queue, self._providers, source)
         return len(deletion.documents)
 
 
@@ -560,10 +565,10 @@ async def delete_source_in(
 
 
 async def finish_source_deletion(
-    deletion: SourceDeletion, queue: JobQueue, clients: OAuthClients, source: DataSource
+    deletion: SourceDeletion, queue: JobQueue, providers: SourceProviders, source: DataSource
 ) -> None:
     """After the commit: revoke the token at the provider and publish the purges."""
-    await revoke_token(clients.get(source.type), deletion.token, source.id)
+    await revoke_token(await providers.oauth(source.type), deletion.token, source.id)
     for document_id in deletion.documents:
         try:
             await queue.enqueue_purge(document_id)
@@ -582,17 +587,17 @@ class StartOAuth:
         self,
         uow: UnitOfWorkFactory,
         states: OAuthStateStore,
-        clients: OAuthClients,
+        providers: SourceProviders,
         redirect_uri: str | None,
     ) -> None:
-        self._uow, self._states, self._clients, self._redirect_uri = uow, states, clients, redirect_uri
+        self._uow, self._states, self._providers, self._redirect_uri = uow, states, providers, redirect_uri
 
     async def execute(self, context: SecurityContext, client: ClientInfo, source_id: UUID) -> str:
         context.require(Permission.DATA_SOURCES_MANAGE)
         async with self._uow() as uow:
             source, _ = await _visible(uow, context, source_id, KbAccessLevel.MANAGE)
             _external(source)
-            oauth = _client(self._clients, source.type)
+            oauth = await _client(self._providers, source.type)
             if self._redirect_uri is None:
                 raise ConnectorNotConfiguredError()
             state, verifier = new_state(), new_code_verifier()
@@ -656,12 +661,12 @@ class CompleteOAuth:
         clock: Clock,
         vault: SecretVault,
         states: OAuthStateStore,
-        clients: OAuthClients,
+        providers: SourceProviders,
         redirect_uri: str | None,
         queue: JobQueue,
     ) -> None:
         self._uow, self._clock, self._vault = uow, clock, vault
-        self._states, self._clients, self._redirect_uri = states, clients, redirect_uri
+        self._states, self._providers, self._redirect_uri = states, providers, redirect_uri
         self._queue = queue
 
     async def execute(
@@ -706,7 +711,7 @@ class CompleteOAuth:
                 source, kb_id = await _visible(uow, context, source_id, KbAccessLevel.MANAGE)
             except (NotFoundError, PermissionDeniedError):
                 raise _OAuthFailedError("oauth_forbidden") from None
-            if not source.is_external or source.type not in self._clients:
+            if not source.is_external:
                 raise _OAuthFailedError("oauth_forbidden")
         return kb_id
 
@@ -716,8 +721,8 @@ class CompleteOAuth:
         async with self._uow() as uow:
             source = await uow.data_sources.get(pending.data_source_id)
         assert source is not None  # noqa: S101 - checked by _authorize
-        oauth = self._clients[source.type]
-        if self._redirect_uri is None:
+        oauth = await self._providers.oauth(source.type)
+        if oauth is None or self._redirect_uri is None:
             raise _OAuthFailedError("oauth_not_configured")
         try:
             grant = await oauth.exchange_code(
@@ -931,10 +936,9 @@ class BrowseDataSource:
         uow: UnitOfWorkFactory,
         clock: Clock,
         vault: SecretVault,
-        clients: OAuthClients,
-        connectors: Connectors,
+        providers: SourceProviders,
     ) -> None:
-        self._uow, self._clients, self._connectors = uow, clients, connectors
+        self._uow, self._providers = uow, providers
         self._tokens = AccessTokens(uow, clock, vault)
 
     async def execute(
@@ -950,7 +954,7 @@ class BrowseDataSource:
         async with self._uow() as uow:
             source, _ = await _visible(uow, context, source_id, KbAccessLevel.MANAGE)
             _external(source)
-        oauth, connector = provider_of(self._clients, self._connectors, source)
+        oauth, connector = await provider_of(self._providers, source)
         try:
             token = await self._tokens.get(oauth, source.id)
             return await connector.browse(token, parent_id, page_token=cursor)
@@ -987,11 +991,10 @@ class ValidateDataSource:
         uow: UnitOfWorkFactory,
         clock: Clock,
         vault: SecretVault,
-        clients: OAuthClients,
-        connectors: Connectors,
+        providers: SourceProviders,
         limiter: RateLimiter,
     ) -> None:
-        self._uow, self._clock, self._clients, self._connectors = uow, clock, clients, connectors
+        self._uow, self._clock, self._providers = uow, clock, providers
         self._limiter = limiter
         self._tokens = AccessTokens(uow, clock, vault)
 
@@ -1000,7 +1003,7 @@ class ValidateDataSource:
         async with self._uow() as uow:
             source, _ = await _visible(uow, context, source_id, KbAccessLevel.MANAGE)
             _external(source)
-        oauth, connector = provider_of(self._clients, self._connectors, source)
+        oauth, connector = await provider_of(self._providers, source)
         await enforce_test_limit(self._limiter)
         folder_id = source.config.get("folder_id")
         label: str | None = None

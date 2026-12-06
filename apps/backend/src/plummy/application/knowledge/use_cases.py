@@ -29,7 +29,7 @@ from plummy.application.ports import (
 )
 from plummy.application.secret_storage.vault import SecretVault
 from plummy.application.security import ClientInfo, SecurityContext
-from plummy.application.sources.ports import OAuthClients
+from plummy.application.sources.ports import SourceProviders
 from plummy.application.sources.use_cases import drop_credentials, revoke_token
 from plummy.core.ids import new_id
 from plummy.domain.ai import MAX_DIMENSIONS, EmbeddingProfileStatus
@@ -284,10 +284,10 @@ class DeleteKnowledgeBase:
         queue: JobQueue,
         clock: Clock,
         vault: SecretVault | None = None,
-        clients: OAuthClients | None = None,
+        providers: SourceProviders | None = None,
     ) -> None:
         self._uow, self._queue, self._clock = uow, queue, clock
-        self._vault, self._clients = vault, clients or {}
+        self._vault, self._providers = vault, providers
 
     async def execute(self, context: SecurityContext, client: ClientInfo, kb_id: UUID) -> DeletionResult:
         context.require(Permission.KNOWLEDGE_BASES_MANAGE)
@@ -309,7 +309,7 @@ class DeleteKnowledgeBase:
                 )
             )
             await uow.commit()
-        await finish_knowledge_base_deletion(deletion, self._queue, self._clients, kb_id)
+        await finish_knowledge_base_deletion(deletion, self._queue, self._providers, kb_id)
         return DeletionResult(len(documents), cancelled)
 
 
@@ -343,11 +343,12 @@ async def delete_knowledge_base_in(
 
 
 async def finish_knowledge_base_deletion(
-    deletion: KnowledgeBaseDeletion, queue: JobQueue, clients: OAuthClients, kb_id: UUID
+    deletion: KnowledgeBaseDeletion, queue: JobQueue, providers: SourceProviders | None, kb_id: UUID
 ) -> None:
     """After the commit: revoke the external tokens, publish the purges (the sweep covers a broker outage)."""
     for source, token in deletion.tokens:
-        await revoke_token(clients.get(source.type), token, source.id)
+        client = await providers.oauth(source.type) if providers is not None else None
+        await revoke_token(client, token, source.id)
     for document_id in deletion.documents:
         try:
             await queue.enqueue_purge(document_id)

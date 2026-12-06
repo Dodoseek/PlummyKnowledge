@@ -149,6 +149,12 @@ class MailManagedByServerError(ConflictError):
     code = "mail_managed_by_server"
 
 
+class ConnectorManagedByServerError(ConflictError):
+    """The OAuth client of this source type comes from the server configuration and cannot be changed here."""
+
+    code = "connector_managed_by_server"
+
+
 class MailTestFailedError(ApplicationError):
     """The test message was not delivered. ``reason`` is a fixed code, never the relay's answer."""
 

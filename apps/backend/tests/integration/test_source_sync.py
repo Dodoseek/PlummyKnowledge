@@ -27,7 +27,7 @@ from plummy.application.ingestion.pipeline import RunIngestionJob, RunOutcome
 from plummy.application.retrieval.context import CitationRegistry, build_chat_request, check_answer
 from plummy.application.retrieval.model import RankedChunk, RetrievalScope
 from plummy.application.sources.sync import RunSyncJob, ScheduleSyncs, SyncRunOutcome, SyncRunResult
-from plummy.composition import oauth_clients, source_connectors
+from plummy.composition import source_providers
 from plummy.infrastructure.chunking.structured import StructuredChunker
 from plummy.infrastructure.clock import SystemClock
 from plummy.infrastructure.db.engine import create_engine, create_session_factory
@@ -181,13 +181,13 @@ async def run_sync(
     settings, resources = env.harness.settings, env.harness.resources
     engine = create_engine(settings, application_name="plummy-test-worker")
     try:
+        uow = SqlAlchemyUnitOfWorkFactory(create_session_factory(engine))
         runner = RunSyncJob(
-            SqlAlchemyUnitOfWorkFactory(create_session_factory(engine)),
+            uow,
             resources.storage,
             SystemClock(),
             resources.secrets,
-            oauth_clients(settings, resources.http),
-            source_connectors(settings, resources.http, max_attempts=attempts),
+            source_providers(settings, uow, resources.secrets, resources.http, max_attempts=attempts),
             resources.jobs,
             max_bytes=max_bytes or settings.upload_max_bytes,
         )

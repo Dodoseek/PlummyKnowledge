@@ -454,7 +454,25 @@ describe('a Microsoft 365 source', () => {
     await user.selectOptions(await screen.findByRole('combobox', { name: 'Provider' }), 'Microsoft 365');
     await user.type(screen.getByRole('textbox', { name: 'Source name' }), 'Legal');
     await user.click(screen.getByRole('button', { name: 'Add source' }));
-    expect(await screen.findByText(/Microsoft 365 is not configured on this server/)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/Microsoft 365 is not set up yet\. An administrator connects it in Settings/),
+    ).toBeInTheDocument();
+    // Without the permission there is no link to the settings page.
+    expect(screen.queryByTestId('configure-connector')).toBeNull();
+  });
+
+  it('links an administrator to the external sources settings', async () => {
+    const user = userEvent.setup();
+    renderKb(
+      { ...MANAGER, permissions: [...MANAGER.permissions, 'system.connectors.manage'] },
+      { 'POST /data-sources': problem(409, 'connector_not_configured') },
+    );
+    await user.type(await screen.findByRole('textbox', { name: 'Source name' }), 'Team');
+    await user.click(screen.getByRole('button', { name: 'Add source' }));
+    expect(await screen.findByRole('link', { name: 'Set up Google Drive' })).toHaveAttribute(
+      'href',
+      '/admin/connectors',
+    );
   });
 
   it('shows the actual Graph permissions, a warning on their breadth and provider errors', async () => {

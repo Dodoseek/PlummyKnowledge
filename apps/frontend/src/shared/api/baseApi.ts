@@ -36,6 +36,7 @@ export const MESSAGES_TAG = 'Messages';
 export const DATA_SOURCES_TAG = 'DataSources';
 export const JOBS_TAG = 'Jobs';
 export const MAIL_SETTINGS_TAG = 'MailSettings';
+export const CONNECTORS_TAG = 'Connectors';
 export const USAGE_LIMITS_TAG = 'UsageLimits';
 export const USAGE_PRICES_TAG = 'UsagePrices';
 export const USAGE_STATS_TAG = 'UsageStats';
@@ -101,6 +102,7 @@ export const baseApi = createApi({
     DATA_SOURCES_TAG,
     JOBS_TAG,
     MAIL_SETTINGS_TAG,
+    CONNECTORS_TAG,
     USAGE_LIMITS_TAG,
     USAGE_PRICES_TAG,
     USAGE_STATS_TAG,

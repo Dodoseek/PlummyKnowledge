@@ -25,7 +25,7 @@ import {
 import type { SerializedError } from '@reduxjs/toolkit';
 import type { FetchBaseQueryError } from '@reduxjs/toolkit/query';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { useSearchParams } from 'react-router';
+import { Link as RouterLink, useSearchParams } from 'react-router';
 
 import { useAppDispatch } from '../../app/store/hooks';
 import { baseApi } from '../../shared/api/baseApi';
@@ -175,6 +175,8 @@ function OAuthNotice({ sources }: { sources: DataSource[] }) {
 function AddSourceForm({ kbId }: { kbId: string }) {
   const { t } = useI18n();
   const [createSource, state] = useCreateSourceMutation();
+  // Only a hint: the settings page and the API check the permission again.
+  const canConfigure = useHasPermission(PERMISSIONS.systemConnectorsManage);
   const [name, setName] = useState('');
   const [type, setType] = useState<ExternalType>('google_drive');
   const onSubmit = async (event: FormEvent) => {
@@ -221,6 +223,19 @@ function AddSourceForm({ kbId }: { kbId: string }) {
           </Button>
         </HStack>
         <ErrorNotice error={state.error} provider={providerOf(type, t)} title={t('sources.notAdded')} />
+        {canConfigure &&
+          state.error !== undefined &&
+          toApiError(state.error).code === 'connector_not_configured' && (
+            <Button
+              as={RouterLink}
+              to="/admin/connectors"
+              variant="secondary"
+              alignSelf="flex-start"
+              data-testid="configure-connector"
+            >
+              {t('sources.configureConnector', { service: providerOf(type, t).service })}
+            </Button>
+          )}
       </Stack>
     </form>
   );

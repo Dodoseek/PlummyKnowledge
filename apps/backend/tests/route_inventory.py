@@ -189,6 +189,10 @@ ROUTES: dict[tuple[str, str], Rule] = {
     ("GET", "/mail/settings"): perm(P.SYSTEM_MAIL_MANAGE),
     ("PUT", "/mail/settings"): perm(P.SYSTEM_MAIL_MANAGE),
     ("POST", "/mail/test"): perm(P.SYSTEM_MAIL_MANAGE),
+    # OAuth clients of the connectors (ADR-034 §2): a change also needs the administrator's password.
+    ("GET", "/connectors"): perm(P.SYSTEM_CONNECTORS_MANAGE),
+    ("PUT", "/connectors/{connector_type}"): perm(P.SYSTEM_CONNECTORS_MANAGE),
+    ("POST", "/connectors/{connector_type}/delete"): perm(P.SYSTEM_CONNECTORS_MANAGE),
     # AI usage and costs (ADR-031 §7): reading with usage.read, the price list changed with providers.manage.
     ("GET", "/usage/prices"): perm(P.USAGE_READ),
     ("POST", "/usage/prices"): perm(P.PROVIDERS_MANAGE),

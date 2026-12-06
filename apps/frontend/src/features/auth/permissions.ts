@@ -35,6 +35,7 @@ export const PERMISSIONS = {
   assistantsManage: 'assistants.manage',
   auditRead: 'audit.read',
   systemMailManage: 'system.mail.manage',
+  systemConnectorsManage: 'system.connectors.manage',
   usageRead: 'usage.read',
   chatUse: 'chat.use',
 } as const;

@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import timedelta
 
 from plummy.application.security import SecurityContext
+from plummy.application.sources.ports import SourceProviders
 from plummy.domain.identity import Permission
+from plummy.domain.knowledge import DataSourceType
 
 
 @dataclass(frozen=True, slots=True)
@@ -74,9 +76,16 @@ class InstanceSettingsView:
 
 
 class GetInstanceSettings:
-    def __init__(self, view: InstanceSettingsView) -> None:
-        self._view = view
+    def __init__(self, view: InstanceSettingsView, providers: SourceProviders | None = None) -> None:
+        self._view, self._providers = view, providers
 
     async def execute(self, context: SecurityContext) -> InstanceSettingsView:
         context.require(Permission.SYSTEM_SETTINGS_READ)
-        return self._view
+        if self._providers is None:
+            return self._view
+        # The connectors may be configured on the settings page since the start (ADR-034).
+        return replace(
+            self._view,
+            google_drive_configured=await self._providers.configured(DataSourceType.GOOGLE_DRIVE),
+            microsoft_365_configured=await self._providers.configured(DataSourceType.MICROSOFT_365),
+        )

@@ -140,9 +140,6 @@ class OAuthClient(Protocol):
         ...
 
 
-OAuthClients = Mapping[DataSourceType, OAuthClient]  # configured providers only
-
-
 @dataclass(frozen=True, slots=True)
 class PendingAuthorization:
     """Server-side state of one OAuth start, keyed by the hash of ``state`` (ADR-020 §1)."""
@@ -297,4 +294,43 @@ class DataSourceConnector(Protocol):
         ...
 
 
-Connectors = Mapping[DataSourceType, DataSourceConnector]  # configured providers only
+# --- where the clients come from (ADR-034) ---------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class OAuthClientConfig:
+    """The OAuth client of one source type: from the server configuration or the settings page.
+
+    ``tenant_id`` is the Microsoft 365 directory, ``None`` for other types; ``client_secret`` is in memory
+    only.
+    """
+
+    source_type: DataSourceType
+    client_id: str
+    client_secret: SecretValue
+    tenant_id: str | None = None
+
+
+class SourceProviderFactory(Protocol):
+    """Builds the adapters of a source type for one client (fixed provider addresses, ADR-034 §1)."""
+
+    def oauth_client(self, config: OAuthClientConfig) -> OAuthClient: ...
+
+    def connector(self, config: OAuthClientConfig) -> DataSourceConnector: ...
+
+
+class SourceProviders(Protocol):
+    """The adapters of the configured source types, resolved on every call: the settings may change while the
+    process runs (ADR-034 §1). ``None``: the type is not configured."""
+
+    async def oauth(self, source_type: DataSourceType) -> OAuthClient | None:
+        """The OAuth client; also without ``PUBLIC_URL`` (revocation needs no redirect URI)."""
+        ...
+
+    async def connector(self, source_type: DataSourceType) -> DataSourceConnector | None:
+        """The API adapter; ``None`` also without ``PUBLIC_URL`` (the connector is not configured)."""
+        ...
+
+    async def configured(self, source_type: DataSourceType) -> bool:
+        """A client and ``PUBLIC_URL``; reads the settings without decrypting the secret."""
+        ...

@@ -1,7 +1,7 @@
 """Permission catalog and system roles (SECURITY_MODEL.md §3, ADR-012).
 
-The database copy is seeded by migrations ``0003``, ``0021`` (``system.mail.manage``) and ``0024``
-(``usage.read``); a test keeps both in sync.
+The database copy is seeded by migrations ``0003``, ``0021`` (``system.mail.manage``), ``0024``
+(``usage.read``) and ``0029`` (``system.connectors.manage``); a test keeps both in sync.
 """
 
 from __future__ import annotations
@@ -12,6 +12,7 @@ from enum import StrEnum
 class Permission(StrEnum):
     SYSTEM_SETTINGS_READ = "system.settings.read"
     SYSTEM_MAIL_MANAGE = "system.mail.manage"  # ADR-028 §2
+    SYSTEM_CONNECTORS_MANAGE = "system.connectors.manage"  # ADR-034 §2
     SETTINGS_MANAGE = "settings.manage"
     USERS_READ = "users.read"
     USERS_MANAGE = "users.manage"

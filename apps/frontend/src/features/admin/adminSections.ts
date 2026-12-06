@@ -76,6 +76,12 @@ export const ADMIN_SECTIONS: AdminSection[] = [
     description: 'admin.section.mail.description',
     permission: PERMISSIONS.systemMailManage,
   },
+  {
+    path: '/admin/connectors',
+    title: 'admin.section.connectors.title',
+    description: 'admin.section.connectors.description',
+    permission: PERMISSIONS.systemConnectorsManage,
+  },
 ];
 
 export function allowedAdminSections(permissions: readonly string[]): AdminSection[] {

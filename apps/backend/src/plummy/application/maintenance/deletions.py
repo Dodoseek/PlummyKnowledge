@@ -26,7 +26,7 @@ from plummy.application.errors import LastAdministratorError
 from plummy.application.knowledge.use_cases import delete_knowledge_base_in, finish_knowledge_base_deletion
 from plummy.application.ports import Clock, JobQueue, JobQueueUnavailableError, UnitOfWorkFactory
 from plummy.application.secret_storage.vault import SecretVault
-from plummy.application.sources.ports import OAuthClients
+from plummy.application.sources.ports import SourceProviders
 from plummy.application.sources.use_cases import (
     delete_source_in,
     disconnect_source_in,
@@ -205,10 +205,10 @@ class ReapplyDeletions:
         queue: JobQueue,
         clock: Clock,
         vault: SecretVault,
-        clients: OAuthClients,
+        providers: SourceProviders,
     ) -> None:
         self._uow, self._queue, self._clock = uow, queue, clock
-        self._vault, self._clients = vault, clients
+        self._vault, self._providers = vault, providers
 
     async def execute(self, export: DeletionExport) -> ReapplyReport:
         report = ReapplyReport()
@@ -267,7 +267,7 @@ class ReapplyDeletions:
             deletion = await delete_knowledge_base_in(uow, kb, self._vault, now=now)
             await uow.audit.record(self._audit(item))
             await uow.commit()
-        await finish_knowledge_base_deletion(deletion, self._queue, self._clients, kb.id)
+        await finish_knowledge_base_deletion(deletion, self._queue, self._providers, kb.id)
         return "applied"
 
     async def _disconnect(self, item: Deletion) -> str:
@@ -285,7 +285,7 @@ class ReapplyDeletions:
             await uow.audit.record(self._audit(item))
             await uow.commit()
         # Most likely revoked already by the original disconnect; a second attempt is harmless.
-        await revoke_token(self._clients.get(source.type), disconnection.token, source.id)
+        await revoke_token(await self._providers.oauth(source.type), disconnection.token, source.id)
         return "applied"
 
     async def _data_source(self, item: Deletion) -> str:
@@ -297,7 +297,7 @@ class ReapplyDeletions:
             deletion = await delete_source_in(uow, self._vault, source, now=now)
             await uow.audit.record(self._audit(item))
             await uow.commit()
-        await finish_source_deletion(deletion, self._queue, self._clients, source)
+        await finish_source_deletion(deletion, self._queue, self._providers, source)
         return "applied"
 
     async def _conversation(self, item: Deletion) -> str:

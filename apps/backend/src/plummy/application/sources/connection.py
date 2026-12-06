@@ -18,10 +18,9 @@ from plummy.application.secret_storage.vault import SecretVault
 from plummy.application.sources.ports import (
     ConnectorAuthRevokedError,
     ConnectorError,
-    Connectors,
     DataSourceConnector,
     OAuthClient,
-    OAuthClients,
+    SourceProviders,
 )
 from plummy.domain.knowledge import DataSource, DataSourceStatus
 from plummy.domain.secrets import SecretValue
@@ -48,7 +47,7 @@ class SourceAuthRevokedError(ConflictError):
 
 
 class ConnectorNotConfiguredError(ConflictError):
-    """The OAuth client of this source type is not configured on the server (Instance Settings)."""
+    """The OAuth client of this source type is not configured (server configuration or settings page)."""
 
     code = "connector_not_configured"
 
@@ -77,10 +76,10 @@ def connector_failure(error: ConnectorError) -> ApplicationError:
     return ConnectorCallFailedError(error)
 
 
-def provider_of(
-    clients: OAuthClients, connectors: Connectors, source: DataSource
+async def provider_of(
+    providers: SourceProviders, source: DataSource
 ) -> tuple[OAuthClient, DataSourceConnector]:
-    oauth, connector = clients.get(source.type), connectors.get(source.type)
+    oauth, connector = await providers.oauth(source.type), await providers.connector(source.type)
     if oauth is None or connector is None:
         raise ConnectorNotConfiguredError()
     return oauth, connector

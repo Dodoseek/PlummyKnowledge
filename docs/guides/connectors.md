@@ -11,9 +11,22 @@ Both connectors need an OAuth application registered by you. The redirect URI is
 <PUBLIC_URL>/api/v1/data-sources/oauth/callback
 ```
 
-## Client secrets
+## Setting up the client in the interface
 
-Client IDs go into `deploy/prod/.env`; client secrets are files passed to `backend` and `worker` with an override,
+The usual way needs no access to the server. An administrator opens **Settings → External sources**
+(`/admin/connectors`, permission `system.connectors.manage`), registers the application at the provider using the
+redirect URI and the steps shown there, and pastes the client ID, the client secret and, for Microsoft 365, the
+tenant. The administrator's own password confirms the change. The secret is stored encrypted (it needs the key
+ring, `SECRETS_KEYRING_FILE`) and is never shown again. The change applies at once, without a restart.
+
+- Leave the secret empty to keep the stored one; a new client ID or tenant needs its secret.
+- A new client ID or tenant, or removing the client, disconnects every source of that type: connect them again.
+  A new secret for the same client (rotation) keeps them connected.
+- A client set in the server configuration (below) wins for its type and is only shown on the page.
+
+## Client in the server configuration
+
+Instead of the page, the operator can fix the client in the configuration. Client IDs go into `deploy/prod/.env`; client secrets are files passed to `backend` and `worker` with an override,
 for example `compose.connectors.yaml`:
 
 ```yaml
@@ -45,7 +58,8 @@ as configured, with the redirect URI it expects.
    - **External**: the `drive.readonly` scope is restricted. Until the app is verified, only test users can
      connect, and their refresh tokens expire after 7 days.
 2. Create an OAuth client of type **Web application** with the redirect URI above.
-3. Set `GOOGLE_OAUTH_CLIENT_ID` in `.env`, save the client secret as described above and restart.
+3. Enter the client ID and secret in **Settings → External sources**, or set `GOOGLE_OAUTH_CLIENT_ID` in `.env`,
+   save the client secret as described above and restart.
 
 ## Microsoft 365
 
@@ -53,8 +67,9 @@ as configured, with the redirect URI it expects.
    above, and create a client secret.
 2. Add Microsoft Graph **delegated** permissions `Files.Read.All`, `Sites.Read.All`, `User.Read` and
    `offline_access`, then **Grant admin consent**.
-3. Set `MICROSOFT_OAUTH_TENANT_ID` (the tenant GUID or domain; `common`, `organizations` and `consumers` are
-   refused) and `MICROSOFT_OAUTH_CLIENT_ID` in `.env`, save the client secret and restart.
+3. Enter the client ID, the tenant (GUID or domain; `common`, `organizations` and `consumers` are refused) and the
+   secret in **Settings → External sources**, or set `MICROSOFT_OAUTH_TENANT_ID` and `MICROSOFT_OAUTH_CLIENT_ID` in
+   `.env`, save the client secret as described above and restart.
 
 Entra client secrets expire: renew yours before that date, or token refresh stops working.
 

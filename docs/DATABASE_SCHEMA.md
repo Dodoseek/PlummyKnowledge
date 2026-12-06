@@ -87,7 +87,7 @@ erDiagram
 | Knowledge | `knowledge_bases`, `knowledge_base_access`, `assistants`, `assistant_knowledge_bases`, `data_sources`, `data_source_credentials`, `knowledge_base_sources`, `documents`, `document_versions`, `document_chunks`, `embeddings` |
 | Chat | `conversations`, `messages`, `message_citations`, `generation_runs` |
 | Jobs / audit | `ingestion_jobs`, `sync_jobs`, `audit_logs`; Фаза 17 — `ai_usage_events` и таблицы учёта стоимости (§7.4) |
-| Система ([ADR-006](adr/0006-initial-setup-and-system-configuration.md), [ADR-028](adr/0028-setup-wizard-and-mail-settings.md)) | `instance_state`, `application_settings` (§3.1), `mail_settings` (§3.7) |
+| Система ([ADR-006](adr/0006-initial-setup-and-system-configuration.md), [ADR-028](adr/0028-setup-wizard-and-mail-settings.md)) | `instance_state`, `application_settings` (§3.1), `mail_settings` (§3.7), `connector_settings` (§5.5a, [ADR-034](adr/0034-connector-oauth-clients-in-database.md)) |
 | Служебные **[Proposed]** | `idempotency_keys` (§10) |
 
 **Термины.** *Document Source* ([ADR-008](adr/0008-unified-document-ingestion.md)) — это сущность `DataSource`
@@ -490,6 +490,20 @@ credentials удаляются немедленно; строки `knowledge_bas
 | `connected_by` | `uuid` | Кто подключил; FK `SET NULL` |
 | `created_at`, `updated_at` | `timestamptz` | |
 
+### 5.5a `connector_settings` ([ADR-034](adr/0034-connector-oauth-clients-in-database.md)) — реализовано, `0029`
+
+OAuth-клиент коннектора, введённый на странице «Настройки → Внешние источники»; одна строка на тип источника.
+Переменные `GOOGLE_OAUTH_*` / `MICROSOFT_OAUTH_*` главнее строки своего типа.
+
+| Колонка | Тип | Описание |
+|---|---|---|
+| `source_type` | `text` | PK; `google_drive` \| `microsoft_365` |
+| `client_id` | `text` | 1–256 символов |
+| `tenant_id` | `text` | Только `microsoft_365` и для него обязателен: `(source_type = 'microsoft_365') = (tenant_id IS NOT NULL)` |
+| `client_secret_id` | `uuid` | FK `secret_references` (вид `oauth_client_secret`) `RESTRICT`, `UNIQUE` |
+| `updated_at` | `timestamptz` | |
+| `updated_by` | `uuid` | FK `users` `SET NULL` |
+
 ### 5.6 `knowledge_base_sources` (§5) — реализовано, `0009`
 
 `knowledge_base_id`, `data_source_id`, `created_at`; PK `(knowledge_base_id, data_source_id)`;
@@ -871,7 +885,8 @@ Blueprint требует **определить** lifecycle и сроки; ко�
   (`user_identities`, `sessions.auth_method`, причина отзыва `identity_unlinked`, ADR-026), `0019`
   (`password_reset_tokens`, причина отзыва `password_reset`, ADR-027), `0020` (`users.locale`, ADR-029), `0021`
   (`mail_settings`, `application_settings`, колонки мастера в `instance_state`, вид секрета `smtp_password`, право
-  `system.mail.manage` администратору, ADR-028), `0022` (`instance_state.setup_admin_locale`, ADR-029).
+  `system.mail.manage` администратору, ADR-028), `0022` (`instance_state.setup_admin_locale`, ADR-029), `0029`
+  (`connector_settings`, право `system.connectors.manage` администратору, ADR-034).
 
 ## 10. Открытые вопросы
 

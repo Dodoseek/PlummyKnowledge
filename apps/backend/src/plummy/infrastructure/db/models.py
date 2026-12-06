@@ -141,6 +141,29 @@ class MailSettingsModel(Base):
     )
 
 
+class ConnectorSettingsModel(Base):
+    """The OAuth client of one connector typed on the settings page (ADR-034 §1)."""
+
+    __tablename__ = "connector_settings"
+    __table_args__ = (
+        CheckConstraint("source_type IN ('google_drive', 'microsoft_365')", name="source_type"),
+        CheckConstraint("(source_type = 'microsoft_365') = (tenant_id IS NOT NULL)", name="tenant"),
+        CheckConstraint("char_length(client_id) BETWEEN 1 AND 256", name="client_id_length"),
+        UniqueConstraint("client_secret_id"),
+    )
+
+    source_type: Mapped[str] = mapped_column(Text(), primary_key=True)
+    client_id: Mapped[str] = mapped_column(Text(), nullable=False)
+    tenant_id: Mapped[str | None] = mapped_column(Text(), nullable=True)
+    client_secret_id: Mapped[UUID] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("secret_references.id", ondelete="RESTRICT"), nullable=False
+    )
+    updated_at: Mapped[datetime] = _ts(nullable=False, default_now=True)
+    updated_by: Mapped[UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+
+
 class ApplicationSettingsModel(Base):
     """Application Settings (ADR-006 §2): one typed, versioned ``jsonb`` document."""
 

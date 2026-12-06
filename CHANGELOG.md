@@ -12,6 +12,16 @@ separately.
 
 ### Added
 
+- External sources are set up in the interface (ADR-034): **Settings → External sources** (`/admin/connectors`,
+  new permission `system.connectors.manage`, Administrator only) takes the OAuth client of Google Drive and the
+  Entra ID application of Microsoft 365 with step-by-step instructions and the redirect URI to register; no server
+  access or restart is needed. The administrator's password confirms a change; the client secret is stored
+  encrypted (key ring required) and never returned. A new client ID or tenant, or removing the client, disconnects
+  the sources of that type (connect them again); a new secret alone keeps them. `GOOGLE_OAUTH_*` and
+  `MICROSOFT_OAUTH_*` still work and win over the page. New endpoints `GET /api/v1/connectors`,
+  `PUT /api/v1/connectors/{type}`, `POST /api/v1/connectors/{type}/delete`, audit events
+  `connectors.settings_updated` and `connectors.settings_deleted`, migration `0029`. A knowledge base page now
+  explains where a missing connector is set up and links administrators there.
 - A "Knowledge bases" card on the settings page (`/admin`) for people with `knowledge_bases.manage`; it opens
   the knowledge base list.
 - "Open PDF at page N" in the source viewer and the chat's source panel (ADR-032): a cited passage of a PDF opens

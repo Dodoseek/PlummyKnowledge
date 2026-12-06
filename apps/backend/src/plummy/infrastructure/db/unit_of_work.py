@@ -29,6 +29,7 @@ from plummy.application.ports import (
     ChunkRepository,
     ChunkSearch,
     ChunkToEmbed,
+    ConnectorSettingsRepository,
     ConversationRepository,
     DataSourceRepository,
     DocumentQuery,
@@ -157,7 +158,11 @@ from plummy.infrastructure.db.models import (
 )
 from plummy.infrastructure.db.paging import paginate
 from plummy.infrastructure.db.retrieval import SqlChunkSearch
-from plummy.infrastructure.db.sources import SqlSourceCredentialRepository, SqlSyncJobRepository
+from plummy.infrastructure.db.sources import (
+    SqlConnectorSettingsRepository,
+    SqlSourceCredentialRepository,
+    SqlSyncJobRepository,
+)
 from plummy.infrastructure.db.types import Vector, vector_literal
 from plummy.infrastructure.db.usage_limits import SqlNotificationRepository, SqlUsageLimitRepository
 from plummy.infrastructure.db.usage_repository import SqlUsageRepository
@@ -2910,6 +2915,7 @@ class SqlAlchemyUnitOfWork:
     identities: IdentityRepository
     instance: InstanceStateRepository
     mail_settings: MailSettingsRepository
+    connector_settings: ConnectorSettingsRepository
     application_settings: ApplicationSettingsRepository
     secrets: SecretRepository
     providers: ProviderRepository
@@ -2949,6 +2955,7 @@ class SqlAlchemyUnitOfWork:
         self.identities = SqlIdentityRepository(session)
         self.instance = SqlInstanceStateRepository(session)
         self.mail_settings = SqlMailSettingsRepository(session)
+        self.connector_settings = SqlConnectorSettingsRepository(session)
         self.application_settings = SqlApplicationSettingsRepository(session)
         self.secrets = SqlSecretRepository(session)
         self.providers = SqlProviderRepository(session)

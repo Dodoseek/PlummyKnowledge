@@ -23,7 +23,7 @@ from plummy.application.sources.ports import (
     ConnectorTransientError,
     OAuthExchangeError,
 )
-from plummy.composition import load_config, oauth_clients
+from plummy.composition import load_config, server_oauth_clients
 from plummy.core.config import ConfigurationError, load_settings
 from plummy.core.instance_config import build_egress_policy, parse_instance_config
 from plummy.domain.knowledge import DataSourceType
@@ -106,9 +106,7 @@ def test_a_single_tenant_is_accepted_and_the_secret_stays_hidden(tenant: str) ->
 def test_not_configured_without_the_values() -> None:
     settings = make_settings()
     assert not settings.microsoft_365_configured
-    assert DataSourceType.MICROSOFT_365 not in oauth_clients(
-        settings, SafeHttpClient(build_egress_policy(parse_instance_config(b"")))
-    )
+    assert DataSourceType.MICROSOFT_365 not in server_oauth_clients(settings)
 
 
 def test_the_secret_can_come_from_a_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

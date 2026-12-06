@@ -110,6 +110,7 @@ async def test_identity_tables_are_created(migrator: Migrator, database_url: str
         "assistant_knowledge_bases",
         "assistants",
         "audit_logs",
+        "connector_settings",
         "conversations",
         "data_source_credentials",
         "data_sources",

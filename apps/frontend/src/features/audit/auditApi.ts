@@ -96,6 +96,8 @@ export const AUDIT_ACTIONS = [
   'mail.tested',
   'mail.sent',
   'mail.failed',
+  'connectors.settings_updated',
+  'connectors.settings_deleted',
   'network.egress.denied',
   'secrets.rotated',
   'setup.token_issued',

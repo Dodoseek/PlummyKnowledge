@@ -95,6 +95,8 @@ injection; скомпрометированный внешний провайд�
 |---|---|
 | `system.settings.read` | Просмотр Instance Settings без секретов. Изменение Instance Settings через API не предусмотрено ([ADR-006](adr/0006-initial-setup-and-system-configuration.md)) |
 | `settings.manage` | Application Settings (в пределах instance policy) |
+| `system.mail.manage` | Настройки исходящей почты в БД ([ADR-028](adr/0028-setup-wizard-and-mail-settings.md) §2; миграция `0021`) |
+| `system.connectors.manage` | OAuth-клиенты коннекторов в БД, «Настройки → Внешние источники» ([ADR-034](adr/0034-connector-oauth-clients-in-database.md) §2; миграция `0029`) |
 | `users.read` / `users.manage` | Просмотр / управление пользователями |
 | `groups.read` / `groups.manage` | Просмотр / управление группами |
 | `roles.read` / `roles.assign` | Просмотр ролей / назначение ролей (пользовательские роли — не в 0.1.0) |
@@ -113,6 +115,7 @@ injection; скомпрометированный внешний провайд�
 | Permission | Administrator | Knowledge Manager | Member | Auditor |
 |---|:-:|:-:|:-:|:-:|
 | `system.settings.read`, `settings.manage` | ✓ | | | |
+| `system.mail.manage`, `system.connectors.manage` | ✓ | | | |
 | `users.*`, `groups.*` | ✓ | `read` | | |
 | `roles.read`, `roles.assign` | ✓ | | | |
 | `providers.read` | ✓ | ✓ | | |
@@ -353,6 +356,14 @@ review как изменения кода.
   пароль администратора (лимиты входа); смена host, port, security или username требует пароль relay заново —
   иначе сессия администратора могла бы отправить сохранённый пароль на чужой сервер. Аудит `mail.settings_updated`
   (host, port, security, есть ли аутентификация — без учётной записи и адреса отправителя), `mail.tested`.
+- **OAuth-клиенты коннекторов в БД** ([ADR-034](adr/0034-connector-oauth-clients-in-database.md)): действуют для
+  типа, только если нет `GOOGLE_OAUTH_*` / `MICROSOFT_OAUTH_*`. Изменение — право `system.connectors.manage` (только
+  Administrator) **и** текущий пароль администратора (лимиты входа); секрет клиента шифруется (ADR-016), write-only,
+  не попадает в лог и audit. Новый client ID или tenant и удаление клиента отзывают подключения источников этого
+  типа (старые refresh token новому клиенту не достаются): подменивший клиента не получает доступ к уже подключённым
+  данным без повторного подключения. Адреса провайдеров и redirect URI из интерфейса не задаются. Аудит
+  `connectors.settings_updated` / `connectors.settings_deleted` (тип, сменился ли клиент, число отозванных
+  подключений).
 - Все письма отправляет отдельный `worker-mail` (только очередь `mail`); параметры задачи — идентификаторы и
   канонические адреса, без токенов и кодов (`argsrepr` скрыт). Приглашение: токен активации выпускает worker в
   момент отправки, прежняя ссылка перестаёт действовать. Смена email: уведомление на прежний адрес без ссылок.

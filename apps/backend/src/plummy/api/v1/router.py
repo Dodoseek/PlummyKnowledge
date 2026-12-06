@@ -6,6 +6,7 @@ from plummy.api.v1.audit.router import router as audit_router
 from plummy.api.v1.auth.oidc import router as oidc_router
 from plummy.api.v1.auth.router import router as auth_router
 from plummy.api.v1.chat.router import router as chat_router
+from plummy.api.v1.connectors.router import router as connectors_router
 from plummy.api.v1.conversations.router import router as conversations_router
 from plummy.api.v1.data_sources.router import router as data_sources_router
 from plummy.api.v1.documents.router import router as documents_router
@@ -47,6 +48,7 @@ router.include_router(jobs_router)
 router.include_router(audit_router)
 router.include_router(system_router)
 router.include_router(mail_router)
+router.include_router(connectors_router)
 router.include_router(usage_router)
 router.include_router(usage_stats_router)
 router.include_router(my_usage_router)

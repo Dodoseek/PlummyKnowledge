@@ -667,7 +667,8 @@ Document Source типа `upload` создаётся и удаляется вм�
 
 Уточнения [ADR-020](adr/0020-google-drive-connector.md): `POST` принимает `{type, name, knowledge_base_id}` и требует
 ещё доступ `manage` к KB (источник принадлежит одной KB); видимость источника — `data_sources.read` + доступ `read` к его
-KB, иначе `404`; без OAuth client в Instance Settings — `409 connector_not_configured`; второй sync при активном —
+KB, иначе `404`; без OAuth client (конфигурация сервера или «Настройки → Внешние источники», §2.20) —
+`409 connector_not_configured`; второй sync при активном —
 `409 sync_in_progress`; callback всегда отвечает `303` на `/knowledge-bases/{kb_id}?source={id}&oauth=connected|failed`.
 
 Карточка источника (`GET`, ответы `POST`/`PATCH`, элементы списка с cursor-пагинацией
@@ -733,7 +734,7 @@ KB, иначе `404`; без OAuth client в Instance Settings — `409 connecto
   на `/knowledge-bases`; адрес строится сервером, параметры запроса в него не копируются.
 
 Уточнения [ADR-021](adr/0021-microsoft-365-connector.md) для `type = microsoft_365` (с шага 10.1): без
-`MICROSOFT_OAUTH_*` — `409 connector_not_configured`; `browse` без `parent_id` возвращает OneDrive учётной записи
+клиента (`MICROSOFT_OAUTH_*` или §2.20) — `409 connector_not_configured`; `browse` без `parent_id` возвращает OneDrive учётной записи
 (`kind = drive`) и сайты (`kind = site`, первые 100), `parent_id` сайта — его библиотеки (`drive`), библиотеки или
 папки — вложенные папки (`folder`); ID записей непрозрачны (`site:…`, `drive:…`, `item:…`). `PATCH {"folder_id"}`
 принимает ID записи `drive` или `folder` (сайт — `422 not_a_folder`, ID длиннее 512 — `string_too_long`);
@@ -1170,7 +1171,7 @@ Endpoints для **изменения** Instance Settings и allowlist **не с
 
 `secrets` — состояние key ring ([ADR-016](adr/0016-secret-encryption.md)) без значений ключей; `network.allowlist` —
 записи `[[network.allowlist]]` из `CONFIG_FILE` ([ADR-007](adr/0007-network-access-and-local-llm.md)), пустой
-список по умолчанию. `connectors.google_drive` — задан ли OAuth client (`GOOGLE_OAUTH_CLIENT_ID` и секрет) и
+список по умолчанию. `connectors.google_drive` — задан ли OAuth client (`GOOGLE_OAUTH_CLIENT_ID` и секрет или страница настроек, §2.20) и
 redirect URI для регистрации в Google Cloud ([ADR-020](adr/0020-google-drive-connector.md)); секрет не возвращается.
 `connectors.microsoft_365` — то же для приложения Entra ID (`MICROSOFT_OAUTH_TENANT_ID`, `MICROSOFT_OAUTH_CLIENT_ID`
 и секрет, [ADR-021](adr/0021-microsoft-365-connector.md)); redirect URI общий, ни секрет, ни tenant не возвращаются.
@@ -1375,6 +1376,46 @@ UTC) сравнивается с **оценкой** стоимости в реа
 `{ "provider_id", "failures", "error_code" }` (после 3 неудачных синхронизаций подряд). Уведомления хранятся 90 дней.
 
 ---
+
+### 2.20 `connectors` — OAuth-клиенты внешних источников ([ADR-034](adr/0034-connector-oauth-clients-in-database.md) §2) — реализовано
+
+| Метод | Путь | Назначение | Permission | Scope | Idem | Audit | RL |
+|---|---|---|---|---|---|---|---|
+| GET | `/api/v1/connectors` | Состояние клиента каждого типа (без секрета) | `system.connectors.manage` | auth | — | — | general |
+| PUT | `/api/v1/connectors/{type}` | Сохранить клиента в БД, с паролем администратора | `system.connectors.manage` | auth | — | `connectors.settings_updated` | login |
+| POST | `/api/v1/connectors/{type}/delete` | Удалить клиента и его секрет, с паролем администратора | `system.connectors.manage` | auth | — | `connectors.settings_deleted` | login |
+
+`{type}` — `google_drive` | `microsoft_365` (иное — `422`). **`ConnectorSettings`** (элемент `items` списка и ответ
+`PUT`/`delete`):
+
+```json
+{
+  "type": "google_drive",
+  "source": "server" | "database" | null,
+  "configured": true,
+  "client_id": "123-abc.apps.googleusercontent.com",
+  "tenant_id": null,
+  "client_secret_configured": true,
+  "redirect_uri": "https://kb.example.com/api/v1/data-sources/oauth/callback" | null,
+  "public_url_configured": true,
+  "updated_at": "…" | null
+}
+```
+
+`source: "server"` — клиент задан переменными `GOOGLE_OAUTH_*` / `MICROSOFT_OAUTH_*` (главнее, изменения →
+`409 connector_managed_by_server`); `null` — не настроен. `configured` требует ещё `PUBLIC_URL`. Секрет клиента не
+возвращается никогда.
+
+- `PUT` — `{ "client_id", "tenant_id"?, "client_secret"?, "current_password" }`. `client_id` — 1–256 символов
+  `[A-Za-z0-9._~:@+/=-]` (`422 invalid_client_id`); `tenant_id` обязателен для `microsoft_365` (`422 tenant_required`)
+  и проверяется как `MICROSOFT_OAUTH_TENANT_ID` (`422 invalid_tenant`), для `google_drive` запрещён
+  (`422 tenant_not_allowed`). Пустой или отсутствующий `client_secret` оставляет сохранённый, но для нового клиента или
+  tenant обязателен (`422 client_secret_required`). Без key ring — `503 secrets_not_configured`.
+- `POST …/delete` — `{ "current_password" }`; без сохранённого клиента — `404`.
+- Неверный `current_password` — `422 invalid_current_password` (лимит `login` на email, audit `denied`);
+  администратор без пароля (только SSO) — `409 password_not_set`.
+- Новый `client_id` или `tenant_id` и удаление отзывают подключения источников этого типа: учётные данные `revoked`,
+  источник `error` с `connector_auth_revoked` (подключить заново). Замена только секрета подключения сохраняет.
 
 ## 3. Chat streaming — SSE (§5, §6)
 

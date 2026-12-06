@@ -83,6 +83,12 @@ BODIES: dict[tuple[str, str], dict[str, Any]] = {
         "current_password": "not the password 1",
     },
     ("POST", "/mail/test"): {"send_to": "matrix@example.com"},
+    ("PUT", "/connectors/{connector_type}"): {
+        "client_id": "matrix.apps.example",
+        "client_secret": "matrix-secret",
+        "current_password": "not the password 1",
+    },
+    ("POST", "/connectors/{connector_type}/delete"): {"current_password": "not the password 1"},
     ("PUT", "/providers/{provider_id}/billing"): {"enabled": True},
     ("POST", "/usage/prices"): {"provider_type": "openai", "model_id": "matrix", "input_per_mtok": "1"},
     ("PATCH", "/usage/prices/{price_id}"): {"input_per_mtok": "1"},
@@ -100,7 +106,8 @@ def concrete(path: str, **values: str) -> str:
 
     def fill(match: re.Match[str]) -> str:
         name = match.group(1)
-        return values.get(name, "ingestion" if name == "job_type" else MISSING)
+        defaults = {"job_type": "ingestion", "connector_type": "google_drive"}
+        return values.get(name, defaults.get(name, MISSING))
 
     return V1 + re.sub(r"\{(\w+)\}", fill, path)
 

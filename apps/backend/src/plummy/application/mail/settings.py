@@ -19,15 +19,13 @@ from datetime import datetime
 from typing import Final
 from uuid import UUID
 
-from plummy.application.audit import by_user
+from plummy.application.auth.reauthenticate import reauthenticate
 from plummy.application.auth.throttle import AttemptThrottle
 from plummy.application.errors import (
-    AuthenticationRequiredError,
     InvalidInputError,
     MailManagedByServerError,
     MailNotConfiguredError,
     MailTestFailedError,
-    PasswordNotSetError,
 )
 from plummy.application.mail.templates import relay_check_message
 from plummy.application.ports import (
@@ -45,7 +43,7 @@ from plummy.application.security import ClientInfo, SecurityContext
 from plummy.application.setup.validation import validate_email
 from plummy.core.mail import HOST_RULE, SENDER_RULE, normalize_relay_host, normalize_sender
 from plummy.domain.audit import ActorType, AuditAction, AuditEntry, AuditOutcome
-from plummy.domain.identity import Permission, UserStatus
+from plummy.domain.identity import Permission
 from plummy.domain.mail import MailSecurity, MailSettings, MailSettingsSource
 from plummy.domain.secrets import SecretKind
 
@@ -356,7 +354,15 @@ class UpdateMailSettings:
         if self._mail.managed_by_server:
             raise MailManagedByServerError()
         validate_mail_input(command.settings)
-        await self._reauthenticate(context, command)
+        await reauthenticate(
+            self._uow,
+            self._hasher,
+            self._throttle,
+            context,
+            command.client,
+            command.current_password,
+            AuditAction.MAIL_SETTINGS_UPDATED,
+        )
         async with self._uow() as uow:
             settings = await store_mail_settings(
                 uow, self._vault, command.settings, now=self._clock.now(), by=context.user_id
@@ -375,34 +381,6 @@ class UpdateMailSettings:
             )
             await uow.commit()
         return await self._mail.view()
-
-    async def _reauthenticate(self, context: SecurityContext, command: UpdateMailSettingsCommand) -> None:
-        await self._throttle.before_login(ip_address=command.client.ip_address, email=context.email)
-        async with self._uow() as uow:
-            user = await uow.users.get(context.user_id)
-        if user is None or user.deleted_at is not None or user.status is not UserStatus.ACTIVE:
-            raise AuthenticationRequiredError()
-        if user.password_hash is None:
-            # Signs in through the identity provider only: the CLI (SMTP_*) is the way for this account.
-            raise PasswordNotSetError()
-        if not await self._hasher.verify(user.password_hash, command.current_password):
-            await self._throttle.login_failed(email=context.email)
-            async with self._uow() as uow:
-                await uow.audit.record(
-                    by_user(
-                        context,
-                        command.client,
-                        AuditAction.MAIL_SETTINGS_UPDATED,
-                        target_type="user",
-                        target_id=user.id,
-                        details={"reason": "invalid_current_password"},
-                        outcome=AuditOutcome.DENIED,
-                    )
-                )
-                await uow.commit()
-            raise InvalidInputError(
-                "current_password", "invalid_current_password", "The current password is incorrect."
-            )
 
 
 class CheckMailSettings:

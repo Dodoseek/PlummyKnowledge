@@ -27,6 +27,7 @@ from plummy.application.maintenance.deletions import (
     ReapplyDeletions,
 )
 from plummy.cli.app import main
+from plummy.composition import source_providers
 from plummy.infrastructure.clock import SystemClock
 from plummy.infrastructure.db.unit_of_work import SqlAlchemyUnitOfWorkFactory
 from plummy.workers.app import MAINTENANCE_QUEUE, PURGE_TASK
@@ -62,7 +63,10 @@ def uow(harness: Harness) -> SqlAlchemyUnitOfWorkFactory:
 
 def reapplier(harness: Harness) -> ReapplyDeletions:
     resources = harness.resources
-    return ReapplyDeletions(uow(harness), resources.jobs, SystemClock(), resources.secrets, {})
+    providers = source_providers(
+        harness.settings, uow(harness), resources.secrets, resources.http, max_attempts=1
+    )
+    return ReapplyDeletions(uow(harness), resources.jobs, SystemClock(), resources.secrets, providers)
 
 
 async def upload(env: Env, kb_id: str, name: str = "policy.md") -> str:

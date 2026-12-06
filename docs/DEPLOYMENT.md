@@ -515,8 +515,10 @@ Allowlist по умолчанию пуст; примеры выше не явл�
      через 7 дней.
 2. Создать OAuth client типа **Web application** с Authorized redirect URI ровно
    `<PUBLIC_URL>/api/v1/data-sources/oauth/callback` (в production — `https`).
-3. Передать `GOOGLE_OAUTH_CLIENT_ID` и `GOOGLE_OAUTH_CLIENT_SECRET_FILE` сервисам `backend` и `worker`, задать
-   `PUBLIC_URL`, перезапустить их. `GET /api/v1/system/settings` покажет `connectors.google_drive.configured = true` и
+3. Ввести Client ID и секрет в «Настройки → Внешние источники» (`/admin/connectors`, право
+   `system.connectors.manage`, [ADR-034](adr/0034-connector-oauth-clients-in-database.md); секрет шифруется, нужен key
+   ring) — либо передать `GOOGLE_OAUTH_CLIENT_ID` и `GOOGLE_OAUTH_CLIENT_SECRET_FILE` сервисам `backend` и `worker`
+   (переменные главнее страницы), задать `PUBLIC_URL`, перезапустить их. `GET /api/v1/system/settings` покажет `connectors.google_drive.configured = true` и
    `redirect_uri`.
 4. Подключать **отдельную служебную учётную запись Google**, которой расшарены только нужные папки: выбор папки в
    приложении не ограничивает токен — он читает весь Drive учётной записи.
@@ -533,8 +535,9 @@ Allowlist по умолчанию пуст; примеры выше не явл�
    `<PUBLIC_URL>/api/v1/data-sources/oauth/callback`; создать client secret.
 2. API permissions → Microsoft Graph → **Delegated**: `Files.Read.All`, `Sites.Read.All`, `User.Read`,
    `offline_access`; выдать **Grant admin consent** (`Sites.Read.All` без согласия администратора не работает).
-3. Передать `MICROSOFT_OAUTH_TENANT_ID` (GUID или домен; `common`/`organizations`/`consumers` отклоняются),
-   `MICROSOFT_OAUTH_CLIENT_ID` и `MICROSOFT_OAUTH_CLIENT_SECRET_FILE` сервисам `backend` и `worker`, задать
+3. Ввести tenant (GUID или домен; `common`/`organizations`/`consumers` отклоняются), Client ID и секрет в
+   «Настройки → Внешние источники» — либо передать `MICROSOFT_OAUTH_TENANT_ID`, `MICROSOFT_OAUTH_CLIENT_ID` и
+   `MICROSOFT_OAUTH_CLIENT_SECRET_FILE` сервисам `backend` и `worker` (переменные главнее страницы), задать
    `PUBLIC_URL`, перезапустить их.
 4. Подключать **отдельную служебную учётную запись**, у которой есть доступ только к нужным библиотекам: выбор папки
    не ограничивает токен — он читает всё, что видит учётная запись во всех сайтах и OneDrive tenant.

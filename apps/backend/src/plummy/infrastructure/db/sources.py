@@ -6,13 +6,16 @@ from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import delete, select, update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from plummy.application.pagination import Page, PageRequest
 from plummy.application.ports import JobQuery, UniqueViolationError
 from plummy.domain.documents import JobStatus
+from plummy.domain.knowledge import DataSourceStatus, DataSourceType
 from plummy.domain.sources import (
+    ConnectorSettings,
     CredentialStatus,
     SourceCredentials,
     SyncJob,
@@ -20,9 +23,15 @@ from plummy.domain.sources import (
     SyncStats,
     SyncTrigger,
 )
-from plummy.infrastructure.db.models import DataSourceCredentialModel, SyncJobModel
+from plummy.infrastructure.db.models import (
+    ConnectorSettingsModel,
+    DataSourceCredentialModel,
+    DataSourceModel,
+    SyncJobModel,
+)
 from plummy.infrastructure.db.paging import paginate
 
+AUTH_REVOKED_CODE = "connector_auth_revoked"  # application.sources.connection.AUTH_REVOKED
 _ACTIVE = (str(JobStatus.QUEUED), str(JobStatus.RUNNING))
 ACTIVE_JOB_INDEX = "sync_jobs_one_active_per_source"
 
@@ -86,6 +95,83 @@ class SqlSourceCredentialRepository:
     async def delete(self, source_id: UUID) -> None:
         await self._db.execute(
             delete(DataSourceCredentialModel).where(DataSourceCredentialModel.data_source_id == source_id)
+        )
+
+    async def revoke_for_type(self, source_type: DataSourceType, *, at: datetime) -> int:
+        sources = select(DataSourceModel.id).where(
+            DataSourceModel.type == str(source_type), DataSourceModel.deleted_at.is_(None)
+        )
+        await self._db.execute(
+            update(DataSourceCredentialModel)
+            .where(
+                DataSourceCredentialModel.data_source_id.in_(sources),
+                DataSourceCredentialModel.status != str(CredentialStatus.REVOKED),
+            )
+            .values(status=str(CredentialStatus.REVOKED), revoked_at=at, updated_at=at)
+        )
+        connected = select(DataSourceCredentialModel.data_source_id)
+        result = await self._db.execute(
+            update(DataSourceModel)
+            .where(DataSourceModel.id.in_(sources), DataSourceModel.id.in_(connected))
+            .values(
+                status=str(DataSourceStatus.ERROR),
+                last_error=AUTH_REVOKED_CODE,
+                next_sync_at=None,
+                updated_at=at,
+            )
+            .returning(DataSourceModel.id)
+        )
+        return len(result.all())
+
+
+def _connector_settings(row: ConnectorSettingsModel) -> ConnectorSettings:
+    return ConnectorSettings(
+        source_type=DataSourceType(row.source_type),
+        client_id=row.client_id,
+        tenant_id=row.tenant_id,
+        client_secret_id=row.client_secret_id,
+        updated_at=row.updated_at,
+        updated_by=row.updated_by,
+    )
+
+
+class SqlConnectorSettingsRepository:
+    def __init__(self, session: AsyncSession) -> None:
+        self._db = session
+
+    async def _load(self, source_type: DataSourceType, *, for_update: bool) -> ConnectorSettings | None:
+        statement = select(ConnectorSettingsModel).where(
+            ConnectorSettingsModel.source_type == str(source_type)
+        )
+        if for_update:
+            statement = statement.with_for_update()
+        row = await self._db.scalar(statement.execution_options(populate_existing=True))
+        return _connector_settings(row) if row is not None else None
+
+    async def get(self, source_type: DataSourceType) -> ConnectorSettings | None:
+        return await self._load(source_type, for_update=False)
+
+    async def get_for_update(self, source_type: DataSourceType) -> ConnectorSettings | None:
+        return await self._load(source_type, for_update=True)
+
+    async def save(self, settings: ConnectorSettings) -> None:
+        values = {
+            "client_id": settings.client_id,
+            "tenant_id": settings.tenant_id,
+            "client_secret_id": settings.client_secret_id,
+            "updated_at": settings.updated_at,
+            "updated_by": settings.updated_by,
+        }
+        statement = (
+            pg_insert(ConnectorSettingsModel)
+            .values(source_type=str(settings.source_type), **values)
+            .on_conflict_do_update(index_elements=[ConnectorSettingsModel.source_type], set_=values)
+        )
+        await self._db.execute(statement)
+
+    async def delete(self, source_type: DataSourceType) -> None:
+        await self._db.execute(
+            delete(ConnectorSettingsModel).where(ConnectorSettingsModel.source_type == str(source_type))
         )
 
 

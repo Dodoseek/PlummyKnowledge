@@ -36,10 +36,10 @@ from plummy.domain.identity import (
     UserSession,
     UserStatus,
 )
-from plummy.domain.knowledge import DataSource, KbAccessLevel, KbGrant, KnowledgeBase
+from plummy.domain.knowledge import DataSource, DataSourceType, KbAccessLevel, KbGrant, KnowledgeBase
 from plummy.domain.mail import MailSecurity, MailSettings, MailSettingsSource, MailTemplate
 from plummy.domain.secrets import SecretKind, SecretValue
-from plummy.domain.sources import SourceCredentials, SyncJob
+from plummy.domain.sources import ConnectorSettings, SourceCredentials, SyncJob
 
 if TYPE_CHECKING:
     from plummy.application.notifications import NotificationRepository
@@ -910,6 +910,26 @@ class SourceCredentialRepository(Protocol):
 
     async def delete(self, source_id: UUID) -> None: ...
 
+    async def revoke_for_type(self, source_type: DataSourceType, *, at: datetime) -> int:
+        """Mark the credentials of every live source of the type ``revoked`` and those sources ``error``
+        (``connector_auth_revoked``): their OAuth client was replaced or removed (ADR-034 §2). Returns the
+        number of sources affected."""
+        ...
+
+
+class ConnectorSettingsRepository(Protocol):
+    """Rows of ``connector_settings`` (ADR-034 §1), one per source type."""
+
+    async def get(self, source_type: DataSourceType) -> ConnectorSettings | None: ...
+
+    async def get_for_update(self, source_type: DataSourceType) -> ConnectorSettings | None: ...
+
+    async def save(self, settings: ConnectorSettings) -> None:
+        """Insert or replace the row of ``settings.source_type``."""
+        ...
+
+    async def delete(self, source_type: DataSourceType) -> None: ...
+
 
 class SyncJobRepository(Protocol):
     async def add(self, job: SyncJob) -> None:
@@ -1368,6 +1388,7 @@ class UnitOfWork(Protocol):
     identities: IdentityRepository
     instance: InstanceStateRepository
     mail_settings: MailSettingsRepository
+    connector_settings: ConnectorSettingsRepository
     application_settings: ApplicationSettingsRepository
     secrets: SecretRepository
     providers: ProviderRepository

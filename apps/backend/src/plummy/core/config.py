@@ -45,7 +45,6 @@ DEFAULT_STORAGE_PATH = Path("/var/lib/plummy/storage")
 MIN_QUARANTINE_TTL = timedelta(minutes=10)
 MAX_QUARANTINE_TTL = timedelta(days=7)
 
-# Secret fields that may also be provided as ``<NAME>_FILE`` (path to a file with the value).
 _MULTI_TENANT_ALIASES: Final = frozenset({"common", "organizations", "consumers"})
 _TENANT_GUID: Final = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 _S3_BUCKET: Final = re.compile(r"[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]")
@@ -59,6 +58,19 @@ MIN_USAGE_RETENTION_DAYS: Final = 35  # a full month of events stays for the mon
 _OIDC_SCOPE: Final = re.compile(r"[\x21\x23-\x5b\x5d-\x7e]{1,128}")
 _TENANT_DOMAIN: Final = re.compile(r"(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}")
 
+
+def normalize_microsoft_tenant(value: str, *, name: str = "The tenant") -> str:
+    """One organization's directory (ADR-021 §2): a GUID or a domain, lower case; never the multi-tenant
+    aliases. Used for ``MICROSOFT_OAUTH_TENANT_ID`` and the tenant typed on the settings page (ADR-034)."""
+    value = value.strip().lower()
+    if value in _MULTI_TENANT_ALIASES:
+        raise ValueError(f"{name} must be one tenant, not common/organizations/consumers")
+    if not (_TENANT_GUID.fullmatch(value) or _TENANT_DOMAIN.fullmatch(value)):
+        raise ValueError(f"{name} must be a tenant GUID or a domain name")
+    return value
+
+
+# Secret fields that may also be provided as ``<NAME>_FILE`` (path to a file with the value).
 FILE_SECRET_FIELDS: tuple[str, ...] = (
     "database_url",
     "redis_url",
@@ -358,17 +370,9 @@ class Settings(BaseSettings):
     @field_validator("microsoft_oauth_tenant_id")
     @classmethod
     def _check_microsoft_tenant(cls, value: str | None) -> str | None:
-        # One organization's directory (ADR-021 §2): a GUID or a domain; never the multi-tenant aliases.
         if value is None:
             return None
-        value = value.strip().lower()
-        if value in _MULTI_TENANT_ALIASES:
-            raise ValueError(
-                "MICROSOFT_OAUTH_TENANT_ID must be one tenant, not common/organizations/consumers"
-            )
-        if not (_TENANT_GUID.fullmatch(value) or _TENANT_DOMAIN.fullmatch(value)):
-            raise ValueError("MICROSOFT_OAUTH_TENANT_ID must be a tenant GUID or a domain name")
-        return value
+        return normalize_microsoft_tenant(value, name="MICROSOFT_OAUTH_TENANT_ID")
 
     @field_validator("oidc_issuer")
     @classmethod

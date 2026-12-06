@@ -13,6 +13,7 @@ from typing import Final
 from uuid import UUID
 
 from plummy.domain.documents import JobStatus
+from plummy.domain.knowledge import DataSourceType
 
 DEFAULT_SYNC_INTERVAL_MINUTES: Final = 15
 MIN_SYNC_INTERVAL_MINUTES: Final = 5
@@ -145,3 +146,31 @@ def normalize_account_label(value: str | None) -> str | None:
         return None
     label = "".join(char for char in value if char.isprintable()).strip()
     return label[:MAX_ACCOUNT_LABEL_LENGTH] or None
+
+
+# --- OAuth clients of the connectors (ADR-034) ----------------------------------------------------------
+
+
+class ConnectorSettingsSource(StrEnum):
+    SERVER = "server"  # GOOGLE_OAUTH_* / MICROSOFT_OAUTH_* of the server configuration: read-only in the API
+    DATABASE = "database"  # typed on the settings page
+
+
+@dataclass(slots=True)
+class ConnectorSettings:
+    """A row of ``connector_settings`` (ADR-034 §1): the OAuth client of a source type typed in the UI.
+
+    ``tenant_id`` is set for Microsoft 365 only. The client secret lives in ``secret_references``.
+    """
+
+    source_type: DataSourceType
+    client_id: str
+    tenant_id: str | None
+    client_secret_id: UUID
+    updated_at: datetime
+    updated_by: UUID | None
+
+
+# Source types whose OAuth client can be configured; each has its adapters behind OAuthClient and
+# DataSourceConnector (ADR-034 §3).
+OAUTH_SOURCE_TYPES: Final = (DataSourceType.GOOGLE_DRIVE, DataSourceType.MICROSOFT_365)

@@ -56,15 +56,14 @@ from plummy.application.sources.ports import (
     ConnectorNotFoundError,
     ConnectorPermissionDeniedError,
     ConnectorRateLimitedError,
-    Connectors,
     DataSourceConnector,
     OAuthClient,
-    OAuthClients,
     RemoteChange,
     RemoteItem,
     RemoteKind,
     RemotePage,
     SourceLocation,
+    SourceProviders,
 )
 from plummy.application.storage import (
     StorageArea,
@@ -258,14 +257,13 @@ class RunSyncJob:
         storage: StorageProvider,
         clock: Clock,
         vault: SecretVault,
-        clients: OAuthClients,
-        connectors: Connectors,
+        providers: SourceProviders,
         jobs: JobQueue,
         *,
         max_bytes: int,
     ) -> None:
         self._uow, self._storage, self._clock = uow, storage, clock
-        self._clients, self._connectors, self._jobs = clients, connectors, jobs
+        self._providers, self._jobs = providers, jobs
         self._tokens = AccessTokens(uow, clock, vault)
         self._max_bytes = max_bytes
 
@@ -275,7 +273,7 @@ class RunSyncJob:
             return started
         run = started
         try:
-            oauth, connector = provider_of(self._clients, self._connectors, run.source)
+            oauth, connector = await provider_of(self._providers, run.source)
             drive = _Drive(connector, oauth, self._tokens, run.source.id, location_of(run.source))
             await self._sync(run, drive)
         except _StoppedError:
