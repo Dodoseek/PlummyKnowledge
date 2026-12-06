@@ -187,6 +187,7 @@ separately.
 - Dependency updates: Redis 8.12 (`redis:8.12-alpine`, also the base of the production `redis` image), docling
   2.156, FastAPI 0.165, httpx 0.29, pydantic 2.14.4; for development, Playwright 1.65.2, ruff 0.17.6, ESLint
   10.16 and typescript-eslint 8.74.
+- Dependency updates: filelock 4.3.3 (security fixes; used by the ingestion image's model downloads).
 - OpenAI-compatible providers are asked for token usage in the chat stream (`stream_options.include_usage`), as
   OpenAI already was (ADR-031). A server that rejects the option with `400` is asked again without it and is
   then remembered until the process restarts. Usage from providers now also covers cached, cache-write and
