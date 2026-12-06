@@ -1,5 +1,6 @@
 import {
   Box,
+  Button,
   Card,
   CardBody,
   Flex,
@@ -26,6 +27,7 @@ import { ApiErrorAlert } from '../../shared/components/ApiErrorAlert';
 import { Sparkline } from './charts/TimeChart';
 import { formatCompact, formatMoney, toNumber, totalTokens } from './format';
 import { itemName } from './labels';
+import type { LimitTarget } from './limitForm';
 import {
   useGetUsageBreakdownQuery,
   type BreakdownGroup,
@@ -51,15 +53,56 @@ function limitOf(group: BreakdownGroup, item: BreakdownItem, limits: UsageLimit[
 }
 
 /** Spend by provider, model, assistant, person, knowledge base or operation, with a trend line per row. */
-export function BreakdownCard({ params, limits }: { params: StatsParams; limits: UsageLimit[] }) {
+export function BreakdownCard({
+  params,
+  limits,
+  onSetLimit,
+  onEditLimit,
+}: {
+  params: StatsParams;
+  limits: UsageLimit[];
+  /** Only for `providers.manage`; the backend checks it again. */
+  onSetLimit?: ((target: LimitTarget) => void) | undefined;
+  onEditLimit?: ((limit: UsageLimit, name: string) => void) | undefined;
+}) {
   const { t, lookup, locale } = useI18n();
   const [group, setGroup] = useState<BreakdownTab>('provider');
   const breakdown = useGetUsageBreakdownQuery({ ...params, group_by: group });
   const withLimits = LIMIT_SCOPES[group] !== undefined;
   const rows = breakdown.data?.items ?? [];
-  const limitText = (item: BreakdownItem) => {
+  const limitCell = (item: BreakdownItem, name: string) => {
     const limit = limitOf(group, item, limits);
-    return limit === undefined ? '—' : formatMoney(limit.amount, locale);
+    const scope = LIMIT_SCOPES[group];
+    if (limit !== undefined) {
+      const amount = formatMoney(limit.amount, locale);
+      if (onEditLimit === undefined) return amount;
+      return (
+        <Button
+          variant="link"
+          size="sm"
+          aria-label={t('usage.limit.editOf', { name })}
+          onClick={() => {
+            onEditLimit(limit, name);
+          }}
+        >
+          {amount}
+        </Button>
+      );
+    }
+    if (onSetLimit === undefined || scope === undefined || item.other || item.key === null) return '—';
+    const scopeId = item.key;
+    return (
+      <Button
+        variant="link"
+        size="sm"
+        aria-label={t('usage.limit.setFor', { name })}
+        onClick={() => {
+          onSetLimit({ scope, scopeId, name });
+        }}
+      >
+        {t('usage.limit.set')}
+      </Button>
+    );
   };
 
   return (
@@ -127,7 +170,7 @@ export function BreakdownCard({ params, limits }: { params: StatsParams; limits:
                           </Td>
                           <Td isNumeric>{formatMoney(item.month_cost, locale)}</Td>
                           <Td isNumeric>{formatCompact(totalTokens(item.totals), locale)}</Td>
-                          {withLimits && <Td isNumeric>{limitText(item)}</Td>}
+                          {withLimits && <Td isNumeric>{limitCell(item, name)}</Td>}
                         </Tr>
                       );
                     })}
@@ -167,6 +210,12 @@ export function BreakdownCard({ params, limits }: { params: StatsParams; limits:
                           })}
                         </Text>
                       </Flex>
+                      {withLimits && (
+                        <Flex justify="space-between" mt={1} fontSize="sm" color="fg.muted" gap={2}>
+                          <Text>{t('usage.breakdown.limit')}</Text>
+                          <Box>{limitCell(item, name)}</Box>
+                        </Flex>
+                      )}
                     </Box>
                   );
                 })}

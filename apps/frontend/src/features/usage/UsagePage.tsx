@@ -21,10 +21,11 @@ import { toApiError } from '../../shared/api/errors';
 import { ApiErrorAlert } from '../../shared/components/ApiErrorAlert';
 import { BarChartIcon } from '../../shared/components/icons';
 import { EmptyState, PageHeader } from '../../shared/components/layout';
-import { PERMISSIONS } from '../auth/permissions';
+import { PERMISSIONS, useHasPermission } from '../auth/permissions';
 import { RequirePermission } from '../auth/RequirePermission';
 import { BreakdownCard } from './BreakdownCard';
 import { formatCompact, formatMoney, toNumber, totalTokens } from './format';
+import { LimitDialog, type LimitEditing } from './LimitDialog';
 import { LimitsCard } from './LimitsCard';
 import { useLimitNames } from './limitNames';
 import { parseDate, presetPeriod, todayUtc } from './period';
@@ -36,12 +37,13 @@ import {
   useListUsageLimitsQuery,
   type StatsParams,
   type UsageInterval,
+  type UsageLimit,
   type UsageSummary,
 } from './usageApi';
 
 /** The dashboards of the page, kept in `?tab=` so a link or a reload opens the same one. */
-type UsageTab = 'costs' | 'overview';
-const TABS: UsageTab[] = ['costs', 'overview'];
+type UsageTab = 'costs' | 'overview' | 'limits';
+const TABS: UsageTab[] = ['costs', 'overview', 'limits'];
 
 function StatTile({ label, value, children }: { label: string; value: string; children?: ReactNode }) {
   return (
@@ -102,6 +104,19 @@ function UsageDashboard() {
   const summary = useGetUsageSummaryQuery(params);
   const limits = useListUsageLimitsQuery();
   const limitName = useLimitNames(periodState.period);
+  const canManageLimits = useHasPermission(PERMISSIONS.providersManage);
+  const [editing, setEditing] = useState<LimitEditing | null>(null);
+  const limitItems = limits.data?.items ?? [];
+  const createLimit = canManageLimits
+    ? () => {
+        setEditing({});
+      }
+    : undefined;
+  const editLimit = canManageLimits
+    ? (limit: UsageLimit) => {
+        setEditing({ limit, name: limitName(limit) });
+      }
+    : undefined;
   const tab = TABS.find((value) => value === searchParams.get('tab')) ?? 'costs';
   const month = new Intl.DateTimeFormat(locale, { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(
     parseDate(today),
@@ -112,18 +127,19 @@ function UsageDashboard() {
     if (interval === 'hour') setBucketInterval('auto');
   };
 
-  let content: ReactNode;
+  // What the statistics tabs show instead of the statistics; the Limits tab does not depend on the period.
+  let placeholder: ReactNode = null;
   if (summary.isError) {
-    content = <ApiErrorAlert error={toApiError(summary.error)} title={t('usage.loadFailed')} />;
+    placeholder = <ApiErrorAlert error={toApiError(summary.error)} title={t('usage.loadFailed')} />;
   } else if (summary.data === undefined) {
-    content = (
+    placeholder = (
       <Stack spacing={4} data-testid="usage-loading">
         <Skeleton h="320px" borderRadius="xl" />
         <Skeleton h="200px" borderRadius="xl" />
       </Stack>
     );
   } else if (summary.data.current.totals.requests === 0) {
-    content = (
+    placeholder = (
       <Card variant="outline">
         <CardBody>
           <EmptyState
@@ -153,50 +169,87 @@ function UsageDashboard() {
         </CardBody>
       </Card>
     );
-  } else {
-    const panels: Record<UsageTab, ReactNode> = {
-      costs: (
-        <Stack spacing={6}>
-          <SpendCard params={params} interval={interval} summary={summary.data} />
-          <LimitsCard limits={limits.data?.items ?? []} name={limitName} month={month} />
-          <BreakdownCard params={params} limits={limits.data?.items ?? []} />
-        </Stack>
-      ),
-      overview: <OverviewPanel summary={summary.data} />,
-    };
-    content = (
-      <Tabs
-        index={TABS.indexOf(tab)}
-        onChange={(index) => {
-          const id = TABS[index] ?? 'costs';
-          setSearchParams(
-            (current) => {
-              if (id === 'costs') current.delete('tab');
-              else current.set('tab', id);
-              return current;
-            },
-            { replace: true },
-          );
-        }}
-        isLazy
-      >
-        <TabList overflowX="auto" overflowY="hidden" sx={{ scrollbarWidth: 'none' }}>
-          {TABS.map((value) => (
-            <Tab key={value} whiteSpace="nowrap" flexShrink={0}>
-              {t(`usage.tab.${value}`)}
-            </Tab>
-          ))}
-        </TabList>
-        <TabPanels>
-          {TABS.map((value) => (
-            <TabPanel key={value} px={0} pt={6}>
-              {panels[value]}
-            </TabPanel>
-          ))}
-        </TabPanels>
-      </Tabs>
-    );
   }
+  const withStats = (render: (data: UsageSummary) => ReactNode): ReactNode =>
+    placeholder ?? (summary.data === undefined ? null : render(summary.data));
+
+  const panels: Record<UsageTab, ReactNode> = {
+    costs: withStats((data) => (
+      <Stack spacing={6}>
+        <SpendCard params={params} interval={interval} summary={data} />
+        <LimitsCard
+          limits={limitItems}
+          name={limitName}
+          month={month}
+          onCreate={createLimit}
+          onEdit={editLimit}
+        />
+        <BreakdownCard
+          params={params}
+          limits={limitItems}
+          onSetLimit={
+            canManageLimits
+              ? (target) => {
+                  setEditing({ target });
+                }
+              : undefined
+          }
+          onEditLimit={
+            canManageLimits
+              ? (limit, name) => {
+                  setEditing({ limit, name });
+                }
+              : undefined
+          }
+        />
+      </Stack>
+    )),
+    overview: withStats((data) => <OverviewPanel summary={data} />),
+    limits: limits.isError ? (
+      <ApiErrorAlert error={toApiError(limits.error)} title={t('usage.limit.loadFailed')} />
+    ) : (
+      <LimitsCard
+        limits={limitItems}
+        name={limitName}
+        month={month}
+        detailed
+        onCreate={createLimit}
+        onEdit={editLimit}
+      />
+    ),
+  };
+  const content = (
+    <Tabs
+      index={TABS.indexOf(tab)}
+      onChange={(index) => {
+        const id = TABS[index] ?? 'costs';
+        setSearchParams(
+          (current) => {
+            if (id === 'costs') current.delete('tab');
+            else current.set('tab', id);
+            return current;
+          },
+          { replace: true },
+        );
+      }}
+      isLazy
+    >
+      <TabList overflowX="auto" overflowY="hidden" sx={{ scrollbarWidth: 'none' }}>
+        {TABS.map((value) => (
+          <Tab key={value} whiteSpace="nowrap" flexShrink={0}>
+            {t(`usage.tab.${value}`)}
+          </Tab>
+        ))}
+      </TabList>
+      <TabPanels>
+        {TABS.map((value) => (
+          <TabPanel key={value} px={0} pt={6}>
+            {panels[value]}
+          </TabPanel>
+        ))}
+      </TabPanels>
+    </Tabs>
+  );
 
   return (
     <Stack spacing={6}>
@@ -211,6 +264,13 @@ function UsageDashboard() {
         onFilters={setFilters}
       />
       {content}
+      <LimitDialog
+        editing={editing}
+        limits={limitItems}
+        onClose={() => {
+          setEditing(null);
+        }}
+      />
     </Stack>
   );
 }

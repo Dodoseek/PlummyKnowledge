@@ -18,10 +18,12 @@ import {
 } from '../../test/utils';
 import { formatMoney, percentChange, sumMoney } from './format';
 import { isValidPeriod, presetPeriod, shiftPeriod } from './period';
+import { parseAmount, plainAmount } from './limitForm';
 import { chartSeries } from './series';
 import type { UsageTimeseries, UsageTotals } from './usageApi';
 
 const ANALYST = { ...ADMIN_SESSION, permissions: [...ADMIN_SESSION.permissions, 'usage.read'] };
+const MANAGER = { ...ANALYST, permissions: [...ANALYST.permissions, 'providers.manage'] };
 const OPENAI = '0190a000-0000-7000-8000-000000000701';
 const OLLAMA = '0190a000-0000-7000-8000-000000000702';
 const ANNA = '0190a000-0000-7000-8000-000000000703';
@@ -199,6 +201,24 @@ function usageRequests(fetchMock: ReturnType<typeof mockApi>, path: string): URL
 afterEach(() => {
   vi.unstubAllGlobals();
 });
+
+async function bodyOf(fetchMock: ReturnType<typeof mockApi>, method: string, path: string): Promise<unknown> {
+  const request = fetchMock.mock.calls
+    .map(requestOf)
+    .filter((candidate) => candidate.method === method && new URL(candidate.url).pathname.endsWith(path))
+    .at(-1);
+  expect(request).toBeDefined();
+  return request?.json();
+}
+
+const PROVIDERS = {
+  items: [
+    { id: OPENAI, name: 'OpenAI — production' },
+    { id: OLLAMA, name: 'On-prem Ollama' },
+  ],
+  next_cursor: null,
+  has_more: false,
+};
 
 describe('AI usage page', () => {
   it('shows the spend, its source, the change and the chart', async () => {
@@ -424,5 +444,193 @@ describe('usage helpers', () => {
     // 2 + 1 + 0.000000000001, exactly.
     expect(lines[5]?.points[0]?.display).toBe('$3.00');
     expect(lines[5]?.points[0]?.value).toBeCloseTo(3);
+  });
+});
+
+describe('spending limits', () => {
+  it('sets a hard limit on a provider chosen in the dialog', async () => {
+    const user = userEvent.setup();
+    const { fetchMock } = renderAt(
+      '/admin/usage?tab=limits',
+      MANAGER,
+      usageHandlers({
+        'GET /providers': jsonResponse(PROVIDERS),
+        'POST /usage/limits': jsonResponse(LIMITS.items[1], 201),
+      }),
+    );
+    expect(await screen.findByText(/Limits count the real-time estimate/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Set limit' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Spending limit' });
+    await user.selectOptions(within(dialog).getByRole('combobox', { name: 'Applies to' }), 'provider');
+    const provider = within(dialog).getByRole('combobox', { name: /^Provider/ });
+    // OpenAI already has a limit: the API allows one per provider.
+    await waitFor(() => {
+      expect(
+        within(provider).getByRole('option', { name: 'OpenAI — production — already has a limit' }),
+      ).toBeDisabled();
+    });
+    await user.selectOptions(provider, OLLAMA);
+    await user.type(within(dialog).getByRole('textbox', { name: /Monthly amount/ }), '250,5');
+    await user.click(within(dialog).getByRole('radio', { name: /Hard limit — stop new requests/ }));
+    await user.click(within(dialog).getByRole('checkbox', { name: '50 %' }));
+    await user.click(within(dialog).getByRole('checkbox', { name: 'By email' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Save limit' }));
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+    expect(await bodyOf(fetchMock, 'POST', '/usage/limits')).toEqual({
+      scope: 'provider',
+      scope_id: OLLAMA,
+      amount: '250.5',
+      hard: true,
+      thresholds: [80, 100],
+      notify_email: false,
+    });
+  });
+
+  it('sets a limit from a breakdown row without asking what it applies to', async () => {
+    const user = userEvent.setup();
+    const { fetchMock } = renderAt(
+      '/admin/usage',
+      MANAGER,
+      usageHandlers({ 'POST /usage/limits': jsonResponse(LIMITS.items[0], 201) }),
+    );
+    await screen.findByTestId('usage-breakdown');
+    await user.click(screen.getByRole('button', { name: 'Set a limit for Deleted provider' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Spending limit' });
+    expect(within(dialog).getByTestId('limit-applies-to')).toHaveTextContent('Deleted provider');
+    expect(within(dialog).queryByRole('combobox', { name: 'Applies to' })).toBeNull();
+    await user.type(within(dialog).getByRole('textbox', { name: /Monthly amount/ }), '10');
+    await user.click(within(dialog).getByRole('button', { name: 'Save limit' }));
+    expect(await bodyOf(fetchMock, 'POST', '/usage/limits')).toEqual({
+      scope: 'provider',
+      scope_id: OLLAMA,
+      amount: '10',
+      hard: false,
+      thresholds: [50, 80, 100],
+      notify_email: true,
+    });
+  });
+
+  it('edits and removes an existing limit', async () => {
+    const user = userEvent.setup();
+    const { fetchMock } = renderAt(
+      '/admin/usage?tab=limits',
+      MANAGER,
+      usageHandlers({
+        'PATCH /usage/limits/l1': jsonResponse(LIMITS.items[0]),
+        'DELETE /usage/limits/l2': new Response(null, { status: 204 }),
+      }),
+    );
+    await user.click(await screen.findByRole('button', { name: 'Edit the limit of Whole installation' }));
+    let dialog = await screen.findByRole('dialog', { name: 'Spending limit' });
+    const amount = within(dialog).getByRole('textbox', { name: /Monthly amount/ });
+    expect(amount).toHaveValue('1000');
+    expect(within(dialog).getByRole('radio', { name: /Notify only/ })).toBeChecked();
+    await user.clear(amount);
+    await user.type(amount, '1500');
+    await user.click(within(dialog).getByRole('radio', { name: /Hard limit/ }));
+    await user.click(within(dialog).getByRole('button', { name: 'Save limit' }));
+    expect(await bodyOf(fetchMock, 'PATCH', '/usage/limits/l1')).toEqual({
+      amount: '1500',
+      hard: true,
+      thresholds: [50, 80, 100],
+      notify_email: true,
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Edit the limit of OpenAI — production' }));
+    dialog = await screen.findByRole('dialog', { name: 'Spending limit' });
+    await user.click(within(dialog).getByRole('button', { name: 'Remove limit' }));
+    // The first click only asks again.
+    expect(usageRequests(fetchMock, '/usage/limits/l2')).toHaveLength(0);
+    await user.click(within(dialog).getByRole('button', { name: 'Remove for good' }));
+    await waitFor(() => {
+      expect(fetchMock.mock.calls.map(requestOf).some((request) => request.method === 'DELETE')).toBe(true);
+    });
+  });
+
+  it('refuses an invalid amount and no threshold before asking the API', async () => {
+    const user = userEvent.setup();
+    const { fetchMock } = renderAt(
+      '/admin/usage?tab=limits',
+      MANAGER,
+      usageHandlers({ 'GET /providers': jsonResponse(PROVIDERS) }),
+    );
+    await user.click(await screen.findByRole('button', { name: 'Set limit' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Spending limit' });
+    // The installation already has a limit, so a new one starts with a provider.
+    const scope = within(dialog).getByRole('combobox', { name: 'Applies to' });
+    expect(scope).toHaveValue('provider');
+    await user.selectOptions(scope, 'instance');
+    await user.type(within(dialog).getByRole('textbox', { name: /Monthly amount/ }), '0');
+    for (const value of ['50 %', '80 %', '100 %']) {
+      await user.click(within(dialog).getByRole('checkbox', { name: value }));
+    }
+    await user.click(within(dialog).getByRole('button', { name: 'Save limit' }));
+    expect(
+      within(dialog).getByText('Enter an amount greater than 0, for example 250 or 99.50.'),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByText('Choose at least one threshold.')).toBeInTheDocument();
+    // The installation already has a limit, so a second one is refused here too.
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('This already has a spending limit.');
+    expect(fetchMock.mock.calls.map(requestOf).some((request) => request.method === 'POST')).toBe(false);
+  });
+
+  it('shows the refusal of the API', async () => {
+    const user = userEvent.setup();
+    renderAt(
+      '/admin/usage?tab=limits',
+      MANAGER,
+      usageHandlers({
+        'GET /usage/limits': jsonResponse({ items: [] }),
+        'POST /usage/limits': problem(403, 'permission_denied'),
+      }),
+    );
+    expect(await screen.findByText('No spending limits are set.')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Set limit' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Spending limit' });
+    await user.type(within(dialog).getByRole('textbox', { name: /Monthly amount/ }), '100');
+    await user.click(within(dialog).getByRole('button', { name: 'Save limit' }));
+    expect(await within(dialog).findByText('The limit is not saved')).toBeInTheDocument();
+  });
+
+  it('only shows the limits without providers.manage', async () => {
+    renderAt('/admin/usage?tab=limits', ANALYST, usageHandlers());
+    expect(await screen.findAllByTestId('usage-limit')).toHaveLength(2);
+    expect(
+      screen.getAllByText('Notifies in the app and by email at 50 %, 80 %, and 100 %', { exact: false }),
+    ).toHaveLength(2);
+    expect(screen.queryByRole('button', { name: 'Set limit' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Edit/ })).toBeNull();
+  });
+
+  it('keeps the limits reachable when the period has no requests', async () => {
+    renderAt(
+      '/admin/usage?tab=limits',
+      MANAGER,
+      usageHandlers({ 'GET /usage/summary': jsonResponse(summary({ requests: 0, cost_total: '0' })) }),
+    );
+    expect(await screen.findAllByTestId('usage-limit')).toHaveLength(2);
+    expect(screen.getByRole('button', { name: 'Set limit' })).toBeInTheDocument();
+  });
+
+  it('reads amounts as the API takes them', () => {
+    expect(parseAmount('250')).toBe('250');
+    expect(parseAmount(' 99,50 ')).toBe('99.50');
+    expect(parseAmount('1 000')).toBe('1000');
+    expect(parseAmount('0.000001')).toBe('0.000001');
+    expect(parseAmount('1000000000000')).toBe('1000000000000');
+    expect(parseAmount('1000000000000.000001')).toBeNull();
+    expect(parseAmount('0')).toBeNull();
+    expect(parseAmount('0.0000001')).toBeNull();
+    expect(parseAmount('-5')).toBeNull();
+    expect(parseAmount('1e3')).toBeNull();
+    expect(parseAmount('')).toBeNull();
+    expect(plainAmount('1000.000000000000')).toBe('1000');
+    expect(plainAmount('12.500000000000')).toBe('12.5');
   });
 });

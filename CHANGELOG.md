@@ -72,6 +72,13 @@ separately.
   (estimates dashed or lighter, at most five colors plus "Other"), the month's spending limits and a breakdown by
   provider, model, assistant, person, knowledge base or operation with a trend line per row. The Overview tab sums
   spend, tokens, requests and errors. Every chart has a table for screen readers and a keyboard tooltip.
+- Web interface: spending limits on Administration → Analytics (ADR-031 §9). The new Limits tab lists every monthly
+  limit with its spend, how it acts and when it notifies; with `providers.manage` the "Spending limit" dialog sets
+  one on the whole installation, a provider, an assistant or a person — notify only (work continues) or hard
+  (new chat answers, searches by meaning and indexing stop) — with the notification thresholds and email, and
+  edits or removes it. "Set limit" is also offered on the limits card and in the provider, assistant and person
+  rows of the breakdown. A request stopped by a hard limit (`usage_limit_reached`) and a duplicate limit
+  (`usage_limit_exists`) now read in words in chat, search and document status.
 - Recommended chat models. A new OpenAI, Anthropic or Ollama provider gets its best-value chat model on its own
   (GPT-5 mini, Claude Sonnet, Qwen3 8B), checked against the provider's model list; the provider page says
   whether it is ready or which `ollama pull` is needed. The provider page lists three recommendations per

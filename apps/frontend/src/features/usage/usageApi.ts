@@ -1,4 +1,4 @@
-import { baseApi } from '../../shared/api/baseApi';
+import { baseApi, USAGE_LIMITS_TAG } from '../../shared/api/baseApi';
 
 /**
  * DTOs of API_CONTRACTS.md §2.19 (ADR-031). Money is a decimal string in USD (`"0.000675000000"`): it is shown as
@@ -176,6 +176,20 @@ export function toQuery(params: object): Record<string, string | number> {
   return query;
 }
 
+/** What a limit can change after it is set (API_CONTRACTS §2.19); its scope stays. */
+export interface UsageLimitChanges {
+  amount?: Money;
+  hard?: boolean;
+  thresholds?: number[];
+  notify_email?: boolean;
+}
+
+export interface UsageLimitBody extends UsageLimitChanges {
+  scope: LimitScope;
+  scope_id?: string;
+  amount: Money;
+}
+
 export const usageApi = baseApi.injectEndpoints({
   endpoints: (build) => ({
     getUsageSummary: build.query<UsageSummary, StatsParams>({
@@ -190,6 +204,23 @@ export const usageApi = baseApi.injectEndpoints({
     // eslint-disable-next-line @typescript-eslint/no-invalid-void-type
     listUsageLimits: build.query<{ items: UsageLimit[] }, void>({
       query: () => '/usage/limits',
+      providesTags: [USAGE_LIMITS_TAG],
+    }),
+    createUsageLimit: build.mutation<UsageLimit, UsageLimitBody>({
+      query: (body) => ({ url: '/usage/limits', method: 'POST', body }),
+      invalidatesTags: [USAGE_LIMITS_TAG],
+    }),
+    updateUsageLimit: build.mutation<UsageLimit, { id: string; changes: UsageLimitChanges }>({
+      query: ({ id, changes }) => ({
+        url: `/usage/limits/${encodeURIComponent(id)}`,
+        method: 'PATCH',
+        body: changes,
+      }),
+      invalidatesTags: [USAGE_LIMITS_TAG],
+    }),
+    deleteUsageLimit: build.mutation<null, string>({
+      query: (id) => ({ url: `/usage/limits/${encodeURIComponent(id)}`, method: 'DELETE' }),
+      invalidatesTags: [USAGE_LIMITS_TAG],
     }),
   }),
 });
@@ -199,4 +230,7 @@ export const {
   useGetUsageTimeseriesQuery,
   useGetUsageBreakdownQuery,
   useListUsageLimitsQuery,
+  useCreateUsageLimitMutation,
+  useUpdateUsageLimitMutation,
+  useDeleteUsageLimitMutation,
 } = usageApi;
