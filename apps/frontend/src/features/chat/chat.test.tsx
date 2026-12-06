@@ -580,6 +580,10 @@ describe('chat', () => {
     const { fetchMock } = renderAt(`/chat/${CONVERSATION_ID}`, { 'POST /chat/stream': () => ANSWER });
     const user = userEvent.setup();
     const box = await screen.findByRole('textbox', { name: 'Message' });
+    // The box is disabled until the conversation has loaded.
+    await waitFor(() => {
+      expect(box).toBeEnabled();
+    });
     await user.type(box, '   {Enter}');
     await user.type(box, 'line one{Shift>}{Enter}{/Shift}line two');
     expect(requests(fetchMock, 'POST', '/chat/stream')).toHaveLength(0);

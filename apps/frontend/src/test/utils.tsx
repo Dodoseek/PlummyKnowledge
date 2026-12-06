@@ -55,8 +55,12 @@ type Handler = Response | Error | ((init: RequestInit | undefined, request: Requ
  * Unmatched requests fail the test loudly. Returns the mock to inspect calls.
  */
 export function mockApi(routes: Record<string, Handler>) {
-  // Every signed-in page shows the sidebar with the user's chats.
-  const handlers: Record<string, Handler> = { 'GET /conversations': EMPTY_PAGE, ...routes };
+  // Every signed-in page shows the sidebar with the user's chats and the notification bell.
+  const handlers: Record<string, Handler> = {
+    'GET /conversations': EMPTY_PAGE,
+    'GET /me/notifications/unread-count': jsonResponse({ unread: 0 }),
+    ...routes,
+  };
   const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
     const request = input instanceof Request ? input : new Request(String(input), init);
     const path = new URL(request.url).pathname.replace(/^\/api\/v1/, '');

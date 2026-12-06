@@ -5,6 +5,7 @@ import { useI18n } from '../../i18n/context';
 import { AddIcon, CloseIcon, SidebarIcon } from '../../shared/components/icons';
 import { Logo } from '../../shared/components/Logo';
 import { UserMenu } from '../auth/UserMenu';
+import { NotificationBell } from '../notifications/NotificationBell';
 import { PERMISSIONS, useHasPermission } from '../auth/permissions';
 import { ConversationList } from './ConversationList';
 
@@ -49,6 +50,7 @@ export function Sidebar({ collapsed, onToggle, onNavigate, drawer = false }: Sid
           </Tooltip>
         )}
         <Box flex="1" />
+        <NotificationBell />
         <UserMenu compact />
       </Flex>
     );
@@ -84,9 +86,20 @@ export function Sidebar({ collapsed, onToggle, onNavigate, drawer = false }: Sid
       <Stack flex="1" overflowY="auto" px={2} pb={4} minH={0}>
         {canChat && <ConversationList activeId={conversationId} onNavigate={onNavigate} />}
       </Stack>
-      <Box px={drawer ? 3 : 2} py={3} borderTopWidth="1px" borderColor="border.subtle">
-        <UserMenu onNavigate={onNavigate} />
-      </Box>
+      <Flex
+        px={drawer ? 3 : 2}
+        py={3}
+        gap={1}
+        align="center"
+        borderTopWidth="1px"
+        borderColor="border.subtle"
+      >
+        <Box flex="1" minW={0}>
+          <UserMenu onNavigate={onNavigate} />
+        </Box>
+        {/* On a phone the bell is in the top bar, outside the drawer. */}
+        {!drawer && <NotificationBell />}
+      </Flex>
     </Flex>
   );
 }

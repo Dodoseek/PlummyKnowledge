@@ -39,6 +39,7 @@ export const MAIL_SETTINGS_TAG = 'MailSettings';
 export const USAGE_LIMITS_TAG = 'UsageLimits';
 export const USAGE_PRICES_TAG = 'UsagePrices';
 export const USAGE_STATS_TAG = 'UsageStats';
+export const NOTIFICATIONS_TAG = 'Notifications';
 
 const rawBaseQuery = fetchBaseQuery({
   baseUrl: config.apiBaseUrl,
@@ -103,6 +104,7 @@ export const baseApi = createApi({
     USAGE_LIMITS_TAG,
     USAGE_PRICES_TAG,
     USAGE_STATS_TAG,
+    NOTIFICATIONS_TAG,
   ],
   endpoints: () => ({}),
 });

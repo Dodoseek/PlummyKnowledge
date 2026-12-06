@@ -91,6 +91,12 @@ separately.
   from a given date), changed or set for a model without one, and past costs recalculated for chosen days; the
   dialog follows the recalculation and the statistics reload when it is done. `price_conflict`, `price_closed` and
   `usage_recalculation_running` read in words.
+- Web interface: a notification bell next to the account menu (in the top bar on a phone) with the number of
+  unread notifications, checked every 5 minutes and when the window gets focus. It lists spending-limit thresholds,
+  reached limits and failing billing sync in words, links to the limits or the provider when the reader may open
+  them, and marks one or all as read. It is shown to those who manage providers and to anyone with something
+  unread. My account gets a "My usage" card: this month's tokens and estimated cost, requests, one's personal
+  limit, spend by day and the top 3 assistants (`/me/usage/*`).
 - Recommended chat models. A new OpenAI, Anthropic or Ollama provider gets its best-value chat model on its own
   (GPT-5 mini, Claude Sonnet, Qwen3 8B), checked against the provider's model list; the provider page says
   whether it is ready or which `ollama pull` is needed. The provider page lists three recommendations per

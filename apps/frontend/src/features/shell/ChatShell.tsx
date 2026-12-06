@@ -4,6 +4,7 @@ import {
   DrawerContent,
   DrawerOverlay,
   Flex,
+  HStack,
   IconButton,
   useBreakpointValue,
   useDisclosure,
@@ -14,6 +15,7 @@ import { Link as RouterLink, Outlet } from 'react-router';
 import { useI18n } from '../../i18n/context';
 import { EditIcon, MenuIcon } from '../../shared/components/icons';
 import { Logo } from '../../shared/components/Logo';
+import { NotificationBell } from '../notifications/NotificationBell';
 import { PERMISSIONS, useHasPermission } from '../auth/permissions';
 import { readSidebarCollapsed, writeSidebarCollapsed } from './sidebarPreference';
 import { Sidebar } from './Sidebar';
@@ -82,19 +84,22 @@ export function ChatShell() {
               onClick={drawer.onOpen}
             />
             <Logo />
-            {canChat ? (
-              <IconButton
-                as={RouterLink}
-                to="/chat"
-                aria-label={t('shell.newChat')}
-                icon={<EditIcon />}
-                variant="ghost"
-                boxSize="44px"
-                color="fg.accent"
-              />
-            ) : (
-              <Box w="44px" flexShrink={0} />
-            )}
+            <HStack spacing={0}>
+              <NotificationBell />
+              {canChat ? (
+                <IconButton
+                  as={RouterLink}
+                  to="/chat"
+                  aria-label={t('shell.newChat')}
+                  icon={<EditIcon />}
+                  variant="ghost"
+                  boxSize="44px"
+                  color="fg.accent"
+                />
+              ) : (
+                <Box w="44px" flexShrink={0} />
+              )}
+            </HStack>
           </Flex>
         )}
         <Box as="main" flex="1" minH={0} display="flex" flexDirection="column">

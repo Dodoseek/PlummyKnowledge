@@ -324,6 +324,21 @@ export const usageApi = baseApi.injectEndpoints({
     recalculateUsageCosts: build.mutation<UsageJob, UsagePeriod>({
       query: (period) => ({ url: '/usage/prices/recalculate', method: 'POST', body: period }),
     }),
+    getMyUsageSummary: build.query<UsageSummary & { limit: UsageLimit | null }, UsagePeriod>({
+      query: (period) => ({ url: '/me/usage/summary', params: toQuery(period) }),
+    }),
+    getMyUsageTimeseries: build.query<
+      UsageTimeseries,
+      UsagePeriod & { interval: UsageInterval; metrics: (keyof UsageTotals)[] }
+    >({
+      query: (params) => ({ url: '/me/usage/timeseries', params: toQuery(params) }),
+    }),
+    getMyUsageBreakdown: build.query<
+      UsageBreakdown,
+      UsagePeriod & { group_by: 'assistant' | 'model'; limit: number }
+    >({
+      query: (params) => ({ url: '/me/usage/breakdown', params: toQuery(params) }),
+    }),
     getUsageJob: build.query<UsageJob, string>({
       query: (id) => `/jobs/usage/${encodeURIComponent(id)}`,
     }),
@@ -361,6 +376,9 @@ export const {
   useUpdateUsagePriceMutation,
   useRecalculateUsageCostsMutation,
   useGetUsageJobQuery,
+  useGetMyUsageSummaryQuery,
+  useGetMyUsageTimeseriesQuery,
+  useGetMyUsageBreakdownQuery,
   useListUsageLimitsQuery,
   useCreateUsageLimitMutation,
   useUpdateUsageLimitMutation,

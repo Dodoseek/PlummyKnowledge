@@ -43,6 +43,7 @@ import {
   type SessionItem,
 } from '../auth/authApi';
 import { PasswordGenerator } from '../../shared/components/PasswordGenerator';
+import { MyUsageCard } from '../usage/MyUsageCard';
 
 function ChangePasswordCard() {
   const { t, lookup } = useI18n();
@@ -302,6 +303,7 @@ export function AccountPage() {
       <LanguageCard />
       <AppearanceCard />
       <SessionsCard />
+      <MyUsageCard />
     </Stack>
   );
 }
