@@ -3,13 +3,28 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Final, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from plummy.application.chat.conversations import ConversationView
 from plummy.application.pagination import Page
-from plummy.domain.chat import MAX_TITLE_LENGTH, Message, MessageCitation, MessageRole, MessageStatus
+from plummy.domain.chat import (
+    MAX_TITLE_LENGTH,
+    Message,
+    MessageCitation,
+    MessageRole,
+    MessageStatus,
+    RunFinishReason,
+)
+
+PublicFinishReason = Literal["stop", "length", "user_cancelled"]
+_FINISH_REASONS: Final[dict[RunFinishReason, PublicFinishReason]] = {
+    RunFinishReason.STOP: "stop",
+    RunFinishReason.LENGTH: "length",
+    RunFinishReason.USER_CANCELLED: "user_cancelled",
+}
 
 
 class CreateConversationRequest(BaseModel):
@@ -112,6 +127,13 @@ class MessageResponse(BaseModel):
     content: str
     status: MessageStatus
     error_code: str | None
+    finish_reason: PublicFinishReason | None = Field(
+        default=None,
+        description=(
+            "Why the answer ended, as in `message_complete`: `length` means it was cut at the assistant's "
+            "answer token limit. `null` for a question, a running or a failed answer."
+        ),
+    )
     citations: list[CitationResponse]
     created_at: datetime
     completed_at: datetime | None
@@ -125,6 +147,10 @@ class MessageResponse(BaseModel):
             content=message.content,
             status=message.status,
             error_code=message.error_code,
+            # A failed answer tells its error_code instead.
+            finish_reason=(
+                _FINISH_REASONS.get(message.finish_reason) if message.finish_reason is not None else None
+            ),
             citations=[CitationResponse.build(citation) for citation in message.citations],
             created_at=message.created_at,
             completed_at=message.completed_at,

@@ -64,6 +64,7 @@ class ScriptedLLM:
 
     deltas: list[str] = field(default_factory=lambda: ["До пяти дней [c1]", " можно перенести[c9]."])
     finish: FinishReason = FinishReason.STOP
+    usage: UsageReport = field(default_factory=lambda: UsageReport(input_tokens=11, output_tokens=7))
     error: ProviderError | None = None
     hold: bool = False
     requests: list[ChatRequest] = field(default_factory=list)
@@ -93,7 +94,7 @@ class ScriptedLLM:
                     await asyncio.Event().wait()  # until cancelled
             if self.error is not None:
                 raise self.error
-            yield Finished(self.finish, UsageReport(input_tokens=11, output_tokens=7))
+            yield Finished(self.finish, self.usage)
         except asyncio.CancelledError:
             self.cancelled = True
             raise
@@ -518,6 +519,69 @@ async def test_a_content_filter_finish_is_a_failure(chat: Chat) -> None:
     chat.llm.finish = FinishReason.CONTENT_FILTER
     [error] = named(events(await send(chat)), "error")
     assert error["code"] == "provider_content_filtered"
+
+
+async def answer_messages(chat: Chat, conversation_id: str) -> list[dict[str, Any]]:
+    response = await chat.member.get(f"/api/v1/conversations/{conversation_id}/messages?sort=sequence")
+    assert response.status_code == 200, response.text
+    items: list[dict[str, Any]] = response.json()["items"]
+    return items
+
+
+@pytest.mark.parametrize("deltas", [[], ["", " \n "]], ids=["no-text", "only-whitespace"])
+async def test_a_reasoning_model_that_used_the_whole_limit_fails_clearly(
+    chat: Chat, deltas: list[str]
+) -> None:
+    """All output tokens went to reasoning: no answer is a failure with its own code, not an empty success."""
+    chat.llm.deltas = deltas
+    chat.llm.finish = FinishReason.LENGTH
+    chat.llm.usage = UsageReport(input_tokens=900, output_tokens=1024, reasoning_tokens=1024)
+    stream = events(await send(chat))
+    names = [event for event, _ in stream]
+    assert names[-1] == "error"
+    assert "message_complete" not in names
+    [error] = named(stream, "error")
+    assert error["code"] == "output_limit_reached"
+    assert error["retryable"] is False
+    assert "answer token limit" in error["message"]
+    start = named(stream, "message_start")[0]
+    [answer] = await chat.env.harness.sql(
+        "SELECT status, error_code FROM messages WHERE id = :id", id=start["assistant_message_id"]
+    )
+    assert answer == ("failed", "output_limit_reached")
+    [run] = await chat.env.harness.sql(
+        "SELECT status, finish_reason, error_code, completion_tokens FROM generation_runs WHERE id = :id",
+        id=start["generation_run_id"],
+    )
+    assert run == ("failed", "error", "output_limit_reached", 1024)
+    # The tokens were spent: the usage event keeps them, so the cost is counted.
+    usage = await answer_usage(chat, start["generation_run_id"])
+    assert usage[:6] == ("chat_answer", "failed", "output_limit_reached", 900, 1024, False)
+    [saved] = [
+        item for item in await answer_messages(chat, start["conversation_id"]) if item["role"] == "assistant"
+    ]
+    assert saved["status"] == "failed"
+    assert saved["error_code"] == "output_limit_reached"
+    assert saved["finish_reason"] is None  # a failed answer tells its error_code instead
+
+
+async def test_an_answer_cut_at_the_limit_is_kept_and_marked(chat: Chat) -> None:
+    chat.llm.finish = FinishReason.LENGTH
+    stream = events(await send(chat))
+    complete = named(stream, "message_complete")[0]
+    assert complete["finish_reason"] == "length"
+    start = named(stream, "message_start")[0]
+    question, answer = await answer_messages(chat, start["conversation_id"])
+    assert question["finish_reason"] is None
+    assert answer["status"] == "completed"
+    assert answer["content"] == "До пяти дней [c1] можно перенести."
+    assert answer["finish_reason"] == "length"
+
+
+async def test_a_finished_answer_reports_stop(chat: Chat) -> None:
+    start = named(events(await send(chat)), "message_start")[0]
+    _, answer = await answer_messages(chat, start["conversation_id"])
+    assert answer["finish_reason"] == "stop"
 
 
 async def test_the_hard_timeout_ends_a_slow_answer(chat: Chat, monkeypatch: pytest.MonkeyPatch) -> None:

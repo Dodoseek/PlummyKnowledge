@@ -19,7 +19,10 @@ MAX_INSTRUCTIONS_LENGTH: Final = 20_000
 MAX_HISTORY_MESSAGES: Final = 100
 MAX_OUTPUT_TOKENS: Final = 128_000
 DEFAULT_HISTORY_MESSAGES: Final = 10
-DEFAULT_OUTPUT_TOKENS: Final = 1024
+DEFAULT_OUTPUT_TOKENS: Final = 8192
+"""Room for reasoning models (GPT-5, o-series, Qwen3), which spend part of the limit thinking before they
+answer. Only the tokens written are paid for. A new assistant whose model writes less gets that model's
+limit."""
 
 
 class AssistantStatus(StrEnum):

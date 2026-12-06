@@ -10,6 +10,7 @@ import {
   Heading,
   HStack,
   IconButton,
+  Link,
   Select,
   Spinner,
   Stack,
@@ -19,10 +20,10 @@ import {
 } from '@chakra-ui/react';
 import { keyframes } from '@emotion/react';
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { useNavigate, useParams, useSearchParams } from 'react-router';
+import { Link as RouterLink, useNavigate, useParams, useSearchParams } from 'react-router';
 
 import type { MessageKey } from '../../i18n/catalogs';
-import { useI18n } from '../../i18n/context';
+import { useI18n, type Lookup } from '../../i18n/context';
 import { toApiError } from '../../shared/api/errors';
 import { ApiErrorAlert } from '../../shared/components/ApiErrorAlert';
 import { ArrowUpIcon, ChatBubbleIcon, CopyIcon, RefreshIcon, StopIcon } from '../../shared/components/icons';
@@ -59,6 +60,46 @@ const STATUS_NOTES: Partial<Record<ChatMessage['status'], Note>> = {
   failed: { label: 'chat.status.failed', color: 'red' },
   streaming: { label: 'chat.status.streaming', color: 'blue' },
 };
+/** A complete answer cut at the assistant's answer token limit. */
+const TRUNCATED_NOTE: Note = { label: 'chat.status.truncated', color: 'orange' };
+
+/** The model spent the whole answer limit (on reasoning) and wrote nothing: the limit has to be raised. */
+const OUTPUT_LIMIT_REACHED = 'output_limit_reached';
+
+function noteOf(message: ChatMessage): Note | undefined {
+  return message.status === 'completed' && message.finish_reason === 'length'
+    ? TRUNCATED_NOTE
+    : STATUS_NOTES[message.status];
+}
+
+/** What went wrong with a saved answer, in words; `undefined` when the code has no text of its own. */
+function failureText(message: ChatMessage, lookup: Lookup): string | undefined {
+  return message.status === 'failed' && message.error_code !== null
+    ? lookup(`chat.stream.${message.error_code}`)
+    : undefined;
+}
+
+/**
+ * Where to raise the answer token limit: a link to the assistant's settings for those who manage assistants,
+ * otherwise who to ask. A convenience only: the settings page checks the permission again.
+ */
+function OutputLimitHelp({ assistantId }: { assistantId: string | null }) {
+  const { t } = useI18n();
+  const canManage = useHasPermission(PERMISSIONS.assistantsManage);
+  return canManage && assistantId !== null ? (
+    <Link
+      as={RouterLink}
+      to={`/admin/assistants/${assistantId}`}
+      color="fg.accent"
+      fontWeight="medium"
+      data-testid="output-limit-settings"
+    >
+      {t('chat.outputLimit.openSettings')}
+    </Link>
+  ) : (
+    <Text fontSize="sm">{t('chat.outputLimit.askAdmin')}</Text>
+  );
+}
 
 const blink = keyframes`
   0%, 100% { opacity: 1; }
@@ -162,15 +203,25 @@ function AnswerBlock({
   );
 }
 
-function PendingTurn({ turn, onRetry }: { turn: Turn; onRetry: () => void }) {
+function PendingTurn({
+  turn,
+  assistantId,
+  onRetry,
+}: {
+  turn: Turn;
+  assistantId: string | null;
+  onRetry: () => void;
+}) {
   const { t } = useI18n();
   const running = turn.status === 'sending' || turn.status === 'streaming';
   const note =
     turn.status === 'stopped'
       ? STATUS_NOTES.stopped
-      : running && turn.answer === ''
-        ? ({ label: 'chat.status.searching', color: 'purple' } as const)
-        : undefined;
+      : turn.status === 'completed' && turn.finishReason === 'length'
+        ? TRUNCATED_NOTE
+        : running && turn.answer === ''
+          ? ({ label: 'chat.status.searching', color: 'purple' } as const)
+          : undefined;
   return (
     <>
       <UserBubble text={turn.question} />
@@ -187,6 +238,7 @@ function PendingTurn({ turn, onRetry }: { turn: Turn; onRetry: () => void }) {
             <Stack spacing={2} flex="1">
               <AlertDescription>
                 <Text>{turn.error.message}</Text>
+                {turn.error.code === OUTPUT_LIMIT_REACHED && <OutputLimitHelp assistantId={assistantId} />}
                 {turn.error.correlationId !== undefined && (
                   <Text fontSize="sm">
                     {t('common.requestId')} <Code>{turn.error.correlationId}</Code>
@@ -206,8 +258,16 @@ function PendingTurn({ turn, onRetry }: { turn: Turn; onRetry: () => void }) {
   );
 }
 
-function History({ conversationId, turn }: { conversationId: string; turn: Turn | null }) {
-  const { t } = useI18n();
+function History({
+  conversationId,
+  assistantId,
+  turn,
+}: {
+  conversationId: string;
+  assistantId: string | null;
+  turn: Turn | null;
+}) {
+  const { t, lookup } = useI18n();
   const messages = useListMessagesQuery(conversationId);
   if (messages.isLoading) {
     return (
@@ -241,9 +301,29 @@ function History({ conversationId, turn }: { conversationId: string; turn: Turn 
             key={message.id}
             text={message.content}
             citations={message.citations}
-            note={STATUS_NOTES[message.status]}
+            note={noteOf(message)}
             done={message.status !== 'streaming'}
-          />
+          >
+            {failureText(message, lookup) !== undefined && (
+              <Alert
+                status="error"
+                borderRadius="xl"
+                mt={2}
+                alignItems="flex-start"
+                data-testid="message-error"
+              >
+                <AlertIcon />
+                <AlertDescription>
+                  <Stack spacing={1}>
+                    <Text>{failureText(message, lookup)}</Text>
+                    {message.error_code === OUTPUT_LIMIT_REACHED && (
+                      <OutputLimitHelp assistantId={assistantId} />
+                    )}
+                  </Stack>
+                </AlertDescription>
+              </Alert>
+            )}
+          </AnswerBlock>
         ),
       )}
     </>
@@ -481,6 +561,8 @@ export function ChatPage() {
   const available = assistants.data?.items.filter((assistant) => assistant.availability.available) ?? [];
   const selected = available.find((assistant) => assistant.id === chosen) ?? available[0];
   const assistantId = selected?.id ?? null;
+  // The assistant that answers here: of the open conversation, or the one chosen for a new chat.
+  const answerAssistantId = conversation.data?.assistant.id ?? assistantId;
 
   // Another conversation (or a new chat) was opened: the turn of the previous one is no longer shown.
   const turnConversation = turn === null ? undefined : (turn.start?.conversation_id ?? null);
@@ -606,11 +688,16 @@ export function ChatPage() {
         <Box flex="1" overflowY="auto" minH={0}>
           <Stack spacing={6} maxW={COLUMN} mx="auto" px={4} py={6} data-testid="transcript">
             {conversationId !== undefined && (
-              <History conversationId={conversationId} turn={showTurn ? turn : null} />
+              <History
+                conversationId={conversationId}
+                assistantId={answerAssistantId}
+                turn={showTurn ? turn : null}
+              />
             )}
             {showTurn && (
               <PendingTurn
                 turn={turn}
+                assistantId={answerAssistantId}
                 onRetry={() => {
                   onSend(turn.question);
                 }}

@@ -3969,6 +3969,23 @@
             ],
             "title": "Error Code"
           },
+          "finish_reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "stop",
+                  "length",
+                  "user_cancelled"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the answer ended, as in `message_complete`: `length` means it was cut at the assistant's answer token limit. `null` for a question, a running or a failed answer.",
+            "title": "Finish Reason"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",

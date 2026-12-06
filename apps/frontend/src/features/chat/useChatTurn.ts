@@ -6,7 +6,7 @@ import { useI18n, type Lookup } from '../../i18n/context';
 import { messageFor } from '../../shared/api/messages';
 import { selectCsrfToken } from '../../shared/auth/csrfSlice';
 import { useStopGenerationMutation, type Citation } from './chatApi';
-import { ChatRequestError, streamChat, type MessageStart } from './chatStream';
+import { ChatRequestError, streamChat, type MessageComplete, type MessageStart } from './chatStream';
 
 export type TurnStatus = 'sending' | 'streaming' | 'completed' | 'stopped' | 'failed';
 
@@ -19,8 +19,10 @@ export interface Turn {
   citations: Citation[];
   status: TurnStatus;
   /** Shown under the answer (or instead of it, when refused before the stream). */
-  error: { message: string; correlationId?: string } | null;
+  error: { message: string; correlationId?: string; code?: string } | null;
   stopping: boolean;
+  /** How a finished answer ended; `length`: cut at the assistant's answer token limit. */
+  finishReason: MessageComplete['finish_reason'] | null;
 }
 
 interface SendArgs {
@@ -96,6 +98,7 @@ export function useChatTurn() {
         status: 'sending',
         error: null,
         stopping: false,
+        finishReason: null,
       });
       let saved: string | null = conversationId;
       try {
@@ -126,6 +129,7 @@ export function useChatTurn() {
               update((current) => ({
                 ...current,
                 status: event.data.finish_reason === 'user_cancelled' ? 'stopped' : 'completed',
+                finishReason: event.data.finish_reason,
               }));
               break;
             case 'error':
@@ -133,6 +137,7 @@ export function useChatTurn() {
                 ...current,
                 status: 'failed',
                 error: {
+                  code: event.data.code,
                   message:
                     streamMessage(event.data.code, lookup) ??
                     messageFor({ kind: 'http', ...event.data }, lookup),

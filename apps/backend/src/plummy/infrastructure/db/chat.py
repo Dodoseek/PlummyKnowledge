@@ -66,7 +66,11 @@ def _citation(row: MessageCitationModel) -> MessageCitation:
     )
 
 
-def _message(row: MessageModel, citations: Sequence[MessageCitation] = ()) -> Message:
+def _message(
+    row: MessageModel,
+    citations: Sequence[MessageCitation] = (),
+    finish_reason: RunFinishReason | None = None,
+) -> Message:
     return Message(
         id=row.id,
         conversation_id=row.conversation_id,
@@ -79,6 +83,7 @@ def _message(row: MessageModel, citations: Sequence[MessageCitation] = ()) -> Me
         completed_at=row.completed_at,
         error_code=row.error_code,
         citations=tuple(citations),
+        finish_reason=finish_reason,
     )
 
 
@@ -184,12 +189,28 @@ class SqlMessageRepository:
             result.setdefault(row.message_id, []).append(_citation(row))
         return result
 
+    async def _finish_reasons(self, message_ids: Sequence[UUID]) -> dict[UUID, RunFinishReason]:
+        """How each answer's generation ended; a question has no run, a running answer no reason yet."""
+        if not message_ids:
+            return {}
+        rows = await self._db.execute(
+            select(GenerationRunModel.message_id, GenerationRunModel.finish_reason).where(
+                GenerationRunModel.message_id.in_(message_ids),
+                GenerationRunModel.finish_reason.is_not(None),
+            )
+        )
+        return {
+            message_id: RunFinishReason(reason) for message_id, reason in rows.all() if reason is not None
+        }
+
     async def page(self, conversation_id: UUID, page: PageRequest) -> Page[Message]:
         statement = select(MessageModel).where(MessageModel.conversation_id == conversation_id)
         result = await paginate(self._db, statement, MessageModel, page, lambda row: row)
-        citations = await self._citations([row.id for row in result.items])
+        ids = [row.id for row in result.items]
+        citations = await self._citations(ids)
+        reasons = await self._finish_reasons(ids)
         return Page(
-            items=[_message(row, citations.get(row.id, [])) for row in result.items],
+            items=[_message(row, citations.get(row.id, []), reasons.get(row.id)) for row in result.items],
             next_cursor=result.next_cursor,
         )
 

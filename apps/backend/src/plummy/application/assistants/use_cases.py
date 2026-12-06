@@ -306,6 +306,11 @@ class CreateAssistant:
         )
         assistant = _apply(draft, replace(changes, sent=changes.sent | {"name"}))
         async with self._uow() as uow:
+            if "max_output_tokens" not in changes.sent:
+                # The default must not exceed what the model can write (exceeds_model_limit).
+                model = await uow.models.find(assistant.model_config_id)
+                if model is not None and model.max_output_tokens is not None:
+                    assistant.max_output_tokens = min(assistant.max_output_tokens, model.max_output_tokens)
             await _check_references(uow, context, assistant, None)
             if await uow.assistants.get_by_name(assistant.name) is not None:
                 raise AssistantNameTakenError(NAME_TAKEN)

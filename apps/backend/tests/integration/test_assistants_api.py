@@ -136,7 +136,8 @@ async def test_create_with_defaults(env: Env) -> None:
     assert created["limits"] == {
         "max_context_tokens": 8000,
         "max_history_messages": 10,
-        "max_output_tokens": 1024,
+        # The default (8192) is lowered to what the model can write.
+        "max_output_tokens": 4096,
     }
     assert created["status"] == "active"
     assert created["availability"] == {"available": True, "reason": None}
@@ -144,6 +145,24 @@ async def test_create_with_defaults(env: Env) -> None:
     rows = await env.harness.sql("SELECT details::text FROM audit_logs WHERE action = 'assistant.created'")
     assert len(rows) == 1
     assert "Answer briefly" not in rows[0][0]  # instructions never reach the audit log
+
+
+async def test_create_default_output_limit_leaves_room_for_reasoning(env: Env) -> None:
+    """A model without its own limit gets the default of 8192 tokens: reasoning models think within it."""
+    model = await env.admin.post(
+        f"/api/v1/providers/{env.provider_id}/models", json={"model_id": "gpt-5-nano"}
+    )
+    assert model.status_code == 201, model.text
+    created = await create(env, model_config_id=model.json()["id"])
+    assert created["limits"]["max_output_tokens"] == 8192
+    # Sent explicitly, the value is kept as is.
+    other = await create(
+        env,
+        name="Short answers",
+        model_config_id=model.json()["id"],
+        limits={"max_context_tokens": 8000, "max_history_messages": 10, "max_output_tokens": 512},
+    )
+    assert other["limits"]["max_output_tokens"] == 512
 
 
 async def test_create_with_settings(env: Env) -> None:

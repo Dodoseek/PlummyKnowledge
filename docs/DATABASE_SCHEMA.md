@@ -410,7 +410,7 @@ MVP: доступ только на уровне KB; document-level ACL отсу
 | `retrieval_settings` | `jsonb` | Объект: top-k (vector/FTS/итоговый), RRF k, веса веток fusion |
 | `max_context_tokens` | `integer` | Context budget (§6), 256–128 000, по умолчанию 8000 |
 | `max_history_messages` | `integer` | Context limits (§5), 0–100, по умолчанию 10 |
-| `max_output_tokens` | `integer` | 1–128 000, по умолчанию 1024 |
+| `max_output_tokens` | `integer` | 1–128 000, по умолчанию 8192 (не больше лимита модели; до 1.2 — 1024) |
 | `status` | `text` | `active` \| `disabled` (CHECK) |
 | `created_by` | `uuid` | |
 | `deleted_at` | `timestamptz` | |

@@ -90,6 +90,8 @@ class Message:
     completed_at: datetime | None = None
     error_code: str | None = None
     citations: tuple[MessageCitation, ...] = field(default=())
+    finish_reason: RunFinishReason | None = None
+    """Why the generation of this answer ended (from its run); ``None`` for a question or a running answer."""
 
 
 @dataclass(slots=True)

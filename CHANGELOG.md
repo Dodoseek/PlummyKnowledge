@@ -193,6 +193,15 @@ separately.
 
 ### Fixed
 
+- A chat answer no longer comes back silently empty when a reasoning model (GPT-5, o-series, Qwen3) spends the
+  assistant's whole answer token limit thinking. The stream ends with the new error code `output_limit_reached`
+  (the answer is saved as failed with that code, and the tokens still count in AI usage); the chat explains it in
+  English and Russian and links those who manage assistants to the assistant's settings. An answer cut at the
+  limit after some text stays an answer and is marked "Cut off: answer token limit reached"; messages of
+  `GET /api/v1/conversations/{id}/messages` carry `finish_reason` (`stop`, `length`, `user_cancelled` or `null`)
+  for that. New assistants get 8192 answer tokens by default instead of 1024 (never more than the model's own
+  limit); the assistant form explains the limit and warns when a reasoning model has fewer than 4000. Existing
+  assistants keep their value: **raise "Answer tokens"** of assistants on reasoning models that answer empty.
 - Mail to a relay whose name resolves to several addresses no longer waits for a connection timeout on every
   address that does not answer: the addresses are tried in parallel, 250 ms apart (RFC 8305), and the first that
   answers is used; one attempt gives up after 10 seconds. The test message in the setup wizard and in the mail

@@ -1,4 +1,7 @@
 import {
+  Alert,
+  AlertDescription,
+  AlertIcon,
   Box,
   Button,
   Checkbox,
@@ -46,6 +49,27 @@ const RETRIEVAL_FIELDS: { name: keyof AssistantRetrieval; label: MessageKey; ste
   { name: 'vector_weight', label: 'assistantForm.vector_weight', step: '0.05' },
   { name: 'keyword_weight', label: 'assistantForm.keyword_weight', step: '0.05' },
 ];
+
+/** Below this, a reasoning model may spend the whole answer limit thinking and write nothing. */
+const REASONING_OUTPUT_TOKENS = 4000;
+
+/**
+ * Models that reason before they answer, by their usual names (GPT-5, o-series, Qwen3, DeepSeek-R1). A hint
+ * only: the name says nothing certain, and the backend reports `output_limit_reached` when it happens.
+ */
+function isReasoningModel(modelId: string): boolean {
+  return /^(gpt-5|o\d|qwen3|deepseek-r1)/i.test(modelId.replace(/^.*\//, ''));
+}
+
+function tightReasoningLimit(modelId: string | undefined, tokens: number): boolean {
+  return (
+    modelId !== undefined &&
+    isReasoningModel(modelId) &&
+    Number.isFinite(tokens) &&
+    tokens > 0 &&
+    tokens < REASONING_OUTPUT_TOKENS
+  );
+}
 
 const LIMIT_FIELDS: { name: keyof AssistantLimits; label: MessageKey }[] = [
   { name: 'max_context_tokens', label: 'assistantForm.max_context_tokens' },
@@ -287,6 +311,20 @@ export function AssistantForm({ assistant, submitLabel, isLoading, error, onSubm
             <SimpleGrid columns={{ base: 1, md: 3 }} spacing={4}>
               {LIMIT_FIELDS.map(({ name: key, label }) => numberInput(key, label))}
             </SimpleGrid>
+            <Text fontSize="sm" color="fg.subtle">
+              {t('assistantForm.outputTokensHint')}
+            </Text>
+            {tightReasoningLimit(
+              modelOptions.find((option) => option.model.id === selectedModel)?.model.model_id,
+              Number(numbers.max_output_tokens),
+            ) && (
+              <Alert status="warning" borderRadius="md" data-testid="output-limit-warning">
+                <AlertIcon />
+                <AlertDescription>
+                  {t('assistantForm.outputTokensLow', { tokens: REASONING_OUTPUT_TOKENS })}
+                </AlertDescription>
+              </Alert>
+            )}
           </>
         )}
         {otherError !== undefined && <ApiErrorAlert error={otherError} title={t('common.notSaved')} />}

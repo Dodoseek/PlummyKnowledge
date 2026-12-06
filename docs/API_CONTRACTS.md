@@ -983,12 +983,13 @@ DTO — §4 `Assistant`. `GET /assistants` — cursor-пагинация, `sort`
   "model_config_id": "…", "embedding_profile_id": "…", "knowledge_base_ids": ["…"],
   "retrieval": { "top_k": 8, "vector_top_k": 40, "keyword_top_k": 40, "rrf_k": 60,
                  "vector_weight": 1.0, "keyword_weight": 0.1 },
-  "limits": { "max_context_tokens": 8000, "max_history_messages": 10, "max_output_tokens": 1024 },
+  "limits": { "max_context_tokens": 8000, "max_history_messages": 10, "max_output_tokens": 8192 },
   "status": "active" }
 ```
 
 В `POST` обязательны `name`, `model_config_id`, `embedding_profile_id`; остальное — значения по умолчанию из примера
-(`instructions` — пустая строка, `knowledge_base_ids` — пусто). Ошибки (`422 validation_error`, `errors[].code`):
+(`instructions` — пустая строка, `knowledge_base_ids` — пусто). `max_output_tokens` по умолчанию — 8192 (запас на
+рассуждения моделей GPT-5, o-серии, Qwen3), но не больше `max_output_tokens` модели. Ошибки (`422 validation_error`, `errors[].code`):
 `body.name` — `invalid_name`; `body.instructions` — `invalid_instructions` (≤ 20 000 печатных символов);
 `body.model_config_id` — `unknown_model`, `model_disabled` (модель или провайдер выключены; проверяется при
 установке или смене модели); `body.embedding_profile_id` — `unknown_embedding_profile`, `embedding_profile_not_active`;
@@ -1030,6 +1031,7 @@ instructions.
 { "id": "…", "sequence": 2, "role": "assistant", "content": "… [c1]",
   "status": "completed",            // completed | streaming | stopped | failed
   "error_code": null,
+  "finish_reason": "stop",          // stop | length | user_cancelled | null — как в message_complete (§3.3)
   "citations": [ /* как событие citation, §3.3 */ ],
   "created_at": "…", "completed_at": "…" }
 ```
@@ -1430,9 +1432,12 @@ data: {"delta":"Перенос возможен "}
 `retryable: true`), `provider_rate_limited`, `provider_unavailable` (`retryable: true`), `provider_auth_failed`,
 `provider_bad_request`, `provider_model_not_found`, `provider_content_filtered`, `provider_invalid_response`,
 `egress_denied`, `provider_error`, `embedding_unavailable` (ошибка поиска по KB), `usage_limit_reached` (жёсткий
-лимит расходов исчерпан при поиске по KB, ADR-031 §9), `internal_error`. `message` —
+лимит расходов исчерпан при поиске по KB, ADR-031 §9), `output_limit_reached` (модель израсходовала весь лимит
+ответа ассистента `max_output_tokens` — обычно на рассуждения — и не написала ни одного видимого символа;
+токены учитываются в расходе), `internal_error`. `message` —
 фиксированный текст без ответа провайдера. Частичный ответ сохраняется со статусом `failed` и `error_code` = коду
-события. `usage` в `message_complete` — `null`, если провайдер не сообщил токены.
+события. `usage` в `message_complete` — `null`, если провайдер не сообщил токены. Непустой ответ, обрезанный по лимиту, — не
+ошибка: `message_complete` с `finish_reason: "length"`, сообщение `completed` с тем же `finish_reason` (§2.13).
 
 `citation`:
 

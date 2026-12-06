@@ -268,6 +268,67 @@ describe('chat', () => {
     expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
   });
 
+  it('explains an answer limit spent on reasoning and links managers to the assistant', async () => {
+    renderAt(
+      `/chat/${CONVERSATION_ID}`,
+      {
+        'POST /chat/stream': () =>
+          finished(
+            frame('message_start', START),
+            frame('error', {
+              code: 'output_limit_reached',
+              message: 'The model used the whole answer limit before writing an answer.',
+              retryable: false,
+              correlation_id: 'req-7',
+            }),
+          ),
+      },
+      { ...MEMBER_SESSION, permissions: ['chat.use', 'assistants.manage'] },
+    );
+    await ask('Question');
+    const error = await screen.findByTestId('turn-error');
+    expect(error).toHaveTextContent('spent the whole answer limit on reasoning');
+    expect(within(error).getByRole('link', { name: "Open the assistant's settings" })).toHaveAttribute(
+      'href',
+      `/admin/assistants/${ASSISTANT_ID}`,
+    );
+  });
+
+  it('tells a member without assistants.manage to ask the administrator', async () => {
+    renderAt(`/chat/${CONVERSATION_ID}`, {
+      [`GET /conversations/${CONVERSATION_ID}/messages`]: page([
+        message('m2', 'assistant', '', { status: 'failed', error_code: 'output_limit_reached' }),
+        message('m1', 'user', 'Question'),
+      ]),
+    });
+    const error = await screen.findByTestId('message-error');
+    expect(error).toHaveTextContent('spent the whole answer limit on reasoning');
+    expect(error).toHaveTextContent('Ask your administrator');
+    expect(within(error).queryByRole('link')).toBeNull();
+    expect(screen.getByText('Failed')).toBeInTheDocument();
+  });
+
+  it('marks an answer cut at the answer token limit, live and in the history', async () => {
+    renderAt(`/chat/${CONVERSATION_ID}`, {
+      'POST /chat/stream': () =>
+        finished(
+          frame('message_start', START),
+          frame('token', { delta: 'The first half' }),
+          frame('message_complete', { ...COMPLETE, citation_ids: [], finish_reason: 'length' }),
+        ),
+      [`GET /conversations/${CONVERSATION_ID}/messages`]: page([
+        message('m2', 'assistant', 'An older cut answer', { finish_reason: 'length' }),
+        message('m1', 'user', 'Older question'),
+      ]),
+    });
+    expect(await screen.findByText('Cut off: answer token limit reached')).toBeInTheDocument();
+    await ask('Question');
+    await waitFor(() => {
+      expect(screen.getAllByText('Cut off: answer token limit reached')).toHaveLength(2);
+    });
+    expect(screen.queryByTestId('turn-error')).toBeNull();
+  });
+
   it('sends the same question again with Retry', async () => {
     let attempts = 0;
     const { fetchMock } = renderAt(`/chat/${CONVERSATION_ID}`, {

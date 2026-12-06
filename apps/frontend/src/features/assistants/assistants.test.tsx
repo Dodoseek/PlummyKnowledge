@@ -336,6 +336,31 @@ describe('assistants administration', () => {
     expect(body.retrieval?.top_k).toBe(8);
   });
 
+  it('warns when a reasoning model has little room for its answer', async () => {
+    const user = userEvent.setup();
+    // qwen3 reasons before it answers; 1024 answer tokens may all go to reasoning.
+    renderAt(`/admin/assistants/${ASSISTANT_ID}`, MANAGER, {
+      ...CHOICES,
+      [`GET /assistants/${ASSISTANT_ID}`]: jsonResponse(assistant()),
+    });
+    const tokens = await screen.findByRole('spinbutton', { name: 'Answer tokens' });
+    expect(screen.getByText(/Reasoning models \(GPT-5, o-series, Qwen3\)/)).toBeInTheDocument();
+    expect(screen.getByTestId('output-limit-warning')).toHaveTextContent('fewer than 4000');
+
+    await user.clear(tokens);
+    await user.type(tokens, '8192');
+    expect(screen.queryByTestId('output-limit-warning')).not.toBeInTheDocument();
+  });
+
+  it('does not warn about a model that answers without reasoning', async () => {
+    renderAt(`/admin/assistants/${ASSISTANT_ID}`, MANAGER, {
+      ...CHOICES,
+      [`GET /assistants/${ASSISTANT_ID}`]: jsonResponse(assistant({ model_config_id: OFF.id })),
+    });
+    await screen.findByRole('spinbutton', { name: 'Answer tokens' });
+    expect(screen.queryByTestId('output-limit-warning')).not.toBeInTheDocument();
+  });
+
   it('deletes after confirming and returns to the list', async () => {
     const user = userEvent.setup();
     const { router } = renderAt(`/admin/assistants/${ASSISTANT_ID}`, MANAGER, {

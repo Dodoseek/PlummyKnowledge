@@ -44,6 +44,8 @@ export interface ChatMessage {
   content: string;
   status: MessageStatus;
   error_code: string | null;
+  /** Why the answer ended; `length`: cut at the assistant's answer token limit. `null` for questions and failures. */
+  finish_reason?: 'stop' | 'length' | 'user_cancelled' | null;
   citations: Citation[];
   created_at: string;
   completed_at: string | null;

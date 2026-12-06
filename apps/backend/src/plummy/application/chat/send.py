@@ -105,6 +105,8 @@ STOP_POLL_SECONDS: Final = 0.5  # the stop flag is checked at least this often (
 SLOT_GRACE_SECONDS: Final = 30  # a slot outlives the hard timeout by this much if its process dies
 RETRY_AFTER_SECONDS: Final = 5
 CLIENT_DISCONNECTED: Final = "client_disconnected"
+OUTPUT_LIMIT_REACHED: Final = "output_limit_reached"
+"""A reasoning model spent the whole output limit before writing any answer."""
 ASSISTANT_GONE: Final = "The assistant of this conversation is no longer available."
 INTERNAL_ERROR: Final = "internal_error"
 
@@ -492,6 +494,10 @@ _RETRIEVAL_MESSAGE: Final = "The knowledge base could not be searched."
 _PROVIDER_MESSAGE: Final = "The AI provider request failed."
 _FILTERED_MESSAGE: Final = "The provider declined to generate a response."
 _INTERNAL_MESSAGE: Final = "The answer could not be completed."
+_OUTPUT_LIMIT_MESSAGE: Final = (
+    "The model used the whole answer limit before writing an answer. "
+    "Raise the assistant's answer token limit."
+)
 
 
 @dataclass(slots=True)
@@ -606,6 +612,9 @@ class Generation:
             run.completion_tokens = finished.usage.output_tokens
             if finished.reason is FinishReason.CONTENT_FILTER:
                 raise _FailureError("provider_content_filtered", _FILTERED_MESSAGE)
+            if finished.reason is FinishReason.LENGTH and not progress.text().strip():
+                # A reasoning model spent the whole output limit thinking: no answer is not a success.
+                raise _FailureError(OUTPUT_LIMIT_REACHED, _OUTPUT_LIMIT_MESSAGE)
             reason = (
                 RunFinishReason.LENGTH if finished.reason is FinishReason.LENGTH else RunFinishReason.STOP
             )
