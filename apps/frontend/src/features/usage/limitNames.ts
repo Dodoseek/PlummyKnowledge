@@ -21,3 +21,11 @@ export function useLimitNames(period: UsagePeriod): (limit: UsageLimit) => strin
     return item?.label ?? t(`usage.limit.unnamed.${limit.scope}`);
   };
 }
+
+/** A provider's name as the statistics give it, or its kind when it has no spend in the period. */
+export function useProviderName(period: UsagePeriod): (id: string) => string {
+  const { t } = useI18n();
+  const providers = useGetUsageBreakdownQuery({ ...period, group_by: 'provider', limit: 50 });
+  return (id) =>
+    providers.data?.items.find((item) => item.key === id)?.label ?? t('usage.limit.unnamed.provider');
+}

@@ -1,4 +1,4 @@
-import { baseApi, USAGE_LIMITS_TAG } from '../../shared/api/baseApi';
+import { baseApi, USAGE_LIMITS_TAG, USAGE_PRICES_TAG } from '../../shared/api/baseApi';
 
 /**
  * DTOs of API_CONTRACTS.md §2.19 (ADR-031). Money is a decimal string in USD (`"0.000675000000"`): it is shown as
@@ -12,6 +12,8 @@ export type SeriesGroup = 'provider' | 'model' | 'operation' | 'status' | 'error
 export type BreakdownGroup = SeriesGroup | 'assistant' | 'user' | 'knowledge_base';
 export type UsageOperation =
   'chat_answer' | 'query_embedding' | 'document_embedding' | 'embedding_profile_test' | 'evaluation';
+
+export type UsageStatus = 'succeeded' | 'failed' | 'cancelled';
 
 export const USAGE_OPERATIONS: UsageOperation[] = [
   'chat_answer',
@@ -135,6 +137,8 @@ export interface UsageLimit {
 /** Filters of every statistics request; each list goes out comma-separated. */
 export interface UsageFilters {
   provider_id?: string[];
+  provider_type?: string[];
+  status?: UsageStatus[];
   model_id?: string[];
   assistant_id?: string[];
   user_id?: string[];
@@ -160,6 +164,72 @@ export interface TimeseriesParams extends StatsParams {
 export interface BreakdownParams extends StatsParams {
   group_by: BreakdownGroup;
   limit?: number;
+}
+
+export interface EventsParams extends StatsParams {
+  cursor?: string;
+  limit?: number;
+}
+
+/** One provider call: counters and whom it served, never any text. */
+export interface UsageEvent {
+  id: string;
+  occurred_at: string;
+  operation: string;
+  status: UsageStatus;
+  provider_id: string | null;
+  provider_type: string;
+  model_id: string;
+  user_id: string | null;
+  assistant_id: string | null;
+  conversation_id: string | null;
+  knowledge_base_id: string | null;
+  document_id: string | null;
+  input_tokens: number | null;
+  cached_input_tokens: number | null;
+  cache_write_tokens: number | null;
+  output_tokens: number | null;
+  reasoning_tokens: number | null;
+  compute_ms: number | null;
+  tokens_unknown: boolean;
+  error_code: string | null;
+  /** `null`: no price covered the model when the call was made. */
+  estimated_cost: Money | null;
+  price_id: string | null;
+}
+
+export type PriceMatch = 'exact' | 'prefix' | 'any';
+
+/** A row of the price list, per million tokens; `null` parts are priced as input. */
+export interface ModelPrice {
+  id: string;
+  provider_type: string;
+  model_id: string;
+  match: PriceMatch;
+  min_prompt_tokens: number;
+  input_per_mtok: Money;
+  cached_input_per_mtok: Money | null;
+  cache_write_per_mtok: Money | null;
+  output_per_mtok: Money | null;
+  currency: string;
+  effective_from: string;
+  effective_to: string | null;
+  source: 'builtin' | 'admin';
+}
+
+/** A model with calls of the last 90 days that no price covers. */
+export interface UnpricedModel {
+  provider_type: string;
+  model_id: string;
+  events: number;
+  input_tokens: number;
+  output_tokens: number;
+  last_seen_at: string;
+}
+
+export interface PriceList {
+  items: ModelPrice[];
+  unpriced: UnpricedModel[];
 }
 
 /** Query parameters as the API reads them: lists comma-separated, empty values left out. */
@@ -201,6 +271,14 @@ export const usageApi = baseApi.injectEndpoints({
     getUsageBreakdown: build.query<UsageBreakdown, BreakdownParams>({
       query: (params) => ({ url: '/usage/breakdown', params: toQuery(params) }),
     }),
+    listUsageEvents: build.query<{ items: UsageEvent[]; next_cursor: string | null }, EventsParams>({
+      query: (params) => ({ url: '/usage/events', params: toQuery(params) }),
+    }),
+    // eslint-disable-next-line @typescript-eslint/no-invalid-void-type
+    getUsagePrices: build.query<PriceList, void>({
+      query: () => '/usage/prices',
+      providesTags: [USAGE_PRICES_TAG],
+    }),
     // eslint-disable-next-line @typescript-eslint/no-invalid-void-type
     listUsageLimits: build.query<{ items: UsageLimit[] }, void>({
       query: () => '/usage/limits',
@@ -229,6 +307,8 @@ export const {
   useGetUsageSummaryQuery,
   useGetUsageTimeseriesQuery,
   useGetUsageBreakdownQuery,
+  useListUsageEventsQuery,
+  useGetUsagePricesQuery,
   useListUsageLimitsQuery,
   useCreateUsageLimitMutation,
   useUpdateUsageLimitMutation,

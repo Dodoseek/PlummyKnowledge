@@ -25,6 +25,20 @@ export function formatMoney(value: Money, locale: string): string {
   return new Intl.NumberFormat(locale, options).format(decimal(value));
 }
 
+/**
+ * The cost of one request: below a dollar three significant digits ("$0.0101"), since most requests cost cents or
+ * less; otherwise as `formatMoney`.
+ */
+export function formatRequestCost(value: Money, locale: string): string {
+  if (Math.abs(toNumber(value)) >= 1) return formatMoney(value, locale);
+  return new Intl.NumberFormat(locale, {
+    style: 'currency',
+    currency: 'USD',
+    minimumSignificantDigits: 1,
+    maximumSignificantDigits: 3,
+  }).format(decimal(value));
+}
+
 /** Short money for chart axes ("$1.2K"); drawing needs numbers, so a float is fine here. */
 export function formatMoneyShort(value: number, locale: string): string {
   return new Intl.NumberFormat(locale, {

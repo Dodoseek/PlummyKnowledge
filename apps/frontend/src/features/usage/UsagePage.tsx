@@ -1,4 +1,5 @@
 import {
+  Badge,
   Button,
   Card,
   CardBody,
@@ -27,7 +28,8 @@ import { BreakdownCard } from './BreakdownCard';
 import { formatCompact, formatMoney, toNumber, totalTokens } from './format';
 import { LimitDialog, type LimitEditing } from './LimitDialog';
 import { LimitsCard } from './LimitsCard';
-import { useLimitNames } from './limitNames';
+import { useLimitNames, useProviderName } from './limitNames';
+import { CachingPanel, DataQualityPanel, ErrorsPanel, EventsPanel, LocalModelsPanel } from './UsagePanels';
 import { parseDate, presetPeriod, todayUtc } from './period';
 import { ChangeLine, SpendCard } from './SpendCard';
 import { activeFilters, filtersToParams, NO_FILTERS, type FilterState, type PeriodState } from './filters';
@@ -42,8 +44,8 @@ import {
 } from './usageApi';
 
 /** The dashboards of the page, kept in `?tab=` so a link or a reload opens the same one. */
-type UsageTab = 'costs' | 'overview' | 'limits';
-const TABS: UsageTab[] = ['costs', 'overview', 'limits'];
+type UsageTab = 'costs' | 'overview' | 'usage' | 'limits' | 'errors' | 'caching' | 'local' | 'quality';
+const TABS: UsageTab[] = ['costs', 'overview', 'usage', 'limits', 'errors', 'caching', 'local', 'quality'];
 
 function StatTile({ label, value, children }: { label: string; value: string; children?: ReactNode }) {
   return (
@@ -91,7 +93,7 @@ function OverviewPanel({ summary }: { summary: UsageSummary }) {
 }
 
 function UsageDashboard() {
-  const { t, locale } = useI18n();
+  const { t, locale, formatNumber } = useI18n();
   const [searchParams, setSearchParams] = useSearchParams();
   const today = todayUtc();
   const [periodState, setPeriodState] = useState<PeriodState>(() => ({
@@ -104,6 +106,7 @@ function UsageDashboard() {
   const summary = useGetUsageSummaryQuery(params);
   const limits = useListUsageLimitsQuery();
   const limitName = useLimitNames(periodState.period);
+  const providerName = useProviderName(periodState.period);
   const canManageLimits = useHasPermission(PERMISSIONS.providersManage);
   const [editing, setEditing] = useState<LimitEditing | null>(null);
   const limitItems = limits.data?.items ?? [];
@@ -205,6 +208,11 @@ function UsageDashboard() {
       </Stack>
     )),
     overview: withStats((data) => <OverviewPanel summary={data} />),
+    usage: withStats((data) => <EventsPanel params={params} summary={data} />),
+    errors: withStats((data) => <ErrorsPanel params={params} summary={data} />),
+    caching: withStats((data) => <CachingPanel summary={data} />),
+    local: withStats(() => <LocalModelsPanel params={params} />),
+    quality: withStats((data) => <DataQualityPanel summary={data} providerName={providerName} />),
     limits: limits.isError ? (
       <ApiErrorAlert error={toApiError(limits.error)} title={t('usage.limit.loadFailed')} />
     ) : (
@@ -218,6 +226,7 @@ function UsageDashboard() {
       />
     ),
   };
+  const errorCount = summary.data?.current.totals.errors ?? 0;
   const content = (
     <Tabs
       index={TABS.indexOf(tab)}
@@ -238,6 +247,11 @@ function UsageDashboard() {
         {TABS.map((value) => (
           <Tab key={value} whiteSpace="nowrap" flexShrink={0}>
             {t(`usage.tab.${value}`)}
+            {value === 'errors' && errorCount > 0 && (
+              <Badge ml={2} colorScheme="red" borderRadius="full" px={2}>
+                {formatNumber(errorCount)}
+              </Badge>
+            )}
           </Tab>
         ))}
       </TabList>

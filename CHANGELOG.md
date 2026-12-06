@@ -79,6 +79,12 @@ separately.
   edits or removes it. "Set limit" is also offered on the limits card and in the provider, assistant and person
   rows of the breakdown. A request stopped by a hard limit (`usage_limit_reached`) and a duplicate limit
   (`usage_limit_exists`) now read in words in chat, search and document status.
+- Web interface: more tabs on Administration → Analytics. Usage lists the period's tokens by kind and its latest
+  requests, page by page (time, operation, model, tokens in and out, cost, or "Tokens unknown" and "No price");
+  Errors counts failed requests by cause, with the count on the tab; Prompt caching shows the share of input served
+  from the providers' cache and what it saved; Local models lists Ollama models by tokens and compute time; Data
+  quality shows the share of requests with reported token counts, tokens and models without a price, and providers
+  whose billing does not sync, with a link to their settings.
 - Recommended chat models. A new OpenAI, Anthropic or Ollama provider gets its best-value chat model on its own
   (GPT-5 mini, Claude Sonnet, Qwen3 8B), checked against the provider's model list; the provider page says
   whether it is ready or which `ollama pull` is needed. The provider page lists three recommendations per

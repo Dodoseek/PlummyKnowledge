@@ -16,7 +16,7 @@ import {
   problem,
   requestOf,
 } from '../../test/utils';
-import { formatMoney, percentChange, sumMoney } from './format';
+import { formatMoney, formatRequestCost, percentChange, sumMoney } from './format';
 import { isValidPeriod, presetPeriod, shiftPeriod } from './period';
 import { parseAmount, plainAmount } from './limitForm';
 import { chartSeries } from './series';
@@ -379,6 +379,10 @@ describe('usage helpers', () => {
     expect(formatMoney('1204331.080000000000', 'en')).toBe('$1,204,331.08');
     expect(formatMoney('0', 'en')).toBe('$0.00');
     expect(formatMoney('not a number', 'en')).toBe('$0.00');
+    expect(formatRequestCost('0.010100000000', 'en')).toBe('$0.0101');
+    expect(formatRequestCost('0.000000140000', 'en')).toBe('$0.00000014');
+    expect(formatRequestCost('0', 'en')).toBe('$0');
+    expect(formatRequestCost('2.5', 'en')).toBe('$2.50');
   });
 
   it('sums decimal strings exactly', () => {
@@ -632,5 +636,237 @@ describe('spending limits', () => {
     expect(parseAmount('')).toBeNull();
     expect(plainAmount('1000.000000000000')).toBe('1000');
     expect(plainAmount('12.500000000000')).toBe('12.5');
+  });
+});
+
+const EVENT = {
+  id: 'e1',
+  occurred_at: '2026-12-06T14:22:08Z',
+  operation: 'chat_answer',
+  status: 'succeeded',
+  provider_id: OPENAI,
+  provider_type: 'openai',
+  model_id: 'gpt-5',
+  user_id: ANNA,
+  assistant_id: null,
+  conversation_id: null,
+  knowledge_base_id: null,
+  document_id: null,
+  input_tokens: 3420,
+  cached_input_tokens: 0,
+  cache_write_tokens: 0,
+  output_tokens: 412,
+  reasoning_tokens: 0,
+  compute_ms: null,
+  tokens_unknown: false,
+  error_code: null,
+  estimated_cost: '0.010100000000',
+  price_id: 'p1',
+};
+
+describe('usage details', () => {
+  it('lists the latest requests page by page', async () => {
+    const user = userEvent.setup();
+    const { fetchMock } = renderAt(
+      '/admin/usage?tab=usage',
+      ANALYST,
+      usageHandlers({
+        'GET /usage/events': (_init: RequestInit | undefined, request: Request) =>
+          new URL(request.url).searchParams.get('cursor') === 'next-page'
+            ? jsonResponse({ items: [{ ...EVENT, id: 'e3', model_id: 'gpt-5-mini' }], next_cursor: null })
+            : jsonResponse({
+                items: [
+                  EVENT,
+                  {
+                    ...EVENT,
+                    id: 'e2',
+                    operation: 'document_embedding',
+                    model_id: 'custom-embed-v2',
+                    status: 'failed',
+                    error_code: 'provider_timeout',
+                    tokens_unknown: true,
+                    input_tokens: null,
+                    output_tokens: null,
+                    estimated_cost: null,
+                  },
+                ],
+                next_cursor: 'next-page',
+              }),
+      }),
+    );
+    const rows = await screen.findAllByTestId('usage-event');
+    expect(rows[0]).toHaveTextContent('Chat answer');
+    expect(rows[0]).toHaveTextContent('3,420 / 412');
+    expect(rows[0]).toHaveTextContent('$0.0101');
+    expect(rows[1]).toHaveTextContent('Timeout');
+    expect(rows[1]).toHaveTextContent('Tokens unknown');
+    expect(rows[1]).toHaveTextContent('No price');
+    expect(screen.getByText(/Total tokens: 184,200/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    await waitFor(() => {
+      expect(screen.getAllByTestId('usage-event')).toHaveLength(1);
+    });
+    expect(screen.getByTestId('usage-event')).toHaveTextContent('gpt-5-mini');
+    const [first] = usageRequests(fetchMock, '/usage/events');
+    expect(first?.searchParams.get('limit')).toBe('50');
+  });
+
+  it('counts the failed requests by code', async () => {
+    const { fetchMock } = renderAt(
+      '/admin/usage?tab=errors',
+      ANALYST,
+      usageHandlers({
+        'GET /usage/breakdown': (_init: RequestInit | undefined, request: Request) => {
+          const group = groupOf(request);
+          if (group !== 'error_code') return jsonResponse(breakdown(group));
+          return jsonResponse({
+            ...breakdown(group),
+            items: [
+              {
+                key: 'provider_timeout',
+                label: null,
+                other: false,
+                totals: totals({ requests: 2 }),
+                month_cost: '0',
+                sparkline: [],
+              },
+              {
+                key: 'provider_rate_limited',
+                label: null,
+                other: false,
+                totals: totals({ requests: 1 }),
+                month_cost: '0',
+                sparkline: [],
+              },
+            ],
+          });
+        },
+      }),
+    );
+    expect(await screen.findByRole('tab', { name: 'Errors 3' })).toBeInTheDocument();
+    const rows = await screen.findAllByTestId('usage-error');
+    expect(rows[0]).toHaveTextContent('Timeout2');
+    expect(rows[1]).toHaveTextContent('Rate limited1');
+    const request = usageRequests(fetchMock, '/usage/breakdown').find(
+      (url) => url.searchParams.get('group_by') === 'error_code',
+    );
+    expect(request?.searchParams.get('status')).toBe('failed');
+  });
+
+  it('does not ask for errors when there are none', async () => {
+    const { fetchMock } = renderAt(
+      '/admin/usage?tab=errors',
+      ANALYST,
+      usageHandlers({ 'GET /usage/summary': jsonResponse(summary({ errors: 0 })) }),
+    );
+    expect(await screen.findByText('No failed requests in this period.')).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Errors' })).toBeInTheDocument();
+    expect(
+      usageRequests(fetchMock, '/usage/breakdown').some(
+        (url) => url.searchParams.get('group_by') === 'error_code',
+      ),
+    ).toBe(false);
+  });
+
+  it('shows the share served from the prompt cache', async () => {
+    renderAt('/admin/usage?tab=caching', ANALYST, usageHandlers());
+    const caching = await screen.findByTestId('usage-caching');
+    expect(caching).toHaveTextContent('13.3 %'); // 20 000 of 150 000
+    expect(caching).toHaveTextContent('≈ $0.10');
+  });
+
+  it('shows local models with compute time instead of money', async () => {
+    const { fetchMock } = renderAt(
+      '/admin/usage?tab=local',
+      ANALYST,
+      usageHandlers({
+        'GET /usage/breakdown': (_init: RequestInit | undefined, request: Request) => {
+          const url = new URL(request.url);
+          if (url.searchParams.get('provider_type') !== 'ollama')
+            return jsonResponse(breakdown(groupOf(request)));
+          return jsonResponse({
+            ...breakdown('model'),
+            items: [
+              {
+                key: 'llama3.1:8b',
+                label: null,
+                other: false,
+                totals: totals({
+                  cost_total: '0',
+                  compute_ms: 15_120_000,
+                  input_tokens: 9_000_000,
+                  output_tokens: 400_000,
+                }),
+                month_cost: '0',
+                sparkline: [],
+              },
+            ],
+          });
+        },
+      }),
+    );
+    const table = await screen.findByTestId('usage-local');
+    expect(table).toHaveTextContent('llama3.1:8b');
+    expect(table).toHaveTextContent('9.4M');
+    expect(table).toHaveTextContent('4.2 hr');
+    expect(table).toHaveTextContent('Free (local)');
+    expect(
+      usageRequests(fetchMock, '/usage/breakdown').some(
+        (url) => url.searchParams.get('provider_type') === 'ollama',
+      ),
+    ).toBe(true);
+  });
+
+  it('explains how complete the numbers are', async () => {
+    renderAt(
+      '/admin/usage?tab=quality',
+      ANALYST,
+      usageHandlers({
+        'GET /usage/summary': jsonResponse({
+          ...summary(),
+          completeness: {
+            ...COMPLETENESS,
+            tokens_unknown_share: 0.003,
+            unpriced_token_share: 0.0125,
+            billing: [
+              {
+                provider_id: OPENAI,
+                scope: 'organization',
+                status: 'failed',
+                last_sync_at: null,
+                data_complete_until: null,
+                error_code: 'billing_key_invalid',
+              },
+            ],
+          },
+        }),
+        'GET /usage/prices': jsonResponse({
+          items: [],
+          unpriced: [
+            {
+              provider_type: 'openai_compatible',
+              model_id: 'custom-embed-v2',
+              events: 4,
+              input_tokens: 10,
+              output_tokens: 0,
+              last_seen_at: '2026-12-06T00:00:00Z',
+            },
+          ],
+        }),
+      }),
+    );
+    const rows = await screen.findAllByTestId('usage-quality');
+    expect(rows[0]).toHaveTextContent('99.7 %');
+    expect(rows[1]).toHaveTextContent('1.3 %');
+    await waitFor(() => {
+      expect(rows[2]).toHaveTextContent('custom-embed-v2');
+    });
+    expect(await screen.findByText('Billing of OpenAI — production does not sync')).toBeInTheDocument();
+    expect(screen.getByText('The key is not an admin key')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Check the provider settings' })).toHaveAttribute(
+      'href',
+      `/admin/providers/${OPENAI}`,
+    );
   });
 });
