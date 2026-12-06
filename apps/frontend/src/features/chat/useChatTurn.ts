@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { useAppDispatch, useAppSelector } from '../../app/store/hooks';
-import { CONVERSATIONS_TAG, MESSAGES_TAG, baseApi } from '../../shared/api/baseApi';
+import { CONVERSATIONS_TAG, MESSAGES_TAG, USAGE_LIMITS_TAG, baseApi } from '../../shared/api/baseApi';
+import { CHAT_LIMITS } from '../usage/usageApi';
 import { useI18n, type Lookup } from '../../i18n/context';
 import { messageFor } from '../../shared/api/messages';
 import { selectCsrfToken } from '../../shared/auth/csrfSlice';
@@ -29,6 +30,8 @@ interface SendArgs {
   conversationId: string | null;
   assistantId: string | null;
   question: string;
+  /** Chosen under the message box (ADR-038); undefined keeps the conversation's model. */
+  modelConfigId?: string;
   /** Called once the backend saved the question, with the (possibly new) conversation. */
   onStarted?: (start: MessageStart) => void;
 }
@@ -63,7 +66,11 @@ export function useChatTurn() {
 
   const refresh = useCallback(
     (conversationId: string | null) => {
-      const tags = [{ type: CONVERSATIONS_TAG, id: 'LIST' } as const];
+      // The limit indicator (ADR-038) changes with every answer.
+      const tags = [
+        { type: CONVERSATIONS_TAG, id: 'LIST' } as const,
+        { type: USAGE_LIMITS_TAG, id: CHAT_LIMITS } as const,
+      ];
       dispatch(
         baseApi.util.invalidateTags(
           conversationId === null
@@ -84,7 +91,7 @@ export function useChatTurn() {
   };
 
   const send = useCallback(
-    async ({ conversationId, assistantId, question, onStarted }: SendArgs) => {
+    async ({ conversationId, assistantId, question, modelConfigId, onStarted }: SendArgs) => {
       controller.current?.abort();
       const abort = new AbortController();
       controller.current = abort;
@@ -108,6 +115,7 @@ export function useChatTurn() {
             assistant_id: conversationId === null ? assistantId : null,
             content: question,
             client_message_id: clientMessageId,
+            ...(modelConfigId !== undefined && { model_config_id: modelConfigId }),
           },
           csrfToken,
           abort.signal,

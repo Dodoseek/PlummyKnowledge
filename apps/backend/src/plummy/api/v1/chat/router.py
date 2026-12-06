@@ -83,6 +83,7 @@ async def chat_stream(
             assistant_id=body.assistant_id,
             content=body.content,
             client_message_id=body.client_message_id,
+            model_config_id=body.model_config_id,
         ),
     )
     correlation_id = getattr(request.state, "request_id", None)

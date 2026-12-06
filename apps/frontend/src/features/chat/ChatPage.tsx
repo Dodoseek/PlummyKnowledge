@@ -35,13 +35,14 @@ import {
   StopIcon,
 } from '../../shared/components/icons';
 import { Select } from '../../shared/components/Select';
-import { useListAssistantsQuery, type Assistant } from '../assistants/assistantsApi';
+import { useGetAssistantQuery, useListAssistantsQuery, type Assistant } from '../assistants/assistantsApi';
 import { SetupHints } from '../assistants/SetupHints';
 import { useSetupStatus } from '../assistants/setupStatus';
 import { PERMISSIONS, useHasPermission } from '../auth/permissions';
 import { SourcePanel } from '../viewer/SourcePanel';
 import { SourcePanelContext } from '../viewer/sourcePanelContext';
 import { AnswerMarkdown } from './AnswerMarkdown';
+import { ChatModelBar } from './ChatModelBar';
 import {
   useGetConversationQuery,
   useListMessagesQuery,
@@ -635,6 +636,24 @@ export function ChatPage() {
   const assistantId = selected?.id ?? null;
   // The assistant that answers here: of the open conversation, or the one chosen for a new chat.
   const answerAssistantId = conversation.data?.assistant.id ?? assistantId;
+  // Its models (ADR-038): a new chat has them in the list; an open conversation reads its assistant.
+  const conversationAssistant = useGetAssistantQuery(conversation.data?.assistant.id ?? '', {
+    skip: conversation.data?.assistant.available !== true,
+  });
+  const models = (conversationId === undefined ? selected : conversationAssistant.data)?.models ?? [];
+  // A model picked under the message box belongs to this conversation (or to this new chat's assistant).
+  const modelScope = conversationId ?? `new:${assistantId ?? ''}`;
+  const [picked, setPicked] = useState<{ scope: string; id: string } | null>(null);
+  const pickedId = picked !== null && picked.scope === modelScope ? picked.id : undefined;
+  const allowed = (id: string | null | undefined) =>
+    id !== null && id !== undefined && models.some((model) => model.id === id) ? id : undefined;
+  const modelId =
+    allowed(pickedId) ??
+    allowed(conversation.data?.model_config_id) ??
+    models.find((model) => model.default)?.id;
+  const pickModel = (id: string) => {
+    setPicked({ scope: modelScope, id });
+  };
 
   // Another conversation (or a new chat) was opened: the turn of the previous one is no longer shown.
   const turnConversation = turn === null ? undefined : (turn.start?.conversation_id ?? null);
@@ -653,12 +672,16 @@ export function ChatPage() {
 
   const onSend = (question: string) => {
     setQuote(null);
+    const chosenModel = allowed(pickedId);
     void send({
       conversationId: conversationId ?? null,
       assistantId,
       question,
+      ...(chosenModel !== undefined && { modelConfigId: chosenModel }),
       onStarted: (start) => {
         if (conversationId === undefined) {
+          // The conversation keeps the model: the choice moves with it to its address.
+          if (chosenModel !== undefined) setPicked({ scope: start.conversation_id, id: chosenModel });
           void navigate(`/chat/${start.conversation_id}`, { replace: true });
         }
       },
@@ -736,6 +759,13 @@ export function ChatPage() {
                 onStop={() => undefined}
                 {...quoteProps}
                 autoFocus
+              />
+              <ChatModelBar
+                assistantId={assistantId}
+                models={models}
+                value={modelId}
+                onChange={pickModel}
+                disabled={busy}
               />
               <Disclaimer />
             </Box>
@@ -833,6 +863,15 @@ export function ChatPage() {
               }}
               {...quoteProps}
             />
+            {!unavailable && (
+              <ChatModelBar
+                assistantId={answerAssistantId}
+                models={models}
+                value={modelId}
+                onChange={pickModel}
+                disabled={busy}
+              />
+            )}
             <Disclaimer />
           </Box>
         </Box>

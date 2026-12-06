@@ -204,6 +204,7 @@ from plummy.application.usage.limits import (
     CheckUsageLimits,
     CreateUsageLimit,
     DeleteUsageLimit,
+    GetChatLimits,
     GetMyUsageLimit,
     ListUsageLimits,
     UpdateUsageLimit,
@@ -491,6 +492,7 @@ class UsageServices:
     my_timeseries: GetUsageTimeseries
     my_breakdown: GetUsageBreakdown
     my_limit: GetMyUsageLimit
+    chat_limits: GetChatLimits
     list_limits: ListUsageLimits
     create_limit: CreateUsageLimit
     update_limit: UpdateUsageLimit
@@ -1368,6 +1370,7 @@ def build_resources(
             my_timeseries=GetUsageTimeseries(uow, stats, clock, personal=True),
             my_breakdown=GetUsageBreakdown(uow, stats, clock, personal=True),
             my_limit=GetMyUsageLimit(uow, stats, clock),
+            chat_limits=GetChatLimits(uow, stats, clock),
             list_limits=ListUsageLimits(uow, stats, clock),
             create_limit=CreateUsageLimit(uow, stats, clock),
             update_limit=UpdateUsageLimit(uow, stats, clock),

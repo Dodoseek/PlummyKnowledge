@@ -985,6 +985,7 @@ DTO — §4 `Assistant`. `GET /assistants` — cursor-пагинация, `sort`
 ```json
 { "name": "HR Assistant", "description": "…", "instructions": "…",
   "model_config_id": "…", "embedding_profile_id": "…", "knowledge_base_ids": ["…"],
+  "extra_model_config_ids": ["…"],
   "retrieval": { "top_k": 8, "vector_top_k": 40, "keyword_top_k": 40, "rrf_k": 60,
                  "vector_weight": 1.0, "keyword_weight": 0.1 },
   "limits": { "max_context_tokens": 8000, "max_history_messages": 10, "max_output_tokens": 8192 },
@@ -996,7 +997,10 @@ DTO — §4 `Assistant`. `GET /assistants` — cursor-пагинация, `sort`
 рассуждения моделей GPT-5, o-серии, Qwen3), но не больше `max_output_tokens` модели. Ошибки (`422 validation_error`, `errors[].code`):
 `body.name` — `invalid_name`; `body.instructions` — `invalid_instructions` (≤ 20 000 печатных символов);
 `body.model_config_id` — `unknown_model`, `model_disabled` (модель или провайдер выключены; проверяется при
-установке или смене модели); `body.embedding_profile_id` — `unknown_embedding_profile`, `embedding_profile_not_active`;
+установке или смене модели); `body.extra_model_config_ids` (добавлено в 1.2, [ADR-038](adr/0038-chat-model-choice-and-limit-indicator.md)) —
+дополнительные модели на выбор в чате, до 10: `unknown_model` (нет модели, это не модель чата или провайдер удалён),
+`model_disabled` (добавляемая модель или её провайдер выключены), `duplicate_model` (повтор или основная модель),
+`out_of_range`; `body.embedding_profile_id` — `unknown_embedding_profile`, `embedding_profile_not_active`;
 `body.knowledge_base_ids` — `unknown_knowledge_base` (нет KB или у вызывающего нет к ней доступа `read`),
 `duplicate_knowledge_base`, `embedding_profile_mismatch` (все KB обязаны использовать embedding profile ассистента —
 утверждено 2026-11-25), не более 20 KB; `body.retrieval` — `out_of_range` (правила retrieval: top_k 1–50,
@@ -1006,6 +1010,16 @@ DTO — §4 `Assistant`. `GET /assistants` — cursor-пагинация, `sort`
 Модель или провайдер, используемые живым ассистентом, не удаляются: `409 model_in_use` / `409 provider_in_use`.
 Audit: `assistant.created`, `assistant.updated` (имена изменённых полей), `assistant.deleted` — без текста
 instructions.
+
+**Модели чата** (добавлено в 1.2, [ADR-038](adr/0038-chat-model-choice-and-limit-indicator.md)). Ответ содержит
+`extra_model_config_ids` (как задано) и `models` — модели, которые пользователь может выбрать в чате сейчас: основная
+первой (`default: true`), затем дополнительные по имени; выключенные модели и модели выключенных или удалённых
+провайдеров не попадают. Удаление модели убирает её из `extra_model_config_ids` и не блокируется.
+
+```json
+{ "models": [ { "id": "…", "name": "GPT-5", "model_id": "gpt-5", "default": true },
+              { "id": "…", "name": "gpt-5-mini", "model_id": "gpt-5-mini", "default": false } ] }
+```
 
 ### 2.13 `conversations` (§5) — реализовано
 
@@ -1034,6 +1048,7 @@ instructions.
 // Conversation
 { "id": "…", "title": "Перенос отпуска", "title_source": "generated",   // auto | generated | user
   "assistant": { "id": "…", "name": "HR", "available": true },   // имя сохраняется и у удалённого ассистента
+  "model_config_id": null,          // выбранная в диалоге модель (ADR-038, добавлено в 1.2); null — основная
   "created_at": "…", "updated_at": "…", "last_message_at": "…" }
 
 // Message
@@ -1261,6 +1276,7 @@ float не используется. Токены — целые числа пр
 | GET | `/api/v1/me/usage/summary` | Свои итоги (только события текущего пользователя) | сессия | auth | — | — | general |
 | GET | `/api/v1/me/usage/timeseries` | Свои ряды (`group_by`: `assistant`, `model`) | сессия | auth | — | — | general |
 | GET | `/api/v1/me/usage/breakdown` | Свои top N (`group_by`: `assistant` по умолчанию, `model`) | сессия | auth | — | — | general |
+| GET | `/api/v1/me/usage/limits` | Лимиты, которые действуют на сообщение ассистенту выбранной моделью (`assistant_id`, `model_config_id`; [ADR-038](adr/0038-chat-model-choice-and-limit-indicator.md)) | `chat.use` + доступ к ассистенту | auth | — | — | general |
 | GET | `/api/v1/usage/limits` | Лимиты расходов с расходом текущего месяца (`spent`, `used_percent`) | `usage.read` | auth | — | — | general |
 | POST | `/api/v1/usage/limits` | Лимит на инсталляцию, провайдера, ассистента или пользователя → `201` | `providers.manage` | auth | — | `usage.limit.created` | general |
 | PATCH | `/api/v1/usage/limits/{id}` | `amount`, `hard`, `thresholds`, `notify_email` | `providers.manage` | auth | — | `usage.limit.updated` | general |
@@ -1346,6 +1362,22 @@ ID даёт пустой результат, неизвестное значен
 `\r`, получают префикс `'`; больше 100 000 строк → `422`, сузьте период. `/me/usage/*` берёт пользователя только из
 сессии: параметр `user_id` там неизвестен (`422`); `completeness.billing` пуст. `/me/usage/summary` дополнительно
 отдаёт `limit` — свой лимит (`scope=user`) в формате `UsageLimit` или `null`.
+
+`/me/usage/limits` (добавлено в 1.2, [ADR-038](adr/0038-chat-model-choice-and-limit-indicator.md) §3) — индикатор в
+чате: лимиты инсталляции, провайдера выбранной модели, ассистента и самого пользователя (жёсткие и нет), в порядке
+`instance`, `provider`, `assistant`, `user`; без лимитов — `{ "items": [] }`. `assistant_id` обязателен (ровно один);
+без `model_config_id` — основная модель ассистента. Ассистент недоступен по ADR-005 → `404`; модель не входит в
+разрешённые или непригодна → `422 invalid_query_parameter` с `query.model_config_id` / `model_not_allowed`. Суммы
+(`amount`, `spent`, `currency`) — только у своего лимита или с `usage.read`, иначе `null`; идентификаторов и имён
+провайдеров и ассистентов ответ не содержит.
+
+```json
+{ "items": [ { "scope": "provider", "period": "month", "hard": true, "used_percent": 50,
+               "resets_at": "2027-01-01T00:00:00Z", "amount": null, "spent": null, "currency": null },
+             { "scope": "user", "period": "month", "hard": false, "used_percent": 85,
+               "resets_at": "2027-01-01T00:00:00Z", "amount": "20.000000000000",
+               "spent": "17.000000000000", "currency": "USD" } ] }
+```
 
 **Лимиты и уведомления** ([ADR-031](adr/0031-ai-usage-and-cost-accounting.md) §9). Месячный лимит (календарный месяц
 UTC) сравнивается с **оценкой** стоимости в реальном времени (billing приходит с задержкой); модели без цены лимит не
@@ -1439,9 +1471,16 @@ X-CSRF-Token: …
   "conversation_id": "…",        // null → создаётся новый диалог
   "assistant_id": "…",           // обязателен, если conversation_id = null
   "content": "Как перенести отпуск?",
-  "client_message_id": "…"       // UUID, генерирует клиент; повтор не создаёт дубликат
+  "client_message_id": "…",      // UUID, генерирует клиент; повтор не создаёт дубликат
+  "model_config_id": "…"         // необязательно (ADR-038, добавлено в 1.2): одна из `models` ассистента
 }
 ```
+
+`model_config_id` выбирает модель ответа из `models` ассистента и сохраняется в диалоге; без него отвечает модель,
+сохранённая в диалоге, а если её больше нет среди разрешённых — основная модель ассистента. Модель не из списка,
+выключенная или удалённая → `422 validation_error` (`body.model_config_id`, `model_not_allowed`) до сохранения
+вопроса и вызова провайдера. Провайдер определяется по модели на сервере; жёсткий лимит провайдера выбранной модели
+отказывает `429 usage_limit_reached`.
 
 Ошибки, обнаруженные **до** начала потока (аутентификация, CSRF, валидация, права, rate limit), возвращаются
 обычным HTTP-ответом в формате §1.5. Поскольку метод — `POST`, клиент использует `fetch` со стримингом, а не

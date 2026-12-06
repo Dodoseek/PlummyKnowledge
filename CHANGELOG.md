@@ -12,6 +12,16 @@ separately.
 
 ### Added
 
+- The model can be switched right in the chat, like in Claude.ai (ADR-038). An administrator adds other chat models
+  to an assistant ("Other models to choose in the chat"); people see the answering model under the message box and
+  pick another one from the list. The choice is kept in the conversation; a model that is disabled or taken off the
+  assistant falls back to the main one. The backend accepts only the assistant's own enabled models: anything else is
+  refused with `422 model_not_allowed` before the question is saved or a provider is called. Next to the model a ring
+  shows how much of the monthly spending limits that apply to the next message is used (organization, the model's
+  provider, the assistant, one's own); a click opens each limit with its bar, percentage and reset time. Amounts are
+  shown only for one's own limit (or with `usage.read`); without limits there is no ring. API: assistants have new
+  fields `extra_model_config_ids` and `models`; `POST /chat/stream` accepts `model_config_id`; conversations have
+  `model_config_id`; new route `GET /me/usage/limits`. Migration `0032`.
 - Conversations get a short meaningful title after their first answer, like in ChatGPT and Claude (ADR-037): the
   assistant's model names the conversation from the question and the answer only (no document text), in the
   language of the question, up to 80 characters. A title the user set (renaming, or a title given at creation) is

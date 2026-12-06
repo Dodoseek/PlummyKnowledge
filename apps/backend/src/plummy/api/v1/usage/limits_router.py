@@ -18,7 +18,7 @@ from plummy.api.v1.common import allow_query, no_store, page_request
 from plummy.api.v1.usage.schemas import Money
 from plummy.application.pagination import Page, SortSpec
 from plummy.application.security import SecurityContext
-from plummy.application.usage.limits import LimitChanges, LimitView, NewLimit
+from plummy.application.usage.limits import ChatLimitView, LimitChanges, LimitView, NewLimit
 from plummy.domain.identity import Permission
 from plummy.domain.usage_limits import DEFAULT_THRESHOLDS, MAX_THRESHOLDS, LimitScope, Notification
 
@@ -70,6 +70,39 @@ class UsageLimitResponse(BaseModel):
             created_at=limit.created_at,
             updated_at=limit.updated_at,
         )
+
+
+class ChatLimitResponse(BaseModel):
+    """A limit that applies to the caller's next chat message (ADR-038 §3). Amounts only for the caller's
+    own limit or with ``usage.read``; never the identifiers of providers or assistants."""
+
+    scope: LimitScope
+    period: str
+    hard: bool
+    used_percent: int
+    resets_at: datetime
+    amount: Money | None
+    spent: Money | None
+    currency: str | None
+
+    @classmethod
+    def build(cls, item: ChatLimitView) -> ChatLimitResponse:
+        limit = item.view.limit
+        shown = item.show_amounts
+        return cls(
+            scope=limit.scope,
+            period="month",
+            hard=limit.hard,
+            used_percent=item.view.used_percent,
+            resets_at=item.resets_at,
+            amount=limit.amount if shown else None,
+            spent=item.view.spent if shown else None,
+            currency=limit.currency if shown else None,
+        )
+
+
+class ChatLimitListResponse(BaseModel):
+    items: list[ChatLimitResponse]
 
 
 class UsageLimitListResponse(BaseModel):

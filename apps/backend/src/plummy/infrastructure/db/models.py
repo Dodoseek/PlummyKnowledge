@@ -831,6 +831,21 @@ class AssistantKnowledgeBaseModel(Base):
     created_at: Mapped[datetime] = _ts(nullable=False, default_now=True)
 
 
+class AssistantChatModelModel(Base):
+    """Extra chat models an assistant allows besides its main one (ADR-038)."""
+
+    __tablename__ = "assistant_models"
+    __table_args__ = (Index("ix_assistant_models_model_config_id", "model_config_id"),)
+
+    assistant_id: Mapped[UUID] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("assistants.id", ondelete="CASCADE"), primary_key=True
+    )
+    model_config_id: Mapped[UUID] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("model_configs.id", ondelete="CASCADE"), primary_key=True
+    )
+    created_at: Mapped[datetime] = _ts(nullable=False, default_now=True)
+
+
 class DocumentModel(Base):
     """Documents (DATABASE_SCHEMA.md §5.7). ``filename`` is for display only, never a storage path."""
 
@@ -1105,6 +1120,7 @@ class ConversationModel(Base):
             postgresql_where=text("deleted_at IS NULL"),
         ),
         Index("ix_conversations_assistant_id", "assistant_id"),
+        Index("ix_conversations_model_config_id", "model_config_id"),
         Index("ix_conversations_deleted_at", "deleted_at", postgresql_where=text("deleted_at IS NOT NULL")),
     )
 
@@ -1117,6 +1133,10 @@ class ConversationModel(Base):
     )
     title: Mapped[str] = mapped_column(Text(), nullable=False)
     title_source: Mapped[str] = mapped_column(Text(), nullable=False, server_default=text("'auto'"))
+    # The model chosen in the conversation (ADR-038); NULL: the assistant's main model.
+    model_config_id: Mapped[UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("model_configs.id", ondelete="SET NULL"), nullable=True
+    )
     created_at: Mapped[datetime] = _ts(nullable=False, default_now=True)
     updated_at: Mapped[datetime] = _ts(nullable=False, default_now=True)
     last_message_at: Mapped[datetime] = _ts(nullable=False, default_now=True)

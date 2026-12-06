@@ -47,6 +47,7 @@ def _conversation(row: ConversationModel) -> Conversation:
         last_message_at=row.last_message_at,
         deleted_at=row.deleted_at,
         title_source=TitleSource(row.title_source),
+        model_config_id=row.model_config_id,
     )
 
 
@@ -109,6 +110,7 @@ class SqlConversationRepository:
                 assistant_id=conversation.assistant_id,
                 title=conversation.title,
                 title_source=conversation.title_source.value,
+                model_config_id=conversation.model_config_id,
                 created_at=conversation.created_at,
                 updated_at=conversation.updated_at,
                 last_message_at=conversation.last_message_at,
@@ -164,6 +166,13 @@ class SqlConversationRepository:
             .returning(ConversationModel.id)
         )
         return result.first() is not None
+
+    async def set_model(self, conversation_id: UUID, model_config_id: UUID | None) -> None:
+        await self._db.execute(
+            update(ConversationModel)
+            .where(ConversationModel.id == conversation_id)
+            .values(model_config_id=model_config_id)
+        )
 
     async def touch(self, conversation_id: UUID, *, at: datetime, title: str | None = None) -> None:
         values: dict[str, Any] = {"last_message_at": at, "updated_at": at}

@@ -64,6 +64,7 @@ class Conversation:
     last_message_at: datetime
     deleted_at: datetime | None = None
     title_source: TitleSource = TitleSource.AUTO
+    model_config_id: UUID | None = None  # chosen in the chat (ADR-038); None: the assistant's main model
 
 
 @dataclass(frozen=True, slots=True)

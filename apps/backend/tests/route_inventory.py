@@ -208,6 +208,8 @@ ROUTES: dict[tuple[str, str], Rule] = {
     ("GET", "/me/usage/summary"): own(),
     ("GET", "/me/usage/timeseries"): own(),
     ("GET", "/me/usage/breakdown"): own(),
+    # ADR-038: the limits of a message to an assistant the caller can chat with (404 otherwise).
+    ("GET", "/me/usage/limits"): assistant(P.CHAT_USE),
     ("GET", "/usage/limits"): perm(P.USAGE_READ),
     ("POST", "/usage/limits"): perm(P.PROVIDERS_MANAGE),
     ("PATCH", "/usage/limits/{limit_id}"): perm(P.PROVIDERS_MANAGE),

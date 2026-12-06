@@ -19,6 +19,8 @@ from decimal import Decimal, InvalidOperation
 from typing import Final, Protocol
 from uuid import UUID
 
+from plummy.application.assistants.access import ASSISTANT_NOT_FOUND, require_assistant
+from plummy.application.assistants.models import ModelCatalog, resolve_chat_model
 from plummy.application.audit import by_user
 from plummy.application.errors import (
     ConflictError,
@@ -43,6 +45,7 @@ from plummy.domain.usage_limits import (
     UsageLimit,
     month_of,
     month_start,
+    next_month_start,
     used_percent,
 )
 
@@ -256,6 +259,55 @@ class GetMyUsageLimit:
         if limit is None:
             return None
         return LimitView(limit, await month_spending(self._stats, limit, self._clock.now()))
+
+
+@dataclass(frozen=True, slots=True)
+class ChatLimitView:
+    """A limit that applies to the caller's next chat message (ADR-038 §3). ``show_amounts`` is true for the
+    caller's own limit or with ``usage.read``; otherwise only the percentage may be shown."""
+
+    view: LimitView
+    resets_at: datetime
+    show_amounts: bool
+
+
+class GetChatLimits:
+    """The limits a message to the assistant with the chosen model would be checked against: the
+    installation's, the model's provider's, the assistant's and the caller's own, hard or not."""
+
+    def __init__(self, uow: UnitOfWorkFactory, stats: UsageStats, clock: Clock) -> None:
+        self._uow, self._stats, self._clock = uow, stats, clock
+
+    async def execute(
+        self, context: SecurityContext, assistant_id: UUID, model_config_id: UUID | None
+    ) -> list[ChatLimitView]:
+        context.require(Permission.CHAT_USE)
+        async with self._uow() as uow:
+            # ADR-005 as for a new conversation: an assistant the caller cannot chat with is not found.
+            assistant, state = await require_assistant(uow, context, assistant_id)
+            if not state.available:
+                raise NotFoundError(ASSISTANT_NOT_FOUND)
+            resolved = await resolve_chat_model(
+                ModelCatalog(uow), assistant, requested=model_config_id, query=True
+            )
+            limits = await uow.usage_limits.applicable(
+                provider_ids=[] if resolved is None else [resolved.provider.id],
+                assistant_id=assistant.id,
+                user_id=context.user_id,
+                hard_only=False,
+            )
+        now = self._clock.now()
+        everything = context.has_permission(Permission.USAGE_READ)
+        order = {scope: index for index, scope in enumerate(LimitScope)}
+        views = [
+            ChatLimitView(
+                LimitView(limit, await month_spending(self._stats, limit, now)),
+                next_month_start(now),
+                everything or limit.scope is LimitScope.USER,
+            )
+            for limit in sorted(limits, key=lambda limit: order[limit.scope])
+        ]
+        return views
 
 
 class CreateUsageLimit:

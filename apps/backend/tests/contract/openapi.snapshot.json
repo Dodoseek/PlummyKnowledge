@@ -186,6 +186,22 @@
             ],
             "title": "Embedding Profile Id"
           },
+          "extra_model_config_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "maxItems": 20,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Extra Model Config Ids"
+          },
           "instructions": {
             "anyOf": [
               {
@@ -332,6 +348,14 @@
             "title": "Embedding Profile Id",
             "type": "string"
           },
+          "extra_model_config_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Extra Model Config Ids",
+            "type": "array"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -364,6 +388,13 @@
             "title": "Model Config Id",
             "type": "string"
           },
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/ChatModelResponse"
+            },
+            "title": "Models",
+            "type": "array"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -388,6 +419,8 @@
           "model_config_id",
           "embedding_profile_id",
           "knowledge_base_ids",
+          "extra_model_config_ids",
+          "models",
           "retrieval",
           "limits",
           "status",
@@ -1111,6 +1144,122 @@
         "title": "ChangePasswordRequest",
         "type": "object"
       },
+      "ChatLimitListResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ChatLimitResponse"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "ChatLimitListResponse",
+        "type": "object"
+      },
+      "ChatLimitResponse": {
+        "description": "A limit that applies to the caller's next chat message (ADR-038 §3). Amounts only for the caller's\nown limit or with ``usage.read``; never the identifiers of providers or assistants.",
+        "properties": {
+          "amount": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount"
+          },
+          "currency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currency"
+          },
+          "hard": {
+            "title": "Hard",
+            "type": "boolean"
+          },
+          "period": {
+            "title": "Period",
+            "type": "string"
+          },
+          "resets_at": {
+            "format": "date-time",
+            "title": "Resets At",
+            "type": "string"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/LimitScope"
+          },
+          "spent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spent"
+          },
+          "used_percent": {
+            "title": "Used Percent",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "scope",
+          "period",
+          "hard",
+          "used_percent",
+          "resets_at",
+          "amount",
+          "spent",
+          "currency"
+        ],
+        "title": "ChatLimitResponse",
+        "type": "object"
+      },
+      "ChatModelResponse": {
+        "description": "A chat model a user may choose for this assistant (ADR-038); usable now.",
+        "properties": {
+          "default": {
+            "title": "Default",
+            "type": "boolean"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "model_id": {
+            "title": "Model Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "model_id",
+          "default"
+        ],
+        "title": "ChatModelResponse",
+        "type": "object"
+      },
       "ChatStreamRequest": {
         "additionalProperties": false,
         "description": "No knowledge base IDs: the backend takes them from the assistant (ADR-005).",
@@ -1149,6 +1298,18 @@
               }
             ],
             "title": "Conversation Id"
+          },
+          "model_config_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Config Id"
           }
         },
         "required": [
@@ -1680,6 +1841,18 @@
             "title": "Last Message At",
             "type": "string"
           },
+          "model_config_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Config Id"
+          },
           "title": {
             "title": "Title",
             "type": "string"
@@ -1698,6 +1871,7 @@
           "title",
           "title_source",
           "assistant",
+          "model_config_id",
           "created_at",
           "updated_at",
           "last_message_at"
@@ -1724,6 +1898,22 @@
             "format": "uuid",
             "title": "Embedding Profile Id",
             "type": "string"
+          },
+          "extra_model_config_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "maxItems": 20,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Extra Model Config Ids"
           },
           "instructions": {
             "anyOf": [
@@ -13043,6 +13233,28 @@
           }
         },
         "summary": "My Usage Breakdown",
+        "tags": [
+          "usage"
+        ]
+      }
+    },
+    "/api/v1/me/usage/limits": {
+      "get": {
+        "description": "Limits that a chat message to the assistant with the chosen model would be checked against\n(ADR-038 §3); an empty list when none is set.",
+        "operationId": "my_chat_limits_api_v1_me_usage_limits_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatLimitListResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "My Chat Limits",
         "tags": [
           "usage"
         ]

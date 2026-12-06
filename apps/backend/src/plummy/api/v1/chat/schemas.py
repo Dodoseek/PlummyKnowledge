@@ -32,6 +32,8 @@ class ChatStreamRequest(BaseModel):
     # The use case trims and enforces the real 1-4000 limit.
     content: str = Field(min_length=1, max_length=MAX_QUESTION_LENGTH * 2)
     client_message_id: UUID
+    # One of the assistant's ``models`` (ADR-038); kept in the conversation. Null: the kept or main model.
+    model_config_id: UUID | None = None
 
 
 def frame(event: str, data: dict[str, Any]) -> bytes:

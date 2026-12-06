@@ -267,8 +267,38 @@ describe('assistants administration', () => {
       model_config_id: CHAT.id,
       embedding_profile_id: PROFILE.id,
       knowledge_base_ids: [HR.id],
+      extra_model_config_ids: [],
       status: 'active',
     });
+  });
+
+  it('offers other enabled chat models to choose in the chat (ADR-038)', async () => {
+    const user = userEvent.setup();
+    const fast = model('0190a000-0000-7000-8000-000000000034', 'qwen3-fast');
+    const { fetchMock } = renderAt('/admin/assistants', MANAGER, {
+      ...CHOICES,
+      [`GET /providers/${PROVIDER.id}/models`]: jsonResponse({
+        items: [CHAT, OFF, EMBEDDING, fast],
+      }),
+      'GET /assistants': page([]),
+      'POST /assistants': jsonResponse(assistant(), 201),
+      [`GET /assistants/${ASSISTANT_ID}`]: jsonResponse(assistant()),
+    });
+    await user.type(await screen.findByRole('textbox', { name: /^Name/ }), 'HR helper');
+    const extras = screen.getByTestId('assistant-extra-models');
+    // Not the main model, not a disabled one, not an embedding model.
+    expect(
+      within(extras)
+        .getAllByRole('checkbox')
+        .map((box) => box.closest('label')?.textContent),
+    ).toEqual(['Local / qwen3-fast']);
+    await user.click(within(extras).getByRole('checkbox', { name: 'Local / qwen3-fast' }));
+    await user.click(screen.getByRole('button', { name: 'Create assistant' }));
+    await waitFor(() => {
+      expect(requests(fetchMock, 'POST', '/assistants')).toHaveLength(1);
+    });
+    const body = (await requests(fetchMock, 'POST', '/assistants')[0]?.json()) as Record<string, unknown>;
+    expect(body.extra_model_config_ids).toEqual([fast.id]);
   });
 
   it('drops knowledge bases of another profile when the profile changes', async () => {

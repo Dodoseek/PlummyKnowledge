@@ -10,6 +10,8 @@ export interface SendBody {
   assistant_id: string | null;
   content: string;
   client_message_id: string;
+  /** One of the assistant's `models` (ADR-038); omitted: the conversation's or the main model. */
+  model_config_id?: string;
 }
 
 export interface MessageStart {

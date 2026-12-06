@@ -796,6 +796,10 @@ class ConversationRepository(Protocol):
         """``False`` when the conversation is absent or already deleted."""
         ...
 
+    async def set_model(self, conversation_id: UUID, model_config_id: UUID | None) -> None:
+        """The model chosen in the conversation (ADR-038); ``None``: the assistant's main one."""
+        ...
+
     async def touch(self, conversation_id: UUID, *, at: datetime, title: str | None = None) -> None:
         """A new message: ``last_message_at`` (and the title, when given) move on."""
         ...

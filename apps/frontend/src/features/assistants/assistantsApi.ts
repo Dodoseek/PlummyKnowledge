@@ -32,6 +32,14 @@ export interface AssistantLimits {
   max_output_tokens: number;
 }
 
+/** A chat model a user may choose for the assistant (ADR-038); usable now, the main one first. */
+export interface AssistantModel {
+  id: string;
+  name: string;
+  model_id: string;
+  default: boolean;
+}
+
 export interface Assistant {
   id: string;
   name: string;
@@ -41,6 +49,10 @@ export interface Assistant {
   model_config_id: string;
   embedding_profile_id: string;
   knowledge_base_ids: string[];
+  /** Chat models allowed besides the main one (ADR-038). */
+  extra_model_config_ids: string[];
+  /** What the chat offers: the usable ones among the main and the extra models. */
+  models: AssistantModel[];
   retrieval: AssistantRetrieval;
   limits: AssistantLimits;
   status: AssistantStatus;
@@ -57,6 +69,7 @@ export interface AssistantBody {
   model_config_id?: string;
   embedding_profile_id?: string;
   knowledge_base_ids?: string[];
+  extra_model_config_ids?: string[];
   retrieval?: Partial<AssistantRetrieval>;
   limits?: Partial<AssistantLimits>;
   status?: AssistantStatus;

@@ -16,6 +16,8 @@ export interface Conversation {
   /** `user` once renamed: a generated title never replaces it (ADR-037). */
   title_source: 'auto' | 'generated' | 'user';
   assistant: ConversationAssistant;
+  /** The model chosen in this conversation (ADR-038); null: the assistant's main model. */
+  model_config_id: string | null;
   created_at: string;
   updated_at: string;
   last_message_at: string;

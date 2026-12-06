@@ -35,6 +35,7 @@ from plummy.application.ai.ports import (
     UsageMeter,
 )
 from plummy.application.assistants.access import ASSISTANT_NOT_FOUND, availability, require_assistant
+from plummy.application.assistants.models import ModelCatalog, resolve_chat_model
 from plummy.application.chat.conversations import CONVERSATION_NOT_FOUND
 from plummy.application.chat.titles import ConversationTitler, TitleJob
 from plummy.application.errors import (
@@ -123,6 +124,7 @@ class SendCommand:
     assistant_id: UUID | None
     content: str
     client_message_id: UUID
+    model_config_id: UUID | None = None  # one of the assistant's models (ADR-038); None: kept or main
 
 
 # --- events -----------------------------------------------------------------------------------------------
@@ -177,6 +179,18 @@ type ChatEvent = (
 
 
 # --- preparation ------------------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class _ChatModel:
+    """The model that answers, with its provider connection (ADR-038)."""
+
+    config_id: UUID
+    model_id: str
+    connection: ProviderConnection
+    provider_id: UUID
+    max_output_tokens: int | None
+    chosen: UUID | None  # what the conversation keeps: None for the main model
 
 
 @dataclass(frozen=True, slots=True)
@@ -285,10 +299,13 @@ class SendMessage:
                 conversation, assistant = await self._target(uow, context, command)
                 knowledge_bases = await self._knowledge_bases(uow, assistant)
                 scope = await scope_of(uow, knowledge_bases) if knowledge_bases else None
-                model = await self._model(uow, assistant)
+                model = await self._model(uow, assistant, conversation, command.model_config_id)
                 # ADR-031 §9: a used-up hard limit refuses the message before anything is saved or called.
                 await guard(
-                    self._limits, provider_ids=(model[2],), assistant_id=assistant.id, user_id=context.user_id
+                    self._limits,
+                    provider_ids=(model.provider_id,),
+                    assistant_id=assistant.id,
+                    user_id=context.user_id,
                 )
                 await self._take_limit(context)
                 slot = await self._take_slot(context, run_id)
@@ -349,18 +366,27 @@ class SendMessage:
             found.append(kb)
         return found
 
-    async def _model(self, uow: UnitOfWork, assistant: Assistant) -> tuple[str, ProviderConnection, UUID]:
-        model = await uow.models.find(assistant.model_config_id)
-        provider = None if model is None else await uow.providers.get(model.provider_id)
-        if (
-            model is None
-            or not model.enabled
-            or provider is None
-            or provider.deleted_at is not None
-            or not provider.enabled
-        ):
+    async def _model(
+        self,
+        uow: UnitOfWork,
+        assistant: Assistant,
+        conversation: Conversation | None,
+        requested: UUID | None,
+    ) -> _ChatModel:
+        """ADR-038: the requested model must be one of the assistant's usable models (``model_not_allowed``);
+        without one, the conversation's choice while it is still allowed, else the main model."""
+        stored = None if conversation is None else conversation.model_config_id
+        resolved = await resolve_chat_model(ModelCatalog(uow), assistant, requested=requested, stored=stored)
+        if resolved is None:
             raise ChatModelUnavailableError("The chat model of the assistant is disabled or deleted.")
-        return model.model_id, await connection_for(uow, self._vault, provider), provider.id
+        return _ChatModel(
+            config_id=resolved.model.id,
+            model_id=resolved.model.model_id,
+            connection=await connection_for(uow, self._vault, resolved.provider),
+            provider_id=resolved.provider.id,
+            max_output_tokens=resolved.model.max_output_tokens,
+            chosen=None if resolved.default else resolved.model.id,
+        )
 
     async def _take_limit(self, context: SecurityContext) -> None:
         try:
@@ -402,7 +428,7 @@ class SendMessage:
         question: str,
         run_id: UUID,
         scope: RetrievalScope | None,
-        model: tuple[str, ProviderConnection, UUID],
+        model: _ChatModel,
     ) -> _Plan:
         now = self._clock.now()
         new = conversation is None
@@ -415,6 +441,7 @@ class SendMessage:
                 created_at=now,
                 updated_at=now,
                 last_message_at=now,
+                model_config_id=model.chosen,
             )
             await uow.conversations.add(conversation)
             sequence = 1
@@ -424,6 +451,8 @@ class SendMessage:
             await uow.conversations.touch(
                 conversation.id, at=now, title=title_from_question(question) if first else None
             )
+            if conversation.model_config_id != model.chosen:
+                await uow.conversations.set_model(conversation.id, model.chosen)
         earlier = await uow.messages.recent(
             conversation.id, before_sequence=sequence, limit=assistant.max_history_messages * 2 + 2
         )
@@ -462,7 +491,7 @@ class SendMessage:
             conversation_id=conversation.id,
             message_id=answer.id,
             assistant_id=assistant.id,
-            model_config_id=assistant.model_config_id,
+            model_config_id=model.config_id,
             embedding_config_id=None if scope is None else scope.profile.id,
             status=RunStatus.RUNNING,
             started_at=now,
@@ -479,11 +508,13 @@ class SendMessage:
             history=_history(earlier, assistant.max_history_messages),
             scope=scope,
             settings=_settings(assistant),
-            connection=model[1],
-            provider_id=model[2],
-            model_id=model[0],
+            connection=model.connection,
+            provider_id=model.provider_id,
+            model_id=model.model_id,
             instructions=assistant.instructions,
-            max_output_tokens=assistant.max_output_tokens,
+            max_output_tokens=min(
+                assistant.max_output_tokens, model.max_output_tokens or assistant.max_output_tokens
+            ),
             wants_title=wants_title,
         )
 

@@ -164,7 +164,7 @@ review как изменения кода.
 | Своё (`own`) | `auth/me`, `auth/sessions*`, `auth/password/change`, `conversations*`, `chat/*`, `me/usage/*`, `me/notifications*` | Данные владельца сессии, чужие — `404`; диалоги и чат — ещё `chat.use` и доступность ассистента (§6.3). Администратор чужие диалоги тоже не видит |
 | Право (`permission`) | `users*`, `groups*`, `roles*`, `providers*`, `embedding-profiles*`, `data-sources*`, `jobs*`, `usage/*`, `system/settings`, `POST`/`DELETE knowledge-bases` | `require_permission` в маршруте (ранний отказ) и повторно в use case; отказ — `403 permission_denied` |
 | Доступ к KB | Остальные `knowledge-bases/*`, `documents/*` | Уровень доступа к KB (§3.4) в use case: без доступа — `404 not_found`, `read` вместо `manage` — `403 permission_denied`; список KB — только доступные |
-| Ассистент | `assistants*` | ADR-005 (§6.3) |
+| Ассистент | `assistants*`, `GET me/usage/limits` | ADR-005 (§6.3); `me/usage/limits` — ещё `chat.use`, суммы чужих лимитов без `usage.read` не отдаются ([ADR-038](adr/0038-chat-model-choice-and-limit-indicator.md)) |
 
 Все маршруты проверяют `Origin` (§4.4); изменяющие маршруты с сессией — ещё CSRF-токен. Право `settings.manage`
 (Application Settings ещё нет) маршрутами пока не используется; `audit.read` — `GET /audit/events` и

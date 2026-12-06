@@ -108,6 +108,7 @@ async def test_identity_tables_are_created(migrator: Migrator, database_url: str
         "alembic_version",
         "application_settings",
         "assistant_knowledge_bases",
+        "assistant_models",
         "assistants",
         "audit_logs",
         "connector_settings",
@@ -314,6 +315,7 @@ async def test_chat_tables_keep_history_apart_from_documents(migrator: Migrator,
     )
     assert actions == [
         "fk_conversations_assistant_id_assistants:r",
+        "fk_conversations_model_config_id_model_configs:n",  # the choice falls back to the main model
         "fk_conversations_user_id_users:c",
         "fk_generation_runs_assistant_id_assistants:r",
         "fk_generation_runs_conversation_id_conversations:c",

@@ -292,6 +292,22 @@ export interface UsageLimitBody extends UsageLimitChanges {
   amount: Money;
 }
 
+/** The tag id of the chat's limit indicator: refreshed after every answer (ADR-038). */
+export const CHAT_LIMITS = 'CHAT';
+
+/** A limit a chat message would be checked against (`GET /me/usage/limits`, ADR-038 §3). Amounts only for
+ * one's own limit or with `usage.read`. */
+export interface ChatLimit {
+  scope: LimitScope;
+  period: 'month';
+  hard: boolean;
+  used_percent: number;
+  resets_at: string;
+  amount: Money | null;
+  spent: Money | null;
+  currency: string | null;
+}
+
 export const usageApi = baseApi.injectEndpoints({
   endpoints: (build) => ({
     getUsageSummary: build.query<UsageSummary, StatsParams>({
@@ -343,7 +359,22 @@ export const usageApi = baseApi.injectEndpoints({
       UsageBreakdown,
       UsagePeriod & { group_by: 'assistant' | 'model'; limit: number }
     >({
-      query: (params) => ({ url: '/me/usage/breakdown', params: toQuery(params) }),
+      query: (params) => ({
+        url: '/me/usage/breakdown',
+        params: toQuery(params),
+      }),
+    }),
+    getChatLimits: build.query<{ items: ChatLimit[] }, { assistantId: string; modelConfigId?: string }>({
+      query: ({ assistantId, modelConfigId }) => ({
+        url: '/me/usage/limits',
+        params: {
+          assistant_id: assistantId,
+          ...(modelConfigId !== undefined && {
+            model_config_id: modelConfigId,
+          }),
+        },
+      }),
+      providesTags: [USAGE_LIMITS_TAG, { type: USAGE_LIMITS_TAG, id: CHAT_LIMITS }],
     }),
     getUsageJob: build.query<UsageJob, string>({
       query: (id) => `/jobs/usage/${encodeURIComponent(id)}`,
@@ -385,6 +416,7 @@ export const {
   useGetMyUsageSummaryQuery,
   useGetMyUsageTimeseriesQuery,
   useGetMyUsageBreakdownQuery,
+  useGetChatLimitsQuery,
   useListUsageLimitsQuery,
   useCreateUsageLimitMutation,
   useUpdateUsageLimitMutation,

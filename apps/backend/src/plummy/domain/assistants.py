@@ -20,6 +20,7 @@ MAX_HISTORY_MESSAGES: Final = 100
 MAX_OUTPUT_TOKENS: Final = 128_000
 DEFAULT_HISTORY_MESSAGES: Final = 10
 DEFAULT_OUTPUT_TOKENS: Final = 8192
+MAX_EXTRA_MODELS: Final = 10  # chat models besides the main one (ADR-038)
 """Room for reasoning models (GPT-5, o-series, Qwen3), which spend part of the limit thinking before they
 answer. Only the tokens written are paid for. A new assistant whose model writes less gets that model's
 limit."""
@@ -68,6 +69,13 @@ class Assistant:
     updated_at: datetime
     knowledge_base_ids: tuple[UUID, ...] = field(default=())
     deleted_at: datetime | None = None
+    # Extra chat models a user may choose in the chat besides the main one (ADR-038), sorted.
+    extra_model_config_ids: tuple[UUID, ...] = field(default=())
+
+    @property
+    def allowed_model_ids(self) -> tuple[UUID, ...]:
+        """The main model first, then the extra ones."""
+        return (self.model_config_id, *self.extra_model_config_ids)
 
 
 class InvalidAssistantInputError(ValueError):

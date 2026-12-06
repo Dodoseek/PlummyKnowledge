@@ -74,6 +74,12 @@ def month_start(now: datetime) -> datetime:
     return datetime(first.year, first.month, 1, tzinfo=UTC)
 
 
+def next_month_start(now: datetime) -> datetime:
+    """When the month's spending starts again from zero (UTC)."""
+    first = month_of(now)
+    return datetime(first.year + first.month // 12, first.month % 12 + 1, 1, tzinfo=UTC)
+
+
 def used_percent(spent: Decimal, amount: Decimal) -> int:
     """Whole percent, rounded down: a threshold of 80 fires at 80.0 %, not at 79.6 %."""
     if amount <= 0:

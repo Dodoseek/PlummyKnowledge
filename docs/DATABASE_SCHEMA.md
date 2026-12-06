@@ -69,6 +69,8 @@ erDiagram
     assistants ||--o{ assistant_knowledge_bases : ""
     knowledge_bases ||--o{ assistant_knowledge_bases : ""
     model_configs ||--o{ assistants : ""
+    assistants ||--o{ assistant_models : ""
+    model_configs ||--o{ assistant_models : ""
 
     users ||--o{ conversations : ""
     assistants ||--o{ conversations : ""
@@ -84,7 +86,7 @@ erDiagram
 |---|---|
 | Identity | `users`, `user_activation_tokens`, `password_reset_tokens`, `groups`, `user_groups`, `roles`, `permissions`, `role_permissions`, `user_roles`, `group_roles`, `sessions` |
 | AI | `ai_providers`, `embedding_provider_configs`, `model_configs`, `secret_references` |
-| Knowledge | `knowledge_bases`, `knowledge_base_access`, `assistants`, `assistant_knowledge_bases`, `data_sources`, `data_source_credentials`, `knowledge_base_sources`, `documents`, `document_versions`, `document_chunks`, `embeddings` |
+| Knowledge | `knowledge_bases`, `knowledge_base_access`, `assistants`, `assistant_knowledge_bases`, `assistant_models`, `data_sources`, `data_source_credentials`, `knowledge_base_sources`, `documents`, `document_versions`, `document_chunks`, `embeddings` |
 | Chat | `conversations`, `messages`, `message_citations`, `generation_runs` |
 | Jobs / audit | `ingestion_jobs`, `sync_jobs`, `audit_logs`; Фаза 17 — `ai_usage_events` и таблицы учёта стоимости (§7.4) |
 | Система ([ADR-006](adr/0006-initial-setup-and-system-configuration.md), [ADR-028](adr/0028-setup-wizard-and-mail-settings.md)) | `instance_state`, `application_settings` (§3.1), `mail_settings` (§3.7), `connector_settings` (§5.5a, [ADR-034](adr/0034-connector-oauth-clients-in-database.md)) |
@@ -418,6 +420,12 @@ MVP: доступ только на уровне KB; document-level ACL отсу
 `assistant_knowledge_bases`: `assistant_id`, `knowledge_base_id`, `created_at`; PK
 `(assistant_id, knowledge_base_id)`, индекс по `knowledge_base_id`; обе FK `ON DELETE CASCADE`.
 
+`assistant_models` ([ADR-038](adr/0038-chat-model-choice-and-limit-indicator.md), ревизия `0032`): дополнительные
+модели чата, которые пользователь может выбрать под полем ввода (основная — `assistants.model_config_id`, в таблице не
+повторяется; до 10 — проверка в use case). `assistant_id`, `model_config_id`, `created_at`; PK
+`(assistant_id, model_config_id)`, индекс по `model_config_id`; обе FK `ON DELETE CASCADE` (удаление модели убирает её
+из выбора и не блокируется).
+
 **Доступ к ассистенту — [ADR-005](adr/0005-assistant-access-model.md).** Отдельной таблицы доступа нет: доступ
 наследуется от KB ассистента.
 
@@ -639,10 +647,11 @@ Level Security по доступным KB как второй рубеж (нуж
 | `assistant_id` | `uuid` | FK `RESTRICT` (ассистенты удаляются только мягко) |
 | `title` | `text` | 1–200 символов; по умолчанию — начало первого вопроса, после первого ответа — название от модели |
 | `title_source` | `text` | `auto` (по первому вопросу или `New conversation`) \| `generated` (модель после первого ответа) \| `user` (задано владельцем, не перезаписывается); [ADR-037](adr/0037-generated-conversation-titles.md), ревизия `0031` |
+| `model_config_id` | `uuid` | Модель, выбранная в диалоге ([ADR-038](adr/0038-chat-model-choice-and-limit-indicator.md), ревизия `0032`); `NULL` — основная модель ассистента. FK `model_configs` `ON DELETE SET NULL`; модель, переставшая быть разрешённой, заменяется основной при следующем сообщении |
 | `created_at`, `updated_at`, `last_message_at` | `timestamptz` | |
 | `deleted_at` | `timestamptz` | Мягкое удаление: диалог сразу скрыт, сообщения удаляет purge |
 
-Индексы: `(user_id, last_message_at DESC, id DESC) WHERE deleted_at IS NULL`; `assistant_id`;
+Индексы: `(user_id, last_message_at DESC, id DESC) WHERE deleted_at IS NULL`; `assistant_id`; `model_config_id`;
 `deleted_at WHERE deleted_at IS NOT NULL` (purge).
 
 ### 6.2 `messages`

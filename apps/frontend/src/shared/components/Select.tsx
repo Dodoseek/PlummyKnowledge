@@ -45,8 +45,9 @@ export interface SelectProps<V extends string = string>
   onChange: (value: V) => void;
   placeholder?: string;
   size?: SelectSize;
-  /** `outline` is a form field; `chip` is a compact pill with the accent color (the chat's assistant). */
-  variant?: 'outline' | 'chip';
+  /** `outline` is a form field; `chip` is a compact pill with the accent color (the chat's assistant);
+   * `ghost` is muted text without a frame (the chat's model, under the message box). */
+  variant?: 'outline' | 'chip' | 'ghost';
   /** An icon before the chosen value. When omitted, the chosen option's own icon is shown. */
   leftIcon?: ReactElement;
   /** Sends the value with a form (a hidden input). */
@@ -262,6 +263,8 @@ function SelectInner<V extends string>(
   };
 
   const chip = variant === 'chip';
+  const ghost = variant === 'ghost';
+  const compact = chip || ghost;
   const shownIcon = leftIcon ?? selected?.icon;
 
   return (
@@ -296,27 +299,27 @@ function SelectInner<V extends string>(
         }}
         display="flex"
         alignItems="center"
-        gap={2}
-        w={w !== undefined || width !== undefined || flex !== undefined ? 'full' : chip ? 'auto' : 'full'}
+        w={w !== undefined || width !== undefined || flex !== undefined ? 'full' : compact ? 'auto' : 'full'}
         maxW="full"
-        h={h ?? (chip ? 9 : HEIGHTS[size])}
-        px={chip ? 4 : size === 'sm' ? 3 : 4}
+        h={h ?? (chip ? 9 : ghost ? 8 : HEIGHTS[size])}
+        px={chip ? 4 : ghost ? 2 : size === 'sm' ? 3 : 4}
+        gap={ghost ? 1 : 2}
         textAlign="left"
-        fontSize={chip || size === 'sm' ? 'sm' : 'md'}
-        fontWeight={chip ? 700 : 400}
-        borderRadius={chip ? 'full' : 'xl'}
-        borderWidth={chip ? 0 : '1px'}
+        fontSize={compact || size === 'sm' ? 'sm' : 'md'}
+        fontWeight={chip ? 700 : ghost ? 500 : 400}
+        borderRadius={compact ? (chip ? 'full' : 'lg') : 'xl'}
+        borderWidth={compact ? 0 : '1px'}
         borderColor={control['aria-invalid'] === true ? 'status.danger' : 'border.strong'}
-        bg={chip ? 'bg.active' : 'bg.surface'}
-        color={chip ? 'fg.accent' : 'fg.default'}
+        bg={chip ? 'bg.active' : ghost ? 'transparent' : 'bg.surface'}
+        color={chip ? 'fg.accent' : ghost ? 'fg.muted' : 'fg.default'}
         transition="border-color 100ms ease-out, background 100ms ease-out"
         cursor={disabled ? 'not-allowed' : 'pointer'}
         opacity={disabled ? 0.6 : 1}
-        _hover={disabled ? {} : chip ? { bg: 'bg.hover' } : { borderColor: 'fg.subtle' }}
-        _expanded={chip ? { bg: 'bg.hover' } : { borderColor: 'focus.ring' }}
+        _hover={disabled ? {} : compact ? { bg: 'bg.hover' } : { borderColor: 'fg.subtle' }}
+        _expanded={compact ? { bg: 'bg.hover' } : { borderColor: 'focus.ring' }}
         _focusVisible={{
           outline: 'none',
-          boxShadow: chip
+          boxShadow: compact
             ? '0 0 0 2px var(--chakra-colors-bg-canvas), 0 0 0 4px var(--chakra-colors-focus-ring)'
             : '0 0 0 1px var(--chakra-colors-focus-ring)',
           borderColor: 'focus.ring',
@@ -333,13 +336,13 @@ function SelectInner<V extends string>(
           minW={0}
           noOfLines={1}
           lang={selected?.lang}
-          {...(selected === undefined && !chip ? { color: 'fg.subtle' } : {})}
+          {...(selected === undefined && !compact ? { color: 'fg.subtle' } : {})}
         >
           {selected?.label ?? placeholder ?? ''}
         </Text>
         <ExpandIcon
           aria-hidden
-          boxSize={5}
+          boxSize={ghost ? 4 : 5}
           flexShrink={0}
           color={chip ? 'fg.accent' : 'fg.muted'}
           transform={open ? 'rotate(180deg)' : 'none'}

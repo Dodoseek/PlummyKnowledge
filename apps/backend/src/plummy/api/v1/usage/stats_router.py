@@ -19,7 +19,7 @@ from fastapi.responses import StreamingResponse
 from plummy.api.dependencies import ResourcesDep
 from plummy.api.security import CurrentContext, client_info, require_permission
 from plummy.api.v1.common import allow_query, no_store, page_request
-from plummy.api.v1.usage.limits_router import UsageLimitResponse
+from plummy.api.v1.usage.limits_router import ChatLimitListResponse, ChatLimitResponse, UsageLimitResponse
 from plummy.api.v1.usage.stats_schemas import (
     ALL_METRICS,
     BreakdownResponse,
@@ -305,6 +305,26 @@ async def my_usage_summary(
         completeness=summary.completeness,
         limit=None if limit is None else UsageLimitResponse.build(limit),
     )
+
+
+@me_router.get(
+    "/limits",
+    response_model=ChatLimitListResponse,
+    dependencies=[Depends(allow_query("assistant_id", "model_config_id"))],
+)
+async def my_chat_limits(
+    request: Request, context: CurrentContext, resources: ResourcesDep
+) -> ChatLimitListResponse:
+    """Limits that a chat message to the assistant with the chosen model would be checked against
+    (ADR-038 §3); an empty list when none is set."""
+    assistants = _uuids(request, "assistant_id")
+    if len(assistants) != 1:
+        raise InvalidQueryParameterError("assistant_id", "required", "One assistant_id is required.")
+    models = _uuids(request, "model_config_id")
+    if len(models) > 1:
+        raise InvalidQueryParameterError("model_config_id", "invalid_filter", "At most one model_config_id.")
+    items = await resources.usage.chat_limits.execute(context, assistants[0], models[0] if models else None)
+    return ChatLimitListResponse(items=[ChatLimitResponse.build(item) for item in items])
 
 
 @me_router.get(

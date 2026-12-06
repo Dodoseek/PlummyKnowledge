@@ -55,6 +55,8 @@ class ConversationResponse(BaseModel):
     #: ``auto`` (from the first question), ``generated`` (by the model) or ``user`` (renamed; ADR-037).
     title_source: TitleSource
     assistant: ConversationAssistant
+    #: The model chosen in this conversation (ADR-038); null: the assistant's main model.
+    model_config_id: UUID | None
     created_at: datetime
     updated_at: datetime
     last_message_at: datetime
@@ -69,6 +71,7 @@ class ConversationResponse(BaseModel):
             assistant=ConversationAssistant(
                 id=c.assistant_id, name=view.assistant_name, available=view.assistant_available
             ),
+            model_config_id=c.model_config_id,
             created_at=c.created_at,
             updated_at=c.updated_at,
             last_message_at=c.last_message_at,

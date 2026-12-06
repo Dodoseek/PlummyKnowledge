@@ -139,6 +139,7 @@ from plummy.infrastructure.db.models import (
     ActivationTokenModel,
     AIProviderModel,
     ApplicationSettingsModel,
+    AssistantChatModelModel,
     AssistantKnowledgeBaseModel,
     AssistantModel,
     AuditLogModel,
@@ -1766,7 +1767,9 @@ def _live_links() -> Select[UUID, UUID]:
     )
 
 
-def _assistant(row: AssistantModel, knowledge_base_ids: Sequence[UUID]) -> Assistant:
+def _assistant(
+    row: AssistantModel, knowledge_base_ids: Sequence[UUID], extra_model_ids: Sequence[UUID] = ()
+) -> Assistant:
     if row.model_config_id is None:  # only deleted assistants, which are never loaded (CHECK constraint)
         raise ValueError("assistant without a chat model")
     retrieval = row.retrieval_settings
@@ -1794,6 +1797,7 @@ def _assistant(row: AssistantModel, knowledge_base_ids: Sequence[UUID]) -> Assis
         updated_at=row.updated_at,
         knowledge_base_ids=tuple(sorted(knowledge_base_ids)),
         deleted_at=row.deleted_at,
+        extra_model_config_ids=tuple(sorted(extra_model_ids)),
     )
 
 
@@ -1835,11 +1839,48 @@ class SqlAssistantRepository:
             links.setdefault(assistant_id, []).append(kb_id)
         return links
 
+    async def _extra_models(self, assistant_ids: Sequence[UUID]) -> dict[UUID, list[UUID]]:
+        if not assistant_ids:
+            return {}
+        rows = await self._db.execute(
+            select(AssistantChatModelModel.assistant_id, AssistantChatModelModel.model_config_id).where(
+                AssistantChatModelModel.assistant_id.in_(assistant_ids)
+            )
+        )
+        extras: dict[UUID, list[UUID]] = {}
+        for assistant_id, model_id in rows.all():
+            extras.setdefault(assistant_id, []).append(model_id)
+        return extras
+
+    async def _build(self, rows: Sequence[AssistantModel]) -> list[Assistant]:
+        ids = [row.id for row in rows]
+        links_of, extras_of = await self._links(ids), await self._extra_models(ids)
+        return [_assistant(row, links_of.get(row.id, []), extras_of.get(row.id, [])) for row in rows]
+
     async def _one(self, statement: Select[AssistantModel]) -> Assistant | None:
         row = await self._db.scalar(statement)
         if row is None:
             return None
-        return _assistant(row, (await self._links([row.id])).get(row.id, []))
+        return (await self._build([row]))[0]
+
+    async def _replace_models(self, assistant_id: UUID, model_ids: Sequence[UUID], *, at: datetime) -> None:
+        await self._db.execute(
+            delete(AssistantChatModelModel).where(
+                AssistantChatModelModel.assistant_id == assistant_id,
+                AssistantChatModelModel.model_config_id.not_in(model_ids),
+            )
+        )
+        if model_ids:
+            await self._db.execute(
+                pg_insert(AssistantChatModelModel)
+                .values(
+                    [
+                        {"assistant_id": assistant_id, "model_config_id": model_id, "created_at": at}
+                        for model_id in model_ids
+                    ]
+                )
+                .on_conflict_do_nothing()
+            )
 
     async def _replace_links(self, assistant_id: UUID, kb_ids: Sequence[UUID], *, at: datetime) -> None:
         await self._db.execute(
@@ -1872,6 +1913,7 @@ class SqlAssistantRepository:
         )
         await _flush_unique(self._db, "uq_assistants_name_active")
         await self._replace_links(assistant.id, assistant.knowledge_base_ids, at=assistant.created_at)
+        await self._replace_models(assistant.id, assistant.extra_model_config_ids, at=assistant.created_at)
 
     async def get(self, assistant_id: UUID) -> Assistant | None:
         return await self._one(
@@ -1905,6 +1947,7 @@ class SqlAssistantRepository:
                 raise UniqueViolationError("uq_assistants_name_active") from None
             raise
         await self._replace_links(assistant.id, assistant.knowledge_base_ids, at=at)
+        await self._replace_models(assistant.id, assistant.extra_model_config_ids, at=at)
 
     async def mark_deleted(self, assistant_id: UUID, *, at: datetime) -> None:
         await self._db.execute(
@@ -1941,11 +1984,7 @@ class SqlAssistantRepository:
                     )
                 )
         result = await paginate(self._db, statement, AssistantModel, page, lambda row: row)
-        links_of = await self._links([row.id for row in result.items])
-        return Page(
-            items=[_assistant(row, links_of.get(row.id, [])) for row in result.items],
-            next_cursor=result.next_cursor,
-        )
+        return Page(items=await self._build(result.items), next_cursor=result.next_cursor)
 
     async def get_many(self, assistant_ids: Sequence[UUID]) -> list[Assistant]:
         if not assistant_ids:
@@ -1959,8 +1998,7 @@ class SqlAssistantRepository:
                 )
             ).all()
         )
-        links_of = await self._links([row.id for row in rows])
-        return [_assistant(row, links_of.get(row.id, [])) for row in rows]
+        return await self._build(rows)
 
     async def names(self, assistant_ids: Sequence[UUID]) -> dict[UUID, str]:
         if not assistant_ids:

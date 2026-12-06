@@ -107,6 +107,7 @@ export function AssistantForm({ assistant, submitLabel, isLoading, error, onSubm
   const [modelId, setModelId] = useState(assistant?.model_config_id ?? '');
   const [profileId, setProfileId] = useState(assistant?.embedding_profile_id ?? '');
   const [kbIds, setKbIds] = useState<string[]>(assistant?.knowledge_base_ids ?? []);
+  const [extraIds, setExtraIds] = useState<string[]>(assistant?.extra_model_config_ids ?? []);
   const [status, setStatus] = useState<AssistantStatus>(assistant?.status ?? 'active');
   const [numbers, setNumbers] = useState<NumberFields | null>(numbersOf(assistant));
   const apiError = error === undefined ? undefined : toApiError(error);
@@ -128,6 +129,13 @@ export function AssistantForm({ assistant, submitLabel, isLoading, error, onSubm
     (profile) => profile.status === 'active' || profile.id === assistant?.embedding_profile_id,
   );
   const selectedModel = modelId !== '' ? modelId : (modelOptions[0]?.model.id ?? '');
+  // Other models to choose in the chat (ADR-038): enabled ones, and disabled ones already chosen.
+  const extraOptions = (models.data ?? []).filter(
+    (option) =>
+      option.model.id !== selectedModel &&
+      ((option.model.enabled && option.provider.enabled) || extraIds.includes(option.model.id)),
+  );
+  const extras = extraIds.filter((id) => extraOptions.some((option) => option.model.id === id));
   const selectedProfile = profileId !== '' ? profileId : (profileOptions[0]?.id ?? '');
   // Every knowledge base of an assistant uses its embedding profile.
   const kbOptions = (knowledgeBases.data ?? []).filter((kb) => kb.embedding_profile_id === selectedProfile);
@@ -143,6 +151,7 @@ export function AssistantForm({ assistant, submitLabel, isLoading, error, onSubm
       model_config_id: selectedModel,
       embedding_profile_id: selectedProfile,
       knowledge_base_ids: kbIds.filter((id) => !hidden.includes(id)),
+      extra_model_config_ids: extras,
       status,
     };
     if (numbers !== null) {
@@ -259,6 +268,42 @@ export function AssistantForm({ assistant, submitLabel, isLoading, error, onSubm
             <FormErrorMessage>{fields.embedding_profile_id}</FormErrorMessage>
           </FormControl>
         </SimpleGrid>
+        <Box as="fieldset">
+          <Text as="legend" fontWeight="medium" mb={2}>
+            {t('assistantForm.extraModels')}
+          </Text>
+          {extraOptions.length === 0 ? (
+            <Text fontSize="sm" color="fg.subtle">
+              {t('assistantForm.extraModelsNone')}
+            </Text>
+          ) : (
+            <Stack spacing={1} data-testid="assistant-extra-models">
+              {extraOptions.map((option) => (
+                <Checkbox
+                  key={option.model.id}
+                  isChecked={extras.includes(option.model.id)}
+                  onChange={(event) => {
+                    setExtraIds(
+                      event.target.checked
+                        ? [...extraIds, option.model.id]
+                        : extraIds.filter((id) => id !== option.model.id),
+                    );
+                  }}
+                >
+                  {modelLabel(option, t)}
+                </Checkbox>
+              ))}
+            </Stack>
+          )}
+          {fields.extra_model_config_ids !== undefined && (
+            <Text fontSize="sm" color="status.danger" mt={2} role="alert">
+              {fields.extra_model_config_ids}
+            </Text>
+          )}
+          <Text fontSize="sm" color="fg.subtle" mt={2}>
+            {t('assistantForm.extraModelsHelp')}
+          </Text>
+        </Box>
         {/* A group of checkboxes: a fieldset, not one form control (each checkbox keeps its own id). */}
         <Box as="fieldset">
           <Text as="legend" fontWeight="medium" mb={2}>

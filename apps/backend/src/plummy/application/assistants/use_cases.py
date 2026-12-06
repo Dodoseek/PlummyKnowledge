@@ -24,6 +24,7 @@ from plummy.application.assistants.access import (
     availability,
     require_assistant,
 )
+from plummy.application.assistants.models import CHAT_KIND, ChatModelOption, ModelCatalog
 from plummy.application.audit import by_user
 from plummy.application.errors import (
     AssistantNameTakenError,
@@ -41,6 +42,7 @@ from plummy.domain.ai import EmbeddingProfileStatus
 from plummy.domain.assistants import (
     DEFAULT_HISTORY_MESSAGES,
     DEFAULT_OUTPUT_TOKENS,
+    MAX_EXTRA_MODELS,
     MAX_HISTORY_MESSAGES,
     MAX_OUTPUT_TOKENS,
     Assistant,
@@ -113,6 +115,7 @@ class AssistantChanges:
     model_config_id: UUID | None = None
     embedding_profile_id: UUID | None = None
     knowledge_base_ids: tuple[UUID, ...] | None = None
+    extra_model_config_ids: tuple[UUID, ...] | None = None
     retrieval: RetrievalChanges = field(default_factory=RetrievalChanges)
     max_context_tokens: int | None = None
     max_history_messages: int | None = None
@@ -125,6 +128,17 @@ class AssistantView:
     assistant: Assistant
     availability: Availability
     show_instructions: bool
+    models: tuple[ChatModelOption, ...] = ()  # usable now; the main one first (ADR-038)
+
+
+async def _views(
+    uow: UnitOfWork, items: list[tuple[Assistant, Availability]], show_instructions: bool
+) -> list[AssistantView]:
+    catalog = ModelCatalog(uow)
+    return [
+        AssistantView(assistant, state, show_instructions, await catalog.options(assistant))
+        for assistant, state in items
+    ]
 
 
 def _out_of_range(name: str, message: str) -> InvalidInputError:
@@ -160,6 +174,17 @@ def _apply(base: Assistant, changes: AssistantChanges) -> Assistant:
         if len(ids) > MAX_KNOWLEDGE_BASES:
             raise _out_of_range("knowledge_base_ids", f"At most {MAX_KNOWLEDGE_BASES} knowledge bases.")
         updated.knowledge_base_ids = tuple(sorted(ids))
+    if "extra_model_config_ids" in sent and changes.extra_model_config_ids is not None:
+        extras = changes.extra_model_config_ids
+        if len(set(extras)) != len(extras):
+            raise InvalidInputError("extra_model_config_ids", "duplicate_model", "A model is listed twice.")
+        if len(extras) > MAX_EXTRA_MODELS:
+            raise _out_of_range("extra_model_config_ids", f"At most {MAX_EXTRA_MODELS} extra models.")
+        updated.extra_model_config_ids = tuple(sorted(extras))
+    if updated.model_config_id in updated.extra_model_config_ids:
+        raise InvalidInputError(
+            "extra_model_config_ids", "duplicate_model", "The main model is allowed already."
+        )
     if "retrieval" in sent:
         updated.retrieval = changes.retrieval.apply(base.retrieval)
     for name in ("max_context_tokens", "max_history_messages", "max_output_tokens"):
@@ -199,6 +224,18 @@ async def _check_references(
                 "exceeds_model_limit",
                 f"The model writes at most {model.max_output_tokens} tokens.",
             )
+    known = set(previous.extra_model_config_ids if previous else ())
+    for model_config_id in assistant.extra_model_config_ids:
+        model = await uow.models.find(model_config_id)
+        provider = await uow.providers.get(model.provider_id) if model is not None else None
+        if model is None or model.kind != CHAT_KIND or provider is None or provider.deleted_at is not None:
+            raise InvalidInputError(
+                "extra_model_config_ids", "unknown_model", "The chat model does not exist."
+            )
+        if model_config_id not in known and not (model.enabled and provider.enabled):
+            raise InvalidInputError(
+                "extra_model_config_ids", "model_disabled", "The chat model or its provider is disabled."
+            )
     if previous is None or previous.embedding_profile_id != assistant.embedding_profile_id:
         profile = await uow.embedding_profiles.get(assistant.embedding_profile_id)
         if profile is None:
@@ -234,6 +271,7 @@ def _changed_fields(before: Assistant, after: Assistant) -> list[str]:
         "model_config_id",
         "embedding_profile_id",
         "knowledge_base_ids",
+        "extra_model_config_ids",
         "retrieval",
         "max_context_tokens",
         "max_history_messages",
@@ -258,10 +296,11 @@ class ListAssistants:
                 all_knowledge_bases=context.has_permission(Permission.KNOWLEDGE_BASES_MANAGE),
             )
             states = await availability(uow, context, result.items)
-        items = [AssistantView(a, states[a.id], manager) for a in result.items]
-        if not manager:
-            # Defense in depth: the SQL filter and the policy must agree; nothing unavailable is shown.
-            items = [view for view in items if view.availability.available]
+            pairs = [(a, states[a.id]) for a in result.items]
+            if not manager:
+                # Defense in depth: the SQL filter and the policy must agree; nothing unavailable is shown.
+                pairs = [(a, state) for a, state in pairs if state.available]
+            items = await _views(uow, pairs, manager)
         return Page(items=items, next_cursor=result.next_cursor)
 
 
@@ -272,7 +311,8 @@ class GetAssistant:
     async def execute(self, context: SecurityContext, assistant_id: UUID) -> AssistantView:
         async with self._uow() as uow:
             assistant, state = await require_assistant(uow, context, assistant_id)
-        return AssistantView(assistant, state, context.has_permission(Permission.ASSISTANTS_MANAGE))
+            manager = context.has_permission(Permission.ASSISTANTS_MANAGE)
+            return (await _views(uow, [(assistant, state)], manager))[0]
 
 
 class CreateAssistant:
@@ -334,7 +374,7 @@ class CreateAssistant:
             )
             await uow.commit()
             state = (await availability(uow, context, [assistant]))[assistant.id]
-        return AssistantView(assistant, state, True)
+            return (await _views(uow, [(assistant, state)], True))[0]
 
 
 class UpdateAssistant:
@@ -375,7 +415,7 @@ class UpdateAssistant:
                 )
                 await uow.commit()
             state = (await availability(uow, context, [assistant]))[assistant.id]
-        return AssistantView(assistant, state, True)
+            return (await _views(uow, [(assistant, state)], True))[0]
 
 
 class DeleteAssistant:

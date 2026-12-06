@@ -14,6 +14,7 @@ from plummy.application.retrieval.model import MAX_KNOWLEDGE_BASES
 from plummy.domain.assistants import (
     MAX_ASSISTANT_DESCRIPTION_LENGTH,
     MAX_ASSISTANT_NAME_LENGTH,
+    MAX_EXTRA_MODELS,
     MAX_INSTRUCTIONS_LENGTH,
     AssistantStatus,
     Unavailability,
@@ -52,6 +53,8 @@ class AssistantBody(BaseModel):
     model_config_id: UUID | None = None
     embedding_profile_id: UUID | None = None
     knowledge_base_ids: list[UUID] | None = Field(default=None, max_length=MAX_KNOWLEDGE_BASES * 2)
+    # Chat models a user may choose besides the main one (ADR-038).
+    extra_model_config_ids: list[UUID] | None = Field(default=None, max_length=MAX_EXTRA_MODELS * 2)
     retrieval: RetrievalBody | None = None
     limits: LimitsBody | None = None
     status: AssistantStatus | None = None
@@ -69,6 +72,7 @@ class AssistantBody(BaseModel):
             "model_config_id",
             "embedding_profile_id",
             "knowledge_base_ids",
+            "extra_model_config_ids",
             "status",
         ):
             if name in sent and getattr(self, name) is None:
@@ -82,6 +86,9 @@ class AssistantBody(BaseModel):
             embedding_profile_id=self.embedding_profile_id,
             knowledge_base_ids=tuple(self.knowledge_base_ids)
             if self.knowledge_base_ids is not None
+            else None,
+            extra_model_config_ids=tuple(self.extra_model_config_ids)
+            if self.extra_model_config_ids is not None
             else None,
             retrieval=RetrievalChanges(**retrieval.model_dump()),
             max_context_tokens=limits.max_context_tokens,
@@ -117,6 +124,15 @@ class AvailabilityResponse(BaseModel):
     reason: Unavailability | None
 
 
+class ChatModelResponse(BaseModel):
+    """A chat model a user may choose for this assistant (ADR-038); usable now."""
+
+    id: UUID
+    name: str
+    model_id: str
+    default: bool
+
+
 class AssistantResponse(BaseModel):
     id: UUID
     name: str
@@ -125,6 +141,8 @@ class AssistantResponse(BaseModel):
     model_config_id: UUID
     embedding_profile_id: UUID
     knowledge_base_ids: list[UUID]
+    extra_model_config_ids: list[UUID]
+    models: list[ChatModelResponse]
     retrieval: RetrievalResponse
     limits: LimitsResponse
     status: AssistantStatus
@@ -146,6 +164,11 @@ class AssistantResponse(BaseModel):
             model_config_id=a.model_config_id,
             embedding_profile_id=a.embedding_profile_id,
             knowledge_base_ids=list(a.knowledge_base_ids),
+            extra_model_config_ids=list(a.extra_model_config_ids),
+            models=[
+                ChatModelResponse(id=m.id, name=m.name, model_id=m.model_id, default=m.default)
+                for m in view.models
+            ],
             retrieval=RetrievalResponse(**retrieval),
             limits=LimitsResponse(
                 max_context_tokens=a.max_context_tokens,
