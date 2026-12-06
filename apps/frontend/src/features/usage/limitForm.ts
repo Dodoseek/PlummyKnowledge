@@ -42,3 +42,13 @@ export function thresholdChoices(limit: UsageLimit | undefined): number[] {
 export function hasLimit(limits: UsageLimit[], scope: LimitScope, scopeId: string | null): boolean {
   return limits.some((limit) => limit.scope === scope && limit.scope_id === scopeId);
 }
+
+/** A price per million tokens as the API takes it (0 to 1 000 000, at most 6 decimals), or `null`. */
+export function parsePrice(input: string): string | null {
+  const value = input.trim().replace(/\s/g, '').replace(',', '.');
+  const match = /^(\d{1,7})(?:\.(\d{1,6}))?$/.exec(value);
+  if (match === null) return null;
+  const whole = BigInt(match[1] ?? '0');
+  if (whole > 1_000_000n || (whole === 1_000_000n && /[1-9]/.test(match[2] ?? ''))) return null;
+  return `${whole.toString()}${match[2] === undefined ? '' : `.${match[2]}`}`;
+}

@@ -85,6 +85,12 @@ separately.
   from the providers' cache and what it saved; Local models lists Ollama models by tokens and compute time; Data
   quality shows the share of requests with reported token counts, tokens and models without a price, and providers
   whose billing does not sync, with a link to their settings.
+- Web interface: the Price list tab of Administration → Analytics lists the price of every model per million tokens
+  (input, cached input, output), whether it is built in or set by you, and the models used without a price. With
+  `providers.manage` a price can be added (one model, a model with its versions, or any model of a provider type,
+  from a given date), changed or set for a model without one, and past costs recalculated for chosen days; the
+  dialog follows the recalculation and the statistics reload when it is done. `price_conflict`, `price_closed` and
+  `usage_recalculation_running` read in words.
 - Recommended chat models. A new OpenAI, Anthropic or Ollama provider gets its best-value chat model on its own
   (GPT-5 mini, Claude Sonnet, Qwen3 8B), checked against the provider's model list; the provider page says
   whether it is ready or which `ollama pull` is needed. The provider page lists three recommendations per

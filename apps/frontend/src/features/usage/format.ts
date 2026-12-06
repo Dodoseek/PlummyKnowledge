@@ -39,6 +39,16 @@ export function formatRequestCost(value: Money, locale: string): string {
   }).format(decimal(value));
 }
 
+/** A price per million tokens, exactly as set: up to 6 decimals ("$0.125", "$10.00"). */
+export function formatPrice(value: Money, locale: string): string {
+  return new Intl.NumberFormat(locale, {
+    style: 'currency',
+    currency: 'USD',
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 6,
+  }).format(decimal(value));
+}
+
 /** Short money for chart axes ("$1.2K"); drawing needs numbers, so a float is fine here. */
 export function formatMoneyShort(value: number, locale: string): string {
   return new Intl.NumberFormat(locale, {

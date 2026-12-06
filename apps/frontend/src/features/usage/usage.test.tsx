@@ -18,7 +18,7 @@ import {
 } from '../../test/utils';
 import { formatMoney, formatRequestCost, percentChange, sumMoney } from './format';
 import { isValidPeriod, presetPeriod, shiftPeriod } from './period';
-import { parseAmount, plainAmount } from './limitForm';
+import { parseAmount, parsePrice, plainAmount } from './limitForm';
 import { chartSeries } from './series';
 import type { UsageTimeseries, UsageTotals } from './usageApi';
 
@@ -868,5 +868,232 @@ describe('usage details', () => {
       'href',
       `/admin/providers/${OPENAI}`,
     );
+  });
+});
+
+const PRICE = {
+  id: 'price-1',
+  provider_type: 'openai',
+  model_id: 'gpt-5',
+  match: 'exact',
+  min_prompt_tokens: 0,
+  input_per_mtok: '1.250000000000',
+  cached_input_per_mtok: '0.125000000000',
+  cache_write_per_mtok: null,
+  output_per_mtok: '10.000000000000',
+  currency: 'USD',
+  effective_from: '2026-01-01T00:00:00Z',
+  effective_to: null,
+  source: 'builtin',
+};
+const PRICES = {
+  items: [
+    PRICE,
+    {
+      ...PRICE,
+      id: 'price-2',
+      model_id: 'claude-haiku',
+      provider_type: 'anthropic',
+      match: 'prefix',
+      min_prompt_tokens: 100000,
+      source: 'admin',
+    },
+    {
+      ...PRICE,
+      id: 'price-3',
+      provider_type: 'ollama',
+      model_id: '',
+      match: 'any',
+      input_per_mtok: '0',
+      cached_input_per_mtok: null,
+      output_per_mtok: null,
+    },
+  ],
+  unpriced: [
+    {
+      provider_type: 'openai_compatible',
+      model_id: 'custom-embed-v2',
+      events: 4,
+      input_tokens: 10,
+      output_tokens: 0,
+      last_seen_at: '2026-12-06T00:00:00Z',
+    },
+  ],
+};
+
+describe('price list', () => {
+  it('lists the prices, free local models and models without a price', async () => {
+    renderAt(
+      '/admin/usage?tab=prices',
+      ANALYST,
+      usageHandlers({ 'GET /usage/prices': jsonResponse(PRICES) }),
+    );
+    const rows = await screen.findAllByTestId('usage-price');
+    // Sorted by provider type, then model.
+    expect(rows[0]).toHaveTextContent('Anthropic');
+    expect(rows[0]).toHaveTextContent('claude-haiku and its versions');
+    expect(rows[0]).toHaveTextContent('prompts of 100,000 tokens or more');
+    expect(rows[0]).toHaveTextContent('Set by you');
+    expect(rows[1]).toHaveTextContent('Ollama');
+    expect(rows[1]).toHaveTextContent('any model');
+    expect(rows[1]).toHaveTextContent('Free (local)');
+    expect(rows[2]).toHaveTextContent('gpt-5');
+    expect(rows[2]).toHaveTextContent('$1.25');
+    expect(rows[2]).toHaveTextContent('$0.125');
+    expect(rows[2]).toHaveTextContent('$10.00');
+    expect(rows[2]).toHaveTextContent('Built-in');
+    expect(screen.getByTestId('unpriced-model')).toHaveTextContent('custom-embed-v2');
+    // Changing prices needs providers.manage.
+    expect(screen.queryByRole('button', { name: 'Add price' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Edit the price/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Set price' })).toBeNull();
+  });
+
+  it('changes a price and sends every part, empty ones as input', async () => {
+    const user = userEvent.setup();
+    const { fetchMock } = renderAt(
+      '/admin/usage?tab=prices',
+      MANAGER,
+      usageHandlers({
+        'GET /usage/prices': jsonResponse(PRICES),
+        'PATCH /usage/prices/price-1': jsonResponse(PRICE),
+      }),
+    );
+    await user.click(await screen.findByRole('button', { name: 'Edit the price of gpt-5' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Edit model price' });
+    expect(within(dialog).getByTestId('price-model')).toHaveTextContent('gpt-5');
+    const input = within(dialog).getByRole('textbox', { name: /^Input \/ 1M/ });
+    expect(input).toHaveValue('1.25');
+    await user.clear(input);
+    await user.type(input, '1,5');
+    await user.clear(within(dialog).getByRole('textbox', { name: /^Cached input/ }));
+    await user.click(within(dialog).getByRole('button', { name: 'Save price' }));
+    expect(await bodyOf(fetchMock, 'PATCH', '/usage/prices/price-1')).toEqual({
+      input_per_mtok: '1.5',
+      cached_input_per_mtok: null,
+      cache_write_per_mtok: null,
+      output_per_mtok: '10',
+    });
+  });
+
+  it('sets a price for a model seen without one', async () => {
+    const user = userEvent.setup();
+    const { fetchMock } = renderAt(
+      '/admin/usage?tab=prices',
+      MANAGER,
+      usageHandlers({
+        'GET /usage/prices': jsonResponse(PRICES),
+        'POST /usage/prices': jsonResponse(PRICE, 201),
+      }),
+    );
+    await user.click(await screen.findByRole('button', { name: 'Set a price for custom-embed-v2' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Model price' });
+    await user.type(within(dialog).getByRole('textbox', { name: /^Input \/ 1M/ }), '0.02');
+    await user.type(within(dialog).getByLabelText('Valid from (UTC)'), '2026-12-01');
+    await user.click(within(dialog).getByRole('button', { name: 'Save price' }));
+    expect(await bodyOf(fetchMock, 'POST', '/usage/prices')).toEqual({
+      provider_type: 'openai_compatible',
+      model_id: 'custom-embed-v2',
+      match: 'exact',
+      input_per_mtok: '0.02',
+      cached_input_per_mtok: null,
+      cache_write_per_mtok: null,
+      output_per_mtok: null,
+      effective_from: '2026-12-01T00:00:00Z',
+    });
+  });
+
+  it('adds a price for any model of a provider type and checks the numbers first', async () => {
+    const user = userEvent.setup();
+    const { fetchMock } = renderAt(
+      '/admin/usage?tab=prices',
+      MANAGER,
+      usageHandlers({
+        'GET /usage/prices': jsonResponse(PRICES),
+        'POST /usage/prices': problem(409, 'price_conflict'),
+      }),
+    );
+    await user.click(await screen.findByRole('button', { name: 'Add price' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Model price' });
+    await user.click(within(dialog).getByRole('button', { name: 'Save price' }));
+    expect(within(dialog).getByText('Enter the model name as the provider reports it.')).toBeInTheDocument();
+    expect(within(dialog).getAllByText(/Enter a price from 0 to 1,000,000/)).toHaveLength(1);
+    await user.type(within(dialog).getByRole('textbox', { name: /^Output/ }), 'abc');
+    await user.click(within(dialog).getByRole('button', { name: 'Save price' }));
+    expect(within(dialog).getAllByText(/Enter a price from 0 to 1,000,000/)).toHaveLength(2);
+    expect(fetchMock.mock.calls.map(requestOf).some((request) => request.method === 'POST')).toBe(false);
+
+    await user.selectOptions(within(dialog).getByRole('combobox', { name: 'Provider' }), 'ollama');
+    await user.selectOptions(within(dialog).getByRole('combobox', { name: 'Applies to' }), 'any');
+    expect(within(dialog).queryByRole('textbox', { name: /^Model/ })).toBeNull();
+    await user.type(within(dialog).getByRole('textbox', { name: /^Input \/ 1M/ }), '0');
+    await user.clear(within(dialog).getByRole('textbox', { name: /^Output/ }));
+    await user.click(within(dialog).getByRole('button', { name: 'Save price' }));
+    expect(await within(dialog).findByText(/already starts on or after this date/)).toBeInTheDocument();
+    expect(await bodyOf(fetchMock, 'POST', '/usage/prices')).toMatchObject({
+      provider_type: 'ollama',
+      model_id: '',
+      match: 'any',
+      input_per_mtok: '0',
+    });
+  });
+
+  it('recalculates past costs and follows the job', async () => {
+    const user = userEvent.setup();
+    const job = {
+      id: 'job-1',
+      type: 'usage',
+      kind: 'cost_recalculation',
+      period_from: '2026-11-07',
+      period_to: '2026-12-06',
+      events_updated: 0,
+      error_code: null,
+    };
+    const { fetchMock } = renderAt(
+      '/admin/usage?tab=prices',
+      MANAGER,
+      usageHandlers({
+        'GET /usage/prices': jsonResponse(PRICES),
+        'POST /usage/prices/recalculate': jsonResponse({ ...job, status: 'queued' }, 202),
+        'GET /jobs/usage/job-1': jsonResponse({ ...job, status: 'succeeded', events_updated: 1520 }),
+      }),
+    );
+    await user.click(await screen.findByRole('button', { name: 'Recalculate costs' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Recalculate past costs' });
+    await user.click(within(dialog).getByRole('button', { name: 'Recalculate' }));
+    expect(
+      await within(dialog).findByText('Done: 1,520 requests repriced. The statistics show the new costs.'),
+    ).toBeInTheDocument();
+    const body = (await bodyOf(fetchMock, 'POST', '/usage/prices/recalculate')) as {
+      from: string;
+      to: string;
+    };
+    expect(body.from).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(body.to).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  });
+
+  it('opens the price list from data quality', async () => {
+    const user = userEvent.setup();
+    const { router } = renderAt(
+      '/admin/usage?tab=quality',
+      MANAGER,
+      usageHandlers({ 'GET /usage/prices': jsonResponse(PRICES) }),
+    );
+    await user.click(await screen.findByRole('button', { name: 'Set price' }));
+    await waitFor(() => {
+      expect(router.state.location.search).toBe('?tab=prices');
+    });
+    expect(await screen.findByTestId('unpriced-model')).toBeInTheDocument();
+  });
+
+  it('reads prices as the API takes them', () => {
+    expect(parsePrice('0')).toBe('0');
+    expect(parsePrice('1,25')).toBe('1.25');
+    expect(parsePrice('1000000')).toBe('1000000');
+    expect(parsePrice('1000000.000000')).toBe('1000000.000000');
+    expect(parsePrice('1000000.5')).toBeNull();
+    expect(parsePrice('0.0000001')).toBeNull();
+    expect(parsePrice('-1')).toBeNull();
+    expect(parsePrice('')).toBeNull();
   });
 });

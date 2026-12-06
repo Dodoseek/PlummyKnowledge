@@ -1,4 +1,4 @@
-import { baseApi, USAGE_LIMITS_TAG, USAGE_PRICES_TAG } from '../../shared/api/baseApi';
+import { baseApi, USAGE_LIMITS_TAG, USAGE_PRICES_TAG, USAGE_STATS_TAG } from '../../shared/api/baseApi';
 
 /**
  * DTOs of API_CONTRACTS.md §2.19 (ADR-031). Money is a decimal string in USD (`"0.000675000000"`): it is shown as
@@ -227,6 +227,32 @@ export interface UnpricedModel {
   last_seen_at: string;
 }
 
+/** Parts of a price per million tokens; a missing part becomes `null` (priced as input). */
+export interface PriceParts {
+  input_per_mtok: Money;
+  cached_input_per_mtok?: Money | null;
+  cache_write_per_mtok?: Money | null;
+  output_per_mtok?: Money | null;
+  /** From now when left out; an earlier start than the current row's is `409 price_conflict`. */
+  effective_from?: string;
+}
+
+export interface PriceBody extends PriceParts {
+  provider_type: string;
+  model_id: string;
+  match?: PriceMatch;
+}
+
+/** A cost recalculation in `/jobs?type=usage`. */
+export interface UsageJob {
+  id: string;
+  status: 'queued' | 'running' | 'succeeded' | 'failed';
+  period_from: string;
+  period_to: string;
+  events_updated: number;
+  error_code: string | null;
+}
+
 export interface PriceList {
   items: ModelPrice[];
   unpriced: UnpricedModel[];
@@ -264,20 +290,42 @@ export const usageApi = baseApi.injectEndpoints({
   endpoints: (build) => ({
     getUsageSummary: build.query<UsageSummary, StatsParams>({
       query: (params) => ({ url: '/usage/summary', params: toQuery(params) }),
+      providesTags: [USAGE_STATS_TAG],
     }),
     getUsageTimeseries: build.query<UsageTimeseries, TimeseriesParams>({
       query: (params) => ({ url: '/usage/timeseries', params: toQuery(params) }),
+      providesTags: [USAGE_STATS_TAG],
     }),
     getUsageBreakdown: build.query<UsageBreakdown, BreakdownParams>({
       query: (params) => ({ url: '/usage/breakdown', params: toQuery(params) }),
+      providesTags: [USAGE_STATS_TAG],
     }),
     listUsageEvents: build.query<{ items: UsageEvent[]; next_cursor: string | null }, EventsParams>({
       query: (params) => ({ url: '/usage/events', params: toQuery(params) }),
+      providesTags: [USAGE_STATS_TAG],
     }),
     // eslint-disable-next-line @typescript-eslint/no-invalid-void-type
     getUsagePrices: build.query<PriceList, void>({
       query: () => '/usage/prices',
       providesTags: [USAGE_PRICES_TAG],
+    }),
+    createUsagePrice: build.mutation<ModelPrice, PriceBody>({
+      query: (body) => ({ url: '/usage/prices', method: 'POST', body }),
+      invalidatesTags: [USAGE_PRICES_TAG],
+    }),
+    updateUsagePrice: build.mutation<ModelPrice, { id: string; parts: PriceParts }>({
+      query: ({ id, parts }) => ({
+        url: `/usage/prices/${encodeURIComponent(id)}`,
+        method: 'PATCH',
+        body: parts,
+      }),
+      invalidatesTags: [USAGE_PRICES_TAG],
+    }),
+    recalculateUsageCosts: build.mutation<UsageJob, UsagePeriod>({
+      query: (period) => ({ url: '/usage/prices/recalculate', method: 'POST', body: period }),
+    }),
+    getUsageJob: build.query<UsageJob, string>({
+      query: (id) => `/jobs/usage/${encodeURIComponent(id)}`,
     }),
     // eslint-disable-next-line @typescript-eslint/no-invalid-void-type
     listUsageLimits: build.query<{ items: UsageLimit[] }, void>({
@@ -309,6 +357,10 @@ export const {
   useGetUsageBreakdownQuery,
   useListUsageEventsQuery,
   useGetUsagePricesQuery,
+  useCreateUsagePriceMutation,
+  useUpdateUsagePriceMutation,
+  useRecalculateUsageCostsMutation,
+  useGetUsageJobQuery,
   useListUsageLimitsQuery,
   useCreateUsageLimitMutation,
   useUpdateUsageLimitMutation,

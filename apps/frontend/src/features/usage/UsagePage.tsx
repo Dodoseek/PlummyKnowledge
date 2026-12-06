@@ -29,6 +29,7 @@ import { formatCompact, formatMoney, toNumber, totalTokens } from './format';
 import { LimitDialog, type LimitEditing } from './LimitDialog';
 import { LimitsCard } from './LimitsCard';
 import { useLimitNames, useProviderName } from './limitNames';
+import { PricesPanel } from './PricesPanel';
 import { CachingPanel, DataQualityPanel, ErrorsPanel, EventsPanel, LocalModelsPanel } from './UsagePanels';
 import { parseDate, presetPeriod, todayUtc } from './period';
 import { ChangeLine, SpendCard } from './SpendCard';
@@ -44,8 +45,19 @@ import {
 } from './usageApi';
 
 /** The dashboards of the page, kept in `?tab=` so a link or a reload opens the same one. */
-type UsageTab = 'costs' | 'overview' | 'usage' | 'limits' | 'errors' | 'caching' | 'local' | 'quality';
-const TABS: UsageTab[] = ['costs', 'overview', 'usage', 'limits', 'errors', 'caching', 'local', 'quality'];
+type UsageTab =
+  'costs' | 'overview' | 'usage' | 'limits' | 'errors' | 'caching' | 'local' | 'quality' | 'prices';
+const TABS: UsageTab[] = [
+  'costs',
+  'overview',
+  'usage',
+  'limits',
+  'errors',
+  'caching',
+  'local',
+  'quality',
+  'prices',
+];
 
 function StatTile({ label, value, children }: { label: string; value: string; children?: ReactNode }) {
   return (
@@ -130,6 +142,17 @@ function UsageDashboard() {
     if (interval === 'hour') setBucketInterval('auto');
   };
 
+  const openTab = (id: UsageTab) => {
+    setSearchParams(
+      (current) => {
+        if (id === 'costs') current.delete('tab');
+        else current.set('tab', id);
+        return current;
+      },
+      { replace: true },
+    );
+  };
+
   // What the statistics tabs show instead of the statistics; the Limits tab does not depend on the period.
   let placeholder: ReactNode = null;
   if (summary.isError) {
@@ -212,7 +235,16 @@ function UsageDashboard() {
     errors: withStats((data) => <ErrorsPanel params={params} summary={data} />),
     caching: withStats((data) => <CachingPanel summary={data} />),
     local: withStats(() => <LocalModelsPanel params={params} />),
-    quality: withStats((data) => <DataQualityPanel summary={data} providerName={providerName} />),
+    quality: withStats((data) => (
+      <DataQualityPanel
+        summary={data}
+        providerName={providerName}
+        onOpenPrices={() => {
+          openTab('prices');
+        }}
+      />
+    )),
+    prices: <PricesPanel period={periodState.period} canManage={canManageLimits} />,
     limits: limits.isError ? (
       <ApiErrorAlert error={toApiError(limits.error)} title={t('usage.limit.loadFailed')} />
     ) : (
@@ -231,15 +263,7 @@ function UsageDashboard() {
     <Tabs
       index={TABS.indexOf(tab)}
       onChange={(index) => {
-        const id = TABS[index] ?? 'costs';
-        setSearchParams(
-          (current) => {
-            if (id === 'costs') current.delete('tab');
-            else current.set('tab', id);
-            return current;
-          },
-          { replace: true },
-        );
+        openTab(TABS[index] ?? 'costs');
       }}
       isLazy
     >

@@ -1,6 +1,7 @@
 import {
   Badge,
   Box,
+  Button,
   Card,
   CardBody,
   Flex,
@@ -350,9 +351,11 @@ function QualityRow({ label, value, children }: { label: string; value: string; 
 export function DataQualityPanel({
   summary,
   providerName,
+  onOpenPrices,
 }: {
   summary: UsageSummary;
   providerName: (id: string) => string;
+  onOpenPrices: () => void;
 }) {
   const { t, lookup, formatNumber } = useI18n();
   const prices = useGetUsagePricesQuery();
@@ -378,6 +381,11 @@ export function DataQualityPanel({
             <Text fontSize="sm" color="fg.muted" fontFamily="mono">
               {prices.data.unpriced.map((model) => model.model_id).join(', ')}
             </Text>
+          )}
+          {prices.data !== undefined && prices.data.unpriced.length > 0 && (
+            <Button size="sm" variant="link" color="fg.accent" onClick={onOpenPrices}>
+              {t('usage.prices.set')}
+            </Button>
           )}
         </QualityRow>
         {failing.map((state) => (
