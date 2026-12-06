@@ -34,14 +34,28 @@ export interface StreamFailure {
   correlation_id: string | null;
 }
 
+/** The conversation got a generated title after its first answer (ADR-037). */
+export interface ConversationTitle {
+  conversation_id: string;
+  title: string;
+}
+
 export type ChatEvent =
   | { type: 'message_start'; data: MessageStart }
   | { type: 'token'; data: { delta: string } }
   | { type: 'citation'; data: Citation }
   | { type: 'message_complete'; data: MessageComplete }
-  | { type: 'error'; data: StreamFailure };
+  | { type: 'error'; data: StreamFailure }
+  | { type: 'conversation_title'; data: ConversationTitle };
 
-const KNOWN = new Set(['message_start', 'token', 'citation', 'message_complete', 'error']);
+const KNOWN = new Set([
+  'message_start',
+  'token',
+  'citation',
+  'message_complete',
+  'error',
+  'conversation_title',
+]);
 
 /** Refused before the stream started: an ordinary problem+json response (API_CONTRACTS.md §3.1). */
 export class ChatRequestError extends Error {

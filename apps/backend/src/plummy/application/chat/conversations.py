@@ -21,7 +21,14 @@ from plummy.application.ports import Clock, UnitOfWork, UnitOfWorkFactory
 from plummy.application.security import ClientInfo, SecurityContext
 from plummy.core.ids import new_id
 from plummy.domain.audit import AuditAction
-from plummy.domain.chat import DEFAULT_TITLE, Conversation, InvalidChatInputError, Message, normalize_title
+from plummy.domain.chat import (
+    DEFAULT_TITLE,
+    Conversation,
+    InvalidChatInputError,
+    Message,
+    TitleSource,
+    normalize_title,
+)
 from plummy.domain.identity import Permission
 
 CONVERSATION_NOT_FOUND: Final = "Conversation not found."
@@ -114,6 +121,8 @@ class CreateConversation:
                 created_at=now,
                 updated_at=now,
                 last_message_at=now,
+                # A title the caller chose is never replaced by a generated one (ADR-037 §3).
+                title_source=TitleSource.AUTO if title is None else TitleSource.USER,
             )
             await uow.conversations.add(conversation)
             await uow.commit()
@@ -142,9 +151,11 @@ class RenameConversation:
             conversation = await uow.conversations.get_owned_for_update(conversation_id, context.user_id)
             if conversation is None:
                 raise NotFoundError(CONVERSATION_NOT_FOUND)
-            if clean_title != conversation.title:
+            if clean_title != conversation.title or conversation.title_source is not TitleSource.USER:
+                # Even the same text: the owner chose it, so no generated title replaces it (ADR-037 §3).
                 await uow.conversations.rename(conversation.id, clean_title, at=now)
                 conversation.title, conversation.updated_at = clean_title, now
+                conversation.title_source = TitleSource.USER
             [view] = await _views(uow, context, [conversation])
             await uow.commit()
         return view

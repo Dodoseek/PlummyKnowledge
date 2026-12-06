@@ -16,6 +16,7 @@ class UsageOperation(StrEnum):
     DOCUMENT_EMBEDDING = "document_embedding"  # indexing, one event per embedding batch
     EMBEDDING_PROFILE_TEST = "embedding_profile_test"
     EVALUATION = "evaluation"  # ``eval run`` (CLI)
+    CONVERSATION_TITLE = "conversation_title"  # the title after the first answer (ADR-037)
 
 
 class UsageStatus(StrEnum):

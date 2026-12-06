@@ -35,6 +35,7 @@ function conversation(id: string, title: string, lastMessageAt: string): Convers
   return {
     id,
     title,
+    title_source: 'generated',
     assistant: { id: ASSISTANT.id, name: ASSISTANT.name, available: true },
     created_at: lastMessageAt,
     updated_at: lastMessageAt,

@@ -1096,6 +1096,7 @@ class ConversationModel(Base):
     __tablename__ = "conversations"
     __table_args__ = (
         CheckConstraint("char_length(title) BETWEEN 1 AND 200", name="title_length"),
+        CheckConstraint("title_source IN ('auto', 'generated', 'user')", name="title_source"),
         Index(
             "ix_conversations_user_id_last_message_at",
             "user_id",
@@ -1115,6 +1116,7 @@ class ConversationModel(Base):
         PG_UUID(as_uuid=True), ForeignKey("assistants.id", ondelete="RESTRICT"), nullable=False
     )
     title: Mapped[str] = mapped_column(Text(), nullable=False)
+    title_source: Mapped[str] = mapped_column(Text(), nullable=False, server_default=text("'auto'"))
     created_at: Mapped[datetime] = _ts(nullable=False, default_now=True)
     updated_at: Mapped[datetime] = _ts(nullable=False, default_now=True)
     last_message_at: Mapped[datetime] = _ts(nullable=False, default_now=True)
@@ -1299,7 +1301,7 @@ class AIUsageEventModel(Base):
     __table_args__ = (
         CheckConstraint(
             "operation IN ('chat_answer', 'query_embedding', 'document_embedding', 'embedding_profile_test', "
-            "'evaluation')",
+            "'evaluation', 'conversation_title')",
             name="operation",
         ),
         CheckConstraint("status IN ('succeeded', 'failed', 'cancelled')", name="status"),

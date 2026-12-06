@@ -1301,6 +1301,7 @@
   "usage.deleted.status": "Unknown status",
   "usage.deleted.error_code": "Unknown error",
   "usageOperation.chat_answer": "Chat answers",
+  "usageOperation.conversation_title": "Conversation titles",
   "usageOperation.query_embedding": "Search queries",
   "usageOperation.document_embedding": "Document indexing",
   "usageOperation.embedding_profile_test": "Embedding profile tests",

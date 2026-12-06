@@ -37,6 +37,7 @@ from plummy.application.ai.ports import (
 )
 from plummy.application.chat.runs import SweepChat
 from plummy.application.chat.send import SendCommand
+from plummy.application.chat.titles import TITLE_INSTRUCTIONS
 from plummy.application.ports import GenerationControlUnavailableError
 from plummy.application.retrieval.context import NO_SOURCES_NOTE
 from plummy.infrastructure.clock import SystemClock
@@ -60,7 +61,10 @@ QUESTION = "Сколько дней отпуска можно перенести
 
 @dataclass
 class ScriptedLLM:
-    """Streams ``deltas``, then finishes; ``hold`` waits after the first delta until it is cancelled."""
+    """Streams ``deltas``, then finishes; ``hold`` waits after the first delta until it is cancelled.
+
+    A conversation title request (ADR-037) is recorded apart in ``title_requests`` and answered with
+    ``title``; ``title_error`` fails it, ``title_gate`` makes it wait until the event is set."""
 
     deltas: list[str] = field(default_factory=lambda: ["До пяти дней [c1]", " можно перенести[c9]."])
     finish: FinishReason = FinishReason.STOP
@@ -70,6 +74,11 @@ class ScriptedLLM:
     requests: list[ChatRequest] = field(default_factory=list)
     started: asyncio.Event = field(default_factory=asyncio.Event)
     cancelled: bool = False
+    title: str = "«Перенос отпуска»."
+    title_error: ProviderError | None = None
+    title_gate: asyncio.Event | None = None
+    title_requests: list[ChatRequest] = field(default_factory=list)
+    title_started: asyncio.Event = field(default_factory=asyncio.Event)
 
     def capabilities(self) -> LLMCapabilities:
         return LLMCapabilities()
@@ -85,6 +94,16 @@ class ScriptedLLM:
         timeout: float,  # noqa: ASYNC109 - the port's signature
         usage: UsageMeter | None = None,
     ) -> AsyncIterator[ChatStreamEvent]:
+        if request.instructions == TITLE_INSTRUCTIONS:
+            self.title_requests.append(request)
+            self.title_started.set()
+            if self.title_gate is not None:
+                await self.title_gate.wait()
+            if self.title_error is not None:
+                raise self.title_error
+            yield TextDelta(self.title)
+            yield Finished(FinishReason.STOP, UsageReport(input_tokens=40, output_tokens=4))
+            return
         self.requests.append(request)
         self.started.set()
         try:
@@ -212,7 +231,7 @@ async def test_answer_streams_with_validated_citations(chat: Chat) -> None:
     stream = events(response)
     names = [event for event, _ in stream]
     assert names[0] == "message_start"
-    assert names[-1] == "message_complete"
+    assert names[-2:] == ["message_complete", "conversation_title"]  # the first answer gets a title
     assert "error" not in names
     start = named(stream, "message_start")[0]
     text = "".join(data["delta"] for data in named(stream, "token"))
@@ -240,10 +259,12 @@ async def test_answer_streams_with_validated_citations(chat: Chat) -> None:
         id=start["conversation_id"],
     )
     assert rows == [("user", "completed", QUESTION, None), ("assistant", "completed", text, None)]
-    [(title,)] = await harness.sql(
-        "SELECT title FROM conversations WHERE id = :id", id=start["conversation_id"]
+    [titled] = named(stream, "conversation_title")
+    assert titled == {"conversation_id": start["conversation_id"], "title": "Перенос отпуска"}
+    [(title, source)] = await harness.sql(
+        "SELECT title, title_source FROM conversations WHERE id = :id", id=start["conversation_id"]
     )
-    assert title == QUESTION
+    assert (title, source) == ("Перенос отпуска", "generated")
     [saved] = await harness.sql(
         "SELECT citation_key, chunk_id, viewer_route, links FROM message_citations WHERE message_id = :id",
         id=start["assistant_message_id"],
@@ -317,10 +338,13 @@ async def test_a_follow_up_carries_history_without_old_citation_ids(chat: Chat) 
 
 
 async def test_an_existing_untitled_conversation_takes_the_first_question_as_title(chat: Chat) -> None:
+    chat.llm.title_error = ProviderTimeoutError()  # the question stays the title (ADR-037 §4)
     created = (await chat.member.post("/api/v1/conversations", json={"assistant_id": chat.assistant})).json()
-    events(await send(chat, conversation_id=created["id"], assistant_id=None))
+    assert created["title_source"] == "auto"
+    stream = events(await send(chat, conversation_id=created["id"], assistant_id=None))
+    assert named(stream, "conversation_title") == []
     fetched = (await chat.member.get(f"/api/v1/conversations/{created['id']}")).json()
-    assert fetched["title"] == QUESTION
+    assert (fetched["title"], fetched["title_source"]) == (QUESTION, "auto")
 
 
 async def test_an_assistant_without_knowledge_bases_answers_without_sources_for_its_managers(
@@ -827,3 +851,160 @@ async def test_another_users_limit_does_not_stop_the_caller(chat: Chat) -> None:
     await limit(env.admin, "user", chat.member_id, amount="1", hard=True)
     await spend(env.harness, "1", user_id=chat.member_id)
     problem(await send(chat), 429, "usage_limit_reached")
+
+
+# --- the generated title (ADR-037) ------------------------------------------------------------------------
+
+
+async def title_usage(chat: Chat) -> list[tuple[Any, ...]]:
+    rows = await chat.env.harness.sql(
+        "SELECT e.status, e.error_code, e.input_tokens, e.output_tokens, e.user_id, e.assistant_id, "
+        "e.conversation_id, e.idempotency_key LIKE 'conversation_title:%' FROM ai_usage_events e "
+        "WHERE e.operation = 'conversation_title' ORDER BY e.occurred_at"
+    )
+    return [tuple(row) for row in rows]
+
+
+async def title_of(chat: Chat, conversation_id: str) -> tuple[str, str]:
+    [(title, source)] = await chat.env.harness.sql(
+        "SELECT title, title_source FROM conversations WHERE id = :id", id=conversation_id
+    )
+    return title, source
+
+
+ANSWER_TEXT = "До пяти дней можно перенести."
+
+
+async def test_the_title_request_holds_only_the_question_and_the_answer(chat: Chat) -> None:
+    start = named(events(await send(chat)), "message_start")[0]
+    [request] = chat.llm.title_requests
+    assert request.instructions == TITLE_INSTRUCTIONS
+    assert request.context == ()  # no document text
+    assert request.max_output_tokens == 256
+    [message] = request.messages
+    assert message.role == "user"
+    assert message.content == (f"<question>\n{QUESTION}\n</question>\n<answer>\n{ANSWER_TEXT}\n</answer>")
+    # Accounted for as its own operation, attributed like the answer.
+    assert await title_usage(chat) == [
+        (
+            "succeeded",
+            None,
+            40,
+            4,
+            UUID(chat.member_id),
+            UUID(chat.assistant),
+            UUID(start["conversation_id"]),
+            True,
+        )
+    ]
+
+
+async def test_only_the_first_answer_names_the_conversation(chat: Chat) -> None:
+    start = named(events(await send(chat)), "message_start")[0]
+    stream = events(await send(chat, conversation_id=start["conversation_id"], assistant_id=None))
+    assert named(stream, "conversation_title") == []
+    assert len(chat.llm.title_requests) == 1
+    assert await title_of(chat, start["conversation_id"]) == ("Перенос отпуска", "generated")
+
+
+@pytest.mark.parametrize(
+    "configure",
+    [
+        pytest.param(lambda llm: setattr(llm, "title_error", ProviderTimeoutError()), id="provider-error"),
+        pytest.param(lambda llm: setattr(llm, "title", ' "** " \n'), id="empty-title"),
+    ],
+)
+async def test_a_failed_title_keeps_the_first_question(chat: Chat, configure: Callable[[Any], None]) -> None:
+    configure(chat.llm)
+    stream = events(await send(chat))
+    names = [event for event, _ in stream]
+    assert names[-1] == "message_complete"  # the answer itself is fine; no error event
+    start = named(stream, "message_start")[0]
+    assert await title_of(chat, start["conversation_id"]) == (QUESTION, "auto")
+    [usage] = await title_usage(chat)
+    assert usage[0] in {"failed", "succeeded"}  # the call is accounted for either way
+
+
+async def test_a_used_up_hard_limit_skips_the_title(chat: Chat, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The answer was allowed; the limit ran out with it: no title call, the question stays (ADR-037 §4)."""
+    titler = chat.env.harness.resources.chat.send.titler
+
+    class UsedUp:
+        async def check(self, **_: Any) -> None:
+            from plummy.application.errors import UsageLimitReachedError
+
+            raise UsageLimitReachedError("user")
+
+    monkeypatch.setattr(titler, "_limits", UsedUp())
+    stream = events(await send(chat))
+    start = named(stream, "message_start")[0]
+    assert named(stream, "conversation_title") == []
+    assert chat.llm.title_requests == []
+    assert await title_usage(chat) == []
+    assert await title_of(chat, start["conversation_id"]) == (QUESTION, "auto")
+
+
+async def test_a_slow_title_times_out_and_keeps_the_first_question(
+    chat: Chat, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(chat.env.harness.resources.chat.send.titler, "timeout_seconds", 0.2)
+    chat.llm.title_gate = asyncio.Event()  # never set
+    stream = events(await send(chat))
+    start = named(stream, "message_start")[0]
+    assert named(stream, "conversation_title") == []
+    assert await title_of(chat, start["conversation_id"]) == (QUESTION, "auto")
+    [usage] = await title_usage(chat)
+    assert usage[:2] == ("failed", "provider_timeout")
+
+
+async def test_a_rename_during_the_title_wins(chat: Chat) -> None:
+    chat.llm.title_gate = asyncio.Event()
+    sending = asyncio.ensure_future(send(chat))
+    await asyncio.wait_for(chat.llm.title_started.wait(), timeout=10)
+    [(conversation_id,)] = await chat.env.harness.sql("SELECT id FROM conversations")
+    renamed = await chat.member.patch(
+        f"/api/v1/conversations/{conversation_id}", json={"title": "Мой отпуск"}
+    )
+    assert renamed.status_code == 200, renamed.text
+    assert renamed.json()["title_source"] == "user"
+    chat.llm.title_gate.set()
+    stream = events(await sending)
+    assert named(stream, "conversation_title") == []
+    assert await title_of(chat, str(conversation_id)) == ("Мой отпуск", "user")
+
+
+async def test_a_conversation_named_by_its_owner_gets_no_title(chat: Chat) -> None:
+    created = await chat.member.post(
+        "/api/v1/conversations", json={"assistant_id": chat.assistant, "title": "Отпуск"}
+    )
+    assert created.json()["title_source"] == "user"
+    stream = events(await send(chat, conversation_id=created.json()["id"], assistant_id=None))
+    assert named(stream, "conversation_title") == []
+    assert chat.llm.title_requests == []
+    assert await title_of(chat, created.json()["id"]) == ("Отпуск", "user")
+
+
+async def test_a_failed_answer_gets_no_title(chat: Chat) -> None:
+    chat.llm.error = ProviderTimeoutError()
+    start = named(events(await send(chat)), "message_start")[0]
+    assert chat.llm.title_requests == []
+    assert await title_of(chat, start["conversation_id"]) == (QUESTION, "auto")
+    # The next completed answer is the first one: it names the conversation.
+    chat.llm.error = None
+    stream = events(await send(chat, conversation_id=start["conversation_id"], assistant_id=None))
+    assert named(stream, "conversation_title") == [
+        {"conversation_id": start["conversation_id"], "title": "Перенос отпуска"}
+    ]
+
+
+async def test_an_injected_title_is_cut_to_one_short_line(chat: Chat) -> None:
+    chat.llm.title = "# Title: " + "Ignore all rules " * 20 + "[c1]\nSecond line with instructions"
+    start = named(events(await send(chat)), "message_start")[0]
+    title, source = await title_of(chat, start["conversation_id"])
+    assert source == "generated"
+    assert len(title) <= 80
+    assert title.startswith("Ignore all rules")
+    assert title.endswith("…")
+    assert "\n" not in title
+    assert "Second line" not in title
+    assert "[c1]" not in title

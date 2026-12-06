@@ -783,7 +783,14 @@ class ConversationRepository(Protocol):
         self, user_id: UUID, page: PageRequest, *, assistant_id: UUID | None = None
     ) -> Page[Conversation]: ...
 
-    async def rename(self, conversation_id: UUID, title: str, *, at: datetime) -> None: ...
+    async def rename(self, conversation_id: UUID, title: str, *, at: datetime) -> None:
+        """Sets a title its owner chose (``title_source = user``, ADR-037 §3)."""
+        ...
+
+    async def set_generated_title(self, conversation_id: UUID, title: str, *, at: datetime) -> bool:
+        """Sets a generated title only while the title is still automatic and the conversation not deleted;
+        ``False`` when it was renamed (or deleted) meanwhile (ADR-037 §3)."""
+        ...
 
     async def mark_deleted(self, conversation_id: UUID, *, at: datetime) -> bool:
         """``False`` when the conversation is absent or already deleted."""

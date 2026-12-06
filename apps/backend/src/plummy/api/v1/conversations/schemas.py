@@ -17,6 +17,7 @@ from plummy.domain.chat import (
     MessageRole,
     MessageStatus,
     RunFinishReason,
+    TitleSource,
 )
 
 PublicFinishReason = Literal["stop", "length", "user_cancelled"]
@@ -51,6 +52,8 @@ class ConversationAssistant(BaseModel):
 class ConversationResponse(BaseModel):
     id: UUID
     title: str
+    #: ``auto`` (from the first question), ``generated`` (by the model) or ``user`` (renamed; ADR-037).
+    title_source: TitleSource
     assistant: ConversationAssistant
     created_at: datetime
     updated_at: datetime
@@ -62,6 +65,7 @@ class ConversationResponse(BaseModel):
         return cls(
             id=c.id,
             title=c.title,
+            title_source=c.title_source,
             assistant=ConversationAssistant(
                 id=c.assistant_id, name=view.assistant_name, available=view.assistant_available
             ),

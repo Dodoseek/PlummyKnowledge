@@ -13,6 +13,8 @@ export interface ConversationAssistant {
 export interface Conversation {
   id: string;
   title: string;
+  /** `user` once renamed: a generated title never replaces it (ADR-037). */
+  title_source: 'auto' | 'generated' | 'user';
   assistant: ConversationAssistant;
   created_at: string;
   updated_at: string;

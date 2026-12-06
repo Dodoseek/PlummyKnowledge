@@ -1020,14 +1020,19 @@ instructions.
 
 Чужой или удалённый диалог → `404 not_found` для всех методов, в том числе для администратора. Новый диалог с
 ассистентом, которым нельзя пользоваться сейчас (ADR-005; `disabled` — и для `assistants.manage`), → `404`. Название
-по умолчанию — `New conversation`; первое сообщение в новом диалоге задаёт название из начала вопроса (§3). История
+по умолчанию — `New conversation`; первое сообщение в новом диалоге задаёт название из начала вопроса (§3), а после
+первого завершённого ответа модель ассистента предлагает короткое название на языке вопроса (событие
+`conversation_title`, §3.3; [ADR-037](adr/0037-generated-conversation-titles.md)). `title_source` (добавлено в 1.2):
+`auto` — по вопросу или по умолчанию, `generated` — от модели, `user` — задано владельцем (`PATCH` или `title` при
+создании); такое название модель не перезаписывает. Если название не удалось получить (ошибка провайдера, таймаут,
+исчерпанный жёсткий лимит расходов, пустой ответ), остаётся название по вопросу. История
 своего диалога читается и после потери доступа к ассистенту; `assistant.available` показывает, можно ли продолжить.
 Ответы группы — `Cache-Control: no-store`; `POST`/`PATCH`/`DELETE` требуют `X-CSRF-Token` и доверенный `Origin`
 (`403 csrf_failed`), как и `POST /chat/stream` и stop.
 
 ```jsonc
 // Conversation
-{ "id": "…", "title": "Перенос отпуска",
+{ "id": "…", "title": "Перенос отпуска", "title_source": "generated",   // auto | generated | user
   "assistant": { "id": "…", "name": "HR", "available": true },   // имя сохраняется и у удалённого ассистента
   "created_at": "…", "updated_at": "…", "last_message_at": "…" }
 
@@ -1471,6 +1476,11 @@ data: {"delta":"Перенос возможен "}
 | `message_complete` | Последним при успехе или остановке | `{ "assistant_message_id", "finish_reason": "stop" \| "length" \| "user_cancelled", "citation_ids": ["c1","c3"], "usage": { "prompt_tokens", "completion_tokens" } }` |
 | `error` | Ошибка после начала потока; поток закрывается | `{ "code", "message", "retryable", "correlation_id" }` |
 | `heartbeat` | Каждые 15 с при отсутствии других событий | `{ "ts": "…" }` |
+| `conversation_title` | После `message_complete` первого завершённого ответа диалога, если модель дала название и владелец не переименовал диалог (добавлено в 1.2, [ADR-037](adr/0037-generated-conversation-titles.md)); поток закрывается после него | `{ "conversation_id", "title" }` |
+
+Клиенты пропускают неизвестные события. После `message_complete` поток может оставаться открытым ещё до ~15 с,
+пока генерируется название; ответ к этому моменту сохранён и слот генерации освобождён. Ошибка названия события
+`error` не порождает.
 
 Коды `error`: `provider_timeout` (жёсткий timeout ответа `CHAT_GENERATION_TIMEOUT_SECONDS` или timeout провайдера,
 `retryable: true`), `provider_rate_limited`, `provider_unavailable` (`retryable: true`), `provider_auth_failed`,

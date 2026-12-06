@@ -36,9 +36,10 @@ const ASSISTANT = {
   availability: { available: true, reason: null },
 };
 const page = (items: unknown[]) => jsonResponse({ items, next_cursor: null, has_more: false });
-const conversation = (available = true) => ({
+const conversation = (available = true, title = 'Vacation rules') => ({
   id: CONVERSATION_ID,
-  title: 'Vacation rules',
+  title,
+  title_source: 'generated',
   assistant: { id: ASSISTANT_ID, name: 'HR helper', available },
   created_at: '2026-11-25T10:00:00Z',
   updated_at: '2026-11-25T10:00:00Z',
@@ -92,13 +93,14 @@ function finished(...frames: string[]) {
   return stream.response;
 }
 
-const ANSWER = finished(
+const ANSWER_FRAMES = [
   frame('message_start', START),
   frame('token', { delta: 'File the request ' }),
   frame('citation', CITATION),
   frame('token', { delta: 'two weeks ahead [c1].' }),
   frame('message_complete', COMPLETE),
-);
+];
+const ANSWER = finished(...ANSWER_FRAMES);
 
 function renderAt(
   path: string,
@@ -213,6 +215,33 @@ describe('chat', () => {
     for (const value of [SESSION.csrf_token, CONVERSATION_ID, 'vacation', 'two weeks']) {
       expect(stored.toLowerCase()).not.toContain(value.toLowerCase());
     }
+  });
+
+  it('shows the generated title sent after the answer (ADR-037)', async () => {
+    const stream = sse(...ANSWER_FRAMES);
+    let titled = false;
+    const { fetchMock } = renderAt('/chat', {
+      'POST /chat/stream': () => stream.response,
+      'GET /conversations': () =>
+        titled ? page([conversation(true, 'Filing vacation requests')]) : page([]),
+    });
+    await ask('How early do I file a vacation?');
+    await waitFor(() => {
+      expect(screen.getByTestId('answer')).toHaveTextContent('File the request two weeks ahead');
+    });
+    // The answer is complete while the stream still waits for the title: the box is usable again.
+    const listed = requests(fetchMock, 'GET', '/conversations').length;
+    titled = true;
+    stream.push(
+      frame('conversation_title', {
+        conversation_id: CONVERSATION_ID,
+        title: 'Filing vacation requests',
+      }),
+    );
+    // The list is fetched again at once, before the stream ends.
+    expect(await screen.findByText('Filing vacation requests')).toBeInTheDocument();
+    expect(requests(fetchMock, 'GET', '/conversations').length).toBeGreaterThan(listed);
+    stream.close();
   });
 
   it('stops a running answer and keeps the partial text', async () => {

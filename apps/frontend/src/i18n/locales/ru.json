@@ -1333,6 +1333,7 @@
   "usage.deleted.status": "Неизвестный статус",
   "usage.deleted.error_code": "Неизвестная ошибка",
   "usageOperation.chat_answer": "Ответы в чате",
+  "usageOperation.conversation_title": "Названия диалогов",
   "usageOperation.query_embedding": "Поисковые запросы",
   "usageOperation.document_embedding": "Индексация документов",
   "usageOperation.embedding_profile_test": "Проверки профилей поиска",

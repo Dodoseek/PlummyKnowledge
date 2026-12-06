@@ -36,6 +36,7 @@ from plummy.application.ai.ports import (
 )
 from plummy.application.assistants.access import ASSISTANT_NOT_FOUND, availability, require_assistant
 from plummy.application.chat.conversations import CONVERSATION_NOT_FOUND
+from plummy.application.chat.titles import ConversationTitler, TitleJob
 from plummy.application.errors import (
     ApplicationError,
     AssistantUnavailableError,
@@ -85,6 +86,7 @@ from plummy.domain.chat import (
     MessageStatus,
     RunFinishReason,
     RunStatus,
+    TitleSource,
     normalize_question,
     strip_citation_markers,
     title_from_question,
@@ -112,6 +114,7 @@ INTERNAL_ERROR: Final = "internal_error"
 
 # Strong references to the saves started while a stream is being torn down (asyncio keeps weak ones).
 _BACKGROUND: set[asyncio.Task[None]] = set()
+_NAMING: set[asyncio.Task[str | None]] = set()
 
 
 @dataclass(frozen=True, slots=True)
@@ -160,7 +163,17 @@ class GenerationFailed:
     retryable: bool
 
 
-type ChatEvent = MessageStarted | TokenDelta | CitationIssued | MessageCompleted | GenerationFailed
+@dataclass(frozen=True, slots=True)
+class ConversationTitled:
+    """The conversation got a generated title after its first answer (ADR-037 §5)."""
+
+    conversation_id: UUID
+    title: str
+
+
+type ChatEvent = (
+    MessageStarted | TokenDelta | CitationIssued | MessageCompleted | GenerationFailed | ConversationTitled
+)
 
 
 # --- preparation ------------------------------------------------------------------------------------------
@@ -185,6 +198,7 @@ class _Plan:
     model_id: str
     instructions: str
     max_output_tokens: int
+    wants_title: bool = False  # the first answer of a conversation whose title is still automatic (ADR-037)
 
 
 def _question(content: str) -> str:
@@ -256,6 +270,7 @@ class SendMessage:
         # Concurrent answers of the whole installation (audit SEC-03): N users must not mean 2N calls.
         self._instance_generations = instance_generations
         self._usage = usage or NullUsageRecorder()
+        self.titler = ConversationTitler(uow, clock, self._usage, limits)
 
     async def prepare(self, context: SecurityContext, command: SendCommand) -> Generation:
         context.require(Permission.CHAT_USE)
@@ -390,6 +405,7 @@ class SendMessage:
         model: tuple[str, ProviderConnection, UUID],
     ) -> _Plan:
         now = self._clock.now()
+        new = conversation is None
         if conversation is None:
             conversation = Conversation(
                 id=new_id(),
@@ -410,6 +426,13 @@ class SendMessage:
             )
         earlier = await uow.messages.recent(
             conversation.id, before_sequence=sequence, limit=assistant.max_history_messages * 2 + 2
+        )
+        # ADR-037 §1: named once, after the first completed answer, unless its owner chose the title.
+        wants_title = new or (
+            conversation.title_source is TitleSource.AUTO
+            and not any(
+                m.role is MessageRole.ASSISTANT and m.status is MessageStatus.COMPLETED for m in earlier
+            )
         )
         user_message = Message(
             id=new_id(),
@@ -461,6 +484,7 @@ class SendMessage:
             model_id=model[0],
             instructions=assistant.instructions,
             max_output_tokens=assistant.max_output_tokens,
+            wants_title=wants_title,
         )
 
     async def _already_sent(self, user_id: UUID, client_message_id: UUID) -> None:
@@ -559,6 +583,7 @@ class Generation:
         progress = _Progress()
         cancel = CancellationToken()
         stream: _ProviderStream | None = None
+        naming: asyncio.Task[str | None] | None = None
         try:
             yield MessageStarted(
                 plan.conversation_id,
@@ -619,6 +644,8 @@ class Generation:
                 RunFinishReason.LENGTH if finished.reason is FinishReason.LENGTH else RunFinishReason.STOP
             )
             await self._save(progress, started, RunStatus.COMPLETED, reason, None)
+            # Started before the last event: a client that leaves now still gets its title (ADR-037 §1).
+            naming = self._start_naming(progress)
             yield self._completed(progress, reason)
         except _StopRequestedError:
             cancel.cancel()
@@ -657,6 +684,32 @@ class Generation:
                 _BACKGROUND.add(task)
                 task.add_done_callback(_BACKGROUND.discard)
                 await asyncio.shield(task)
+        if naming is not None:
+            title = await asyncio.shield(naming)
+            if title is not None:
+                yield ConversationTitled(plan.conversation_id, title)
+
+    def _start_naming(self, progress: _Progress) -> asyncio.Task[str | None] | None:
+        plan = self._plan
+        answer = progress.text()
+        if not plan.wants_title or not answer.strip():
+            return None
+        job = TitleJob(
+            user_id=plan.user_id,
+            conversation_id=plan.conversation_id,
+            assistant_id=plan.run.assistant_id,
+            model_config_id=plan.run.model_config_id,
+            generation_run_id=plan.run.id,
+            provider_id=plan.provider_id,
+            connection=plan.connection,
+            model_id=plan.model_id,
+            question=plan.question,
+            answer=answer,
+        )
+        task = asyncio.ensure_future(self._owner.titler.run(self._owner._gateway, job))
+        _NAMING.add(task)
+        task.add_done_callback(_NAMING.discard)
+        return task
 
     async def _retrieve(self, progress: _Progress, deadline: float) -> None:
         plan = self._plan

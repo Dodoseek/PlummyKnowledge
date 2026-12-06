@@ -132,6 +132,10 @@ export function useChatTurn() {
                 finishReason: event.data.finish_reason,
               }));
               break;
+            case 'conversation_title':
+              // Sent after message_complete: the list and the header show the new title now.
+              refresh(event.data.conversation_id);
+              break;
             case 'error':
               update((current) => ({
                 ...current,

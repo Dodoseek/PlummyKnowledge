@@ -6,7 +6,8 @@ Standard library only, deterministic, no network access:
 - ``GET /v1/models`` lists one chat and one embedding model (connection test);
 - ``POST /v1/embeddings`` returns hashed bag-of-words vectors (texts sharing words are close);
 - ``POST /v1/chat/completions`` streams an answer built from the first ``<document>`` of the prompt and cites
-  it. The last user message steers it: ``slowly`` streams one word every 0.3 s (to test stopping),
+  it. A conversation title request (ADR-037: a ``<question>`` block, no documents) gets ``About`` and the first
+  words of the question. The last user message steers it: ``slowly`` streams one word every 0.3 s (to test stopping),
   ``invent`` also cites an ID that was never issued (the backend must drop it);
 - ``GET /_chat-log`` returns the text of every chat request received, so a test can prove that a document never
   reached the model (SECURITY_MODEL.md SC-01). Embedding requests are not logged: indexing sends every document.
@@ -49,7 +50,14 @@ def last_question(messages: list[dict[str, Any]]) -> str:
     return next((str(m.get("content", "")) for m in reversed(messages) if m.get("role") == "user"), "").lower()
 
 
+TITLE_QUESTION = re.compile(r"<question>\n(.*?)\n</question>", re.DOTALL)
+
+
 def answer_words(messages: list[dict[str, Any]]) -> list[str]:
+    first = next((str(m.get("content", "")) for m in messages if m.get("role") == "user"), "")
+    asked = TITLE_QUESTION.search(first)
+    if asked is not None:
+        return ["About", *WORD.findall(asked.group(1))[:4]]
     prompt = "\n".join(str(message.get("content", "")) for message in messages)
     question = last_question(messages)
     documents = DOCUMENT.findall(prompt)

@@ -637,7 +637,8 @@ Level Security по доступным KB как второй рубеж (нуж
 |---|---|---|
 | `user_id` | `uuid` | Владелец, FK `CASCADE`; диалоги приватны для пользователя |
 | `assistant_id` | `uuid` | FK `RESTRICT` (ассистенты удаляются только мягко) |
-| `title` | `text` | 1–200 символов; по умолчанию — начало первого вопроса |
+| `title` | `text` | 1–200 символов; по умолчанию — начало первого вопроса, после первого ответа — название от модели |
+| `title_source` | `text` | `auto` (по первому вопросу или `New conversation`) \| `generated` (модель после первого ответа) \| `user` (задано владельцем, не перезаписывается); [ADR-037](adr/0037-generated-conversation-titles.md), ревизия `0031` |
 | `created_at`, `updated_at`, `last_message_at` | `timestamptz` | |
 | `deleted_at` | `timestamptz` | Мягкое удаление: диалог сразу скрыт, сообщения удаляет purge |
 
@@ -780,7 +781,7 @@ evaluation). Runtime-роль только вставляет строки и м
 |---|---|---|
 | `id` | `uuid` PK | |
 | `occurred_at` | `timestamptz` | BRIN-индекс; `(occurred_at, id)` — cursor списка |
-| `operation`, `status` | `text` | `chat_answer`, `query_embedding`, `document_embedding`, …; `succeeded` \| `failed` \| `cancelled` |
+| `operation`, `status` | `text` | `chat_answer`, `conversation_title` (ADR-037), `query_embedding`, `document_embedding`, …; `succeeded` \| `failed` \| `cancelled` |
 | `provider_id` | `uuid` NULL | FK `ai_providers` `SET NULL`; индекс `(provider_id, occurred_at)` |
 | `provider_type`, `model_id` | `text` | снимок на момент вызова; `model_id` ≤ 200 |
 | `model_config_id`, `embedding_profile_id`, `user_id`, `assistant_id`, `conversation_id`, `knowledge_base_id`, `document_id`, `job_id` | `uuid` NULL | атрибуция, FK `SET NULL`; индексы `(user_id\|assistant_id\|knowledge_base_id, occurred_at)` |

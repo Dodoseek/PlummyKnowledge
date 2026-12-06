@@ -12,6 +12,14 @@ separately.
 
 ### Added
 
+- Conversations get a short meaningful title after their first answer, like in ChatGPT and Claude (ADR-037): the
+  assistant's model names the conversation from the question and the answer only (no document text), in the
+  language of the question, up to 80 characters. A title the user set (renaming, or a title given at creation) is
+  never replaced. If the model fails, times out, returns nothing usable or a hard spending limit is used up, the
+  title from the first question stays. The call is counted in usage statistics and limits as the new operation
+  `conversation_title` ("Conversation titles"). API: the chat stream sends a new `conversation_title` event
+  `{ conversation_id, title }` after `message_complete`; conversations have a new field `title_source`
+  (`auto` | `generated` | `user`). Migration `0031`.
 - Scanned PDFs are indexed (ADR-035): pages without a text layer are recognized with OCR (RapidOCR on onnxruntime,
   printed Russian and English text, models built into the `worker-ingestion` image, no network). Ordinary PDFs are
   not slowed down: OCR runs only when some pages have no text layer. Up to 50 scanned pages per document with a

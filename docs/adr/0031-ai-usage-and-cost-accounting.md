@@ -92,7 +92,8 @@ OpenAI-compatible: финальный чанк; Ollama: строка `done`). П
 ### 2. Учитываемые операции и запись событий
 
 `operation`: `chat_answer`, `query_embedding` (чат, поиск по KB), `document_embedding` (индексация, событие на
-вызов `embed` — батч), `embedding_profile_test`, `evaluation` (`eval run`, CLI). `connection_test` токенов не тратит
+вызов `embed` — батч), `embedding_profile_test`, `evaluation` (`eval run`, CLI), `conversation_title` (название диалога после первого
+ответа, добавлено [ADR-037](0037-generated-conversation-titles.md)). `connection_test` токенов не тратит
 и событий не пишет; появится операция, если тест станет вызывать модель.
 
 - Новый порт `UsageRecorder.record(event)` в `application/usage/`; реализация пишет в **своей** транзакции,

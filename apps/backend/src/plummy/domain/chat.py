@@ -19,6 +19,14 @@ TITLE_FROM_QUESTION_LENGTH: Final = 80
 DEFAULT_TITLE: Final = "New conversation"
 
 
+class TitleSource(StrEnum):
+    """Where the title of a conversation came from (ADR-037 §3)."""
+
+    AUTO = "auto"  # the start of the first question, or the default title
+    GENERATED = "generated"  # suggested by the model after the first answer
+    USER = "user"  # set by its owner: never replaced
+
+
 class MessageRole(StrEnum):
     USER = "user"
     ASSISTANT = "assistant"
@@ -55,6 +63,7 @@ class Conversation:
     updated_at: datetime
     last_message_at: datetime
     deleted_at: datetime | None = None
+    title_source: TitleSource = TitleSource.AUTO
 
 
 @dataclass(frozen=True, slots=True)
@@ -160,6 +169,31 @@ def title_from_question(question: str) -> str:
     if len(text) <= TITLE_FROM_QUESTION_LENGTH:
         return text or DEFAULT_TITLE
     return text[: TITLE_FROM_QUESTION_LENGTH - 1].rstrip() + "…"
+
+
+_TITLE_PREFIX = re.compile(
+    r"^(?:title|заголовок|название)\s*[:\uff1a-]\s*",
+    re.IGNORECASE,
+)
+# Quotes of any kind (straight, guillemets, low-9 and curly), Markdown marks and blanks.
+_TITLE_EDGES = "\"'`\u00ab\u00bb\u201e\u201c\u201d\u2018\u2019*#_ \t"
+
+
+def sanitize_generated_title(text: str) -> str | None:
+    """A title the model suggested, made safe to show (ADR-037 §2): its first non-empty line without
+    quotes, Markdown marks, a ``Title:`` prefix and citation IDs; printable, at most
+    :data:`TITLE_FROM_QUESTION_LENGTH` characters. ``None`` when nothing usable is left."""
+    line = next((line for line in text.splitlines() if line.strip(" \t*#`\"'")), "")
+    line = _CITATION_MARKER.sub("", line)
+    line = line.lstrip("#*>-• \t")
+    line = _TITLE_PREFIX.sub("", line.strip(_TITLE_EDGES))
+    title = "".join(c for c in " ".join(line.split()) if c.isprintable())
+    title = title.strip(_TITLE_EDGES).rstrip(".。!:;,").strip(_TITLE_EDGES)
+    if not title:
+        return None
+    if len(title) > TITLE_FROM_QUESTION_LENGTH:
+        title = title[: TITLE_FROM_QUESTION_LENGTH - 1].rstrip() + "…"
+    return title
 
 
 _CITATION_MARKER = re.compile(r"[ \t]?\[c\d{1,4}\]")

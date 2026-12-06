@@ -23,6 +23,7 @@ from plummy.domain.chat import (
     MessageStatus,
     RunFinishReason,
     RunStatus,
+    TitleSource,
 )
 from plummy.infrastructure.db.models import (
     ConversationModel,
@@ -45,6 +46,7 @@ def _conversation(row: ConversationModel) -> Conversation:
         updated_at=row.updated_at,
         last_message_at=row.last_message_at,
         deleted_at=row.deleted_at,
+        title_source=TitleSource(row.title_source),
     )
 
 
@@ -106,6 +108,7 @@ class SqlConversationRepository:
                 user_id=conversation.user_id,
                 assistant_id=conversation.assistant_id,
                 title=conversation.title,
+                title_source=conversation.title_source.value,
                 created_at=conversation.created_at,
                 updated_at=conversation.updated_at,
                 last_message_at=conversation.last_message_at,
@@ -137,8 +140,21 @@ class SqlConversationRepository:
         await self._db.execute(
             update(ConversationModel)
             .where(ConversationModel.id == conversation_id)
-            .values(title=title, updated_at=at)
+            .values(title=title, title_source=TitleSource.USER.value, updated_at=at)
         )
+
+    async def set_generated_title(self, conversation_id: UUID, title: str, *, at: datetime) -> bool:
+        result = await self._db.execute(
+            update(ConversationModel)
+            .where(
+                ConversationModel.id == conversation_id,
+                ConversationModel.title_source == TitleSource.AUTO.value,
+                ConversationModel.deleted_at.is_(None),
+            )
+            .values(title=title, title_source=TitleSource.GENERATED.value, updated_at=at)
+            .returning(ConversationModel.id)
+        )
+        return result.first() is not None
 
     async def mark_deleted(self, conversation_id: UUID, *, at: datetime) -> bool:
         result = await self._db.execute(

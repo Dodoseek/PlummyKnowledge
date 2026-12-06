@@ -11,12 +11,18 @@ export type UsageInterval = 'auto' | 'hour' | 'day' | 'week' | 'month';
 export type SeriesGroup = 'provider' | 'model' | 'operation' | 'status' | 'error_code';
 export type BreakdownGroup = SeriesGroup | 'assistant' | 'user' | 'knowledge_base';
 export type UsageOperation =
-  'chat_answer' | 'query_embedding' | 'document_embedding' | 'embedding_profile_test' | 'evaluation';
+  | 'chat_answer'
+  | 'conversation_title'
+  | 'query_embedding'
+  | 'document_embedding'
+  | 'embedding_profile_test'
+  | 'evaluation';
 
 export type UsageStatus = 'succeeded' | 'failed' | 'cancelled';
 
 export const USAGE_OPERATIONS: UsageOperation[] = [
   'chat_answer',
+  'conversation_title',
   'query_embedding',
   'document_embedding',
   'embedding_profile_test',

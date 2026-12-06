@@ -13,6 +13,7 @@ from plummy.api.v1.conversations.schemas import CitationResponse
 from plummy.application.chat.send import (
     ChatEvent,
     CitationIssued,
+    ConversationTitled,
     GenerationFailed,
     MessageCompleted,
     MessageStarted,
@@ -72,6 +73,11 @@ def event_frame(event: ChatEvent, *, correlation_id: str | None) -> bytes:
                         "completion_tokens": event.completion_tokens,
                     },
                 },
+            )
+        case ConversationTitled():
+            return frame(
+                "conversation_title",
+                {"conversation_id": str(event.conversation_id), "title": event.title},
             )
         case GenerationFailed():
             return frame(

@@ -1684,6 +1684,9 @@
             "title": "Title",
             "type": "string"
           },
+          "title_source": {
+            "$ref": "#/components/schemas/TitleSource"
+          },
           "updated_at": {
             "format": "date-time",
             "title": "Updated At",
@@ -1693,6 +1696,7 @@
         "required": [
           "id",
           "title",
+          "title_source",
           "assistant",
           "created_at",
           "updated_at",
@@ -6514,6 +6518,16 @@
         ],
         "title": "TimeseriesResponse",
         "type": "object"
+      },
+      "TitleSource": {
+        "description": "Where the title of a conversation came from (ADR-037 §3).",
+        "enum": [
+          "auto",
+          "generated",
+          "user"
+        ],
+        "title": "TitleSource",
+        "type": "string"
       },
       "TotalsResponse": {
         "description": "Every metric of a period; ``cost_billed`` is ``null`` when no billed amount applies.",
