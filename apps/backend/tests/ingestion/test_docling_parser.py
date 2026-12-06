@@ -15,7 +15,7 @@ import pytest
 from plummy.application.ingestion.parsing import BlockKind, NormalizedDocument, ParseError, ParseLimits
 from plummy.domain.file_types import DocumentFormat
 from plummy.infrastructure.parsing.isolated import IsolatedParser
-from tests.pdf_samples import pdf_bytes, scan_pdf_bytes
+from tests.pdf_samples import BookLine, book_pdf_bytes, pdf_bytes, scan_pdf_bytes
 
 pytest.importorskip("docling", reason="the ingestion extra is not installed")
 pytestmark = pytest.mark.ingestion
@@ -87,6 +87,111 @@ async def test_long_pdf_is_read_from_its_text_layer(parser: IsolatedParser, tmp_
     assert "application are simple." in by_page[1]
     assert "Leave can be moved." in by_page[2]
     assert not any(block.text.strip() in {"1", "2"} for block in document.blocks)  # page numbers dropped
+
+
+HEADER = ("Employee Handbook", 250)
+HANDBOOK: list[list[BookLine]] = [
+    [
+        HEADER,
+        ("Leave policy applies to every employee of the company and describes how", 90),
+        ("paid leave is requested, ap-", 72),
+        ("proved and moved between calendar years without losing any of the days.", 72),
+        ("Requests are sent to the manager at least two weeks in advance so that the", 90),
+        ("team can plan the work; the manager answers within three working days and", 72),
+        ("1", 300),
+    ],
+    [
+        HEADER,
+        ("records the decision in the HR system. Unused days are carried over to the", 90),
+        ("next year automatically.", 72),
+        ("Sick leave is separate from paid leave and requires a certificate from a", 90),
+        ("doctor issued on the first day of the illness.", 72),
+        ("2", 300),
+    ],
+    [
+        HEADER,
+        ("Remote work is allowed up to two days a week when the role permits it and", 90),
+        ("the manager agrees in writing; the request names the days of the week and", 72),
+        ("the place of work. Equipment for remote work is provided by the company", 72),
+        ("on request and returned when the employee leaves; the employee stays", 72),
+        ("reachable during working hours 3", 72),
+    ],
+    [
+        HEADER,
+        ("and keeps company data on approved devices only, which IT checks once a", 72),
+        ("year during the security review.", 72),
+        ("Questions about this policy go to the HR department, which answers all", 90),
+        ("of them within one week of the request.", 72),
+        ("1 HR answers by email.", 72, 8, 10),
+        ("4", 300),
+    ],
+]
+
+
+async def test_text_mode_paragraphs_without_page_numbers_and_running_headers(
+    parser: IsolatedParser, tmp_path: Path
+) -> None:
+    """ADR-036 on a real text layer: whole paragraphs, also across pages; no page numbers, no running
+    header; a broken word joined; a footnote kept; nothing else lost."""
+    path = tmp_path / "handbook"
+    path.write_bytes(book_pdf_bytes(HANDBOOK))
+    limits = ParseLimits(timeout_seconds=240, pdf_layout_max_pages=1)
+    document = await parse(parser, path, DocumentFormat.PDF, limits)
+    assert document.metadata["pdf_mode"] == "text"
+    assert [(block.text, block.page, block.page_end) for block in document.blocks] == [
+        (
+            "Leave policy applies to every employee of the company and describes how paid leave is "
+            "requested, approved and moved between calendar years without losing any of the days.",
+            1,
+            None,
+        ),
+        (
+            "Requests are sent to the manager at least two weeks in advance so that the team can plan the "
+            "work; the manager answers within three working days and records the decision in the HR system. "
+            "Unused days are carried over to the next year automatically.",
+            1,
+            2,
+        ),
+        (
+            "Sick leave is separate from paid leave and requires a certificate from a doctor issued on the "
+            "first day of the illness.",
+            2,
+            None,
+        ),
+        (
+            "Remote work is allowed up to two days a week when the role permits it and the manager agrees in "
+            "writing; the request names the days of the week and the place of work. Equipment for "
+            "remote work is provided by the company on request and returned when the employee leaves; the "
+            "employee stays reachable during working hours and keeps company data on approved devices only, "
+            "which IT checks once a year during the security review.",
+            3,
+            4,
+        ),
+        (
+            "Questions about this policy go to the HR department, which answers all of them within one week "
+            "of the request.",
+            4,
+            None,
+        ),
+        ("1 HR answers by email.", 4, None),
+    ]
+    words = {word for page in HANDBOOK for text, *_ in page[1:] for word in text.split()}
+    text = " ".join(block.text for block in document.blocks).split()
+    assert {word for word in words if word not in text} == {"ap-", "proved", "2", "3", "4"}
+    assert "Handbook" not in text
+
+
+async def test_layout_mode_joins_a_paragraph_cut_by_a_page_break(
+    parser: IsolatedParser, tmp_path: Path
+) -> None:
+    path = tmp_path / "short"
+    path.write_bytes(book_pdf_bytes(HANDBOOK[:2]))
+    document = await parse(parser, path, DocumentFormat.PDF)
+    assert document.metadata["pdf_mode"] == "layout"
+    # Docling may keep a hand-written page as one text item; the paragraph still ends up in one block.
+    [joined] = [block for block in document.blocks if "three working days and" in block.text]
+    assert "records the decision in the HR system" in joined.text
+    assert (joined.page, joined.page_end) == (1, 2)
 
 
 async def test_page_limit_applies_in_text_mode(parser: IsolatedParser, tmp_path: Path) -> None:

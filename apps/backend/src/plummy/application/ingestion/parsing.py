@@ -13,9 +13,29 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any, Final, Protocol
 
-from plummy.domain.file_types import DocumentFormat
+from plummy.domain.documents import DocumentVersion, VersionStatus
+from plummy.domain.file_types import DocumentFormat, format_for_mime
 
 NORMALIZED_VERSION: Final = 1
+
+# Raised when a parser change alters the text of documents already indexed (ADR-036): reindexing an indexed
+# version whose chunks were built from an older revision parses the original again. Formats not listed are
+# at revision 1; a stored extraction without the field is revision 1.
+EXTRACTION_REVISIONS: Final[Mapping[DocumentFormat, int]] = {
+    DocumentFormat.PDF: 2,  # text-layer paragraphs, page numbers, hyphenation, paragraphs across pages
+}
+
+
+def extraction_revision(file_format: DocumentFormat | None) -> int:
+    return EXTRACTION_REVISIONS.get(file_format, 1) if file_format is not None else 1
+
+
+def needs_reextraction(version: DocumentVersion) -> bool:
+    """An indexed version whose chunks come from text of an older parser revision (ADR-036)."""
+    if version.status is not VersionStatus.READY or version.active_chunk_set is None:
+        return False
+    current = extraction_revision(format_for_mime(version.mime_type))
+    return (version.extraction_revision or 1) < current
 
 
 class BlockKind(StrEnum):
@@ -36,10 +56,11 @@ class DocumentBlock:
     sheet: str | None = None
     row: int | None = None  # 1-based row number in the sheet or file
     level: int | None = None  # heading level
+    page_end: int | None = None  # last page of a paragraph that continues on the next pages
 
     def to_json(self) -> dict[str, Any]:
         data: dict[str, Any] = {"kind": self.kind.value, "text": self.text}
-        for name in ("page", "sheet", "row", "level"):
+        for name in ("page", "page_end", "sheet", "row", "level"):
             if (value := getattr(self, name)) is not None:
                 data[name] = value
         if self.section_path:
@@ -56,6 +77,7 @@ class DocumentBlock:
             sheet=data.get("sheet"),
             row=data.get("row"),
             level=data.get("level"),
+            page_end=data.get("page_end"),
         )
 
 
@@ -64,6 +86,7 @@ class NormalizedDocument:
     blocks: tuple[DocumentBlock, ...]
     page_count: int | None = None
     metadata: Mapping[str, str] = field(default_factory=dict)
+    extraction_revision: int = 1  # set by the pipeline from EXTRACTION_REVISIONS, not by the parser
 
     @property
     def text_length(self) -> int:
@@ -74,6 +97,7 @@ class NormalizedDocument:
             "version": NORMALIZED_VERSION,
             "page_count": self.page_count,
             "metadata": dict(self.metadata),
+            "extraction_revision": self.extraction_revision,
             "blocks": [block.to_json() for block in self.blocks],
         }
 
@@ -85,6 +109,7 @@ class NormalizedDocument:
             blocks=tuple(DocumentBlock.from_json(block) for block in data["blocks"]),
             page_count=data.get("page_count"),
             metadata={str(key): str(value) for key, value in dict(data.get("metadata") or {}).items()},
+            extraction_revision=int(data.get("extraction_revision") or 1),
         )
 
 

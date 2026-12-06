@@ -5,13 +5,41 @@ from __future__ import annotations
 
 def pdf_bytes(pages: list[list[str]], *, encrypt: bool = False) -> bytes:
     """A minimal text PDF written by hand (one Helvetica line per entry)."""
+    return _text_pdf(
+        [
+            ["BT", "/F1 14 Tf", "72 720 Td", "18 TL", *(f"({line}) Tj T*" for line in lines), "ET"]
+            for lines in pages
+        ]
+    )
+
+
+# A line of :func:`book_pdf_bytes`: text, left edge, font size (default 11) and extra space above it.
+BookLine = tuple[str, float] | tuple[str, float, float] | tuple[str, float, float, float]
+
+
+def book_pdf_bytes(pages: list[list[BookLine]]) -> bytes:
+    """Lines placed one by one (``Tm``) with their own left edge and font size, 14 pt apart: indents,
+    footnotes in a smaller font and gaps, as in a typeset book. Text in parentheses must be escaped."""
+    streams = []
+    for lines in pages:
+        ops, y = ["BT"], 740.0
+        for line in lines:
+            text, x = line[0], line[1]
+            size = line[2] if len(line) > 2 else 11.0
+            y -= 14 + (line[3] if len(line) > 3 else 0)
+            ops += [f"/F1 {size} Tf", f"1 0 0 1 {x} {y} Tm", f"({text}) Tj"]
+        streams.append([*ops, "ET"])
+    return _text_pdf(streams)
+
+
+def _text_pdf(contents: list[list[str]]) -> bytes:
+    pages = contents
     font_id = 3 + 2 * len(pages)
     objects: list[bytes] = []
     kids = []
-    for index, lines in enumerate(pages):
+    for index, ops in enumerate(pages):
         page_id, content_id = 3 + 2 * index, 4 + 2 * index
         kids.append(f"{page_id} 0 R")
-        ops = ["BT", "/F1 14 Tf", "72 720 Td", "18 TL", *(f"({line}) Tj T*" for line in lines), "ET"]
         stream = "\n".join(ops).encode()
         objects.append(
             f"{page_id} 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "

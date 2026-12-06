@@ -99,14 +99,16 @@ class RunIndexingJob(JobRunner):
         settings = ChunkingSettings().limited_to(
             min((p.max_input_tokens for p in profiles if p.max_input_tokens), default=None)
         )
-        chunk_set = await self._chunk(work, settings)
+        await self._set_stage(work, JobStage.CHUNK)
+        document = await self._load_document(work.version)
+        chunk_set = await self._chunk(work, document, settings)
         await self._set_stage(work, JobStage.EMBED)
         for profile in profiles:
             await self._embed(work, chunk_set, profile)
         await self._set_stage(work, JobStage.PERSIST)
         await self._verify(work, chunk_set, profiles)
         await self._set_stage(work, JobStage.FINALIZE)
-        return await self._activate(work, chunk_set)
+        return await self._activate(work, chunk_set, document.extraction_revision)
 
     async def _profiles(self, knowledge_bases: Sequence[KnowledgeBase]) -> list[EmbeddingProfile]:
         """The distinct profiles of the knowledge bases, in a stable order."""
@@ -122,9 +124,8 @@ class RunIndexingJob(JobRunner):
                 profiles.append(profile)
         return profiles
 
-    async def _chunk(self, work: Work, settings: ChunkingSettings) -> int:
+    async def _chunk(self, work: Work, document: NormalizedDocument, settings: ChunkingSettings) -> int:
         """Stage 8: the unfinished set of an earlier attempt, or a new one after the active set."""
-        await self._set_stage(work, JobStage.CHUNK)
         version = work.version
         async with self._uow() as uow:
             sets = await uow.chunks.chunk_sets(version.id)
@@ -133,7 +134,7 @@ class RunIndexingJob(JobRunner):
             return last  # chunks are inserted in one transaction: an existing set is complete
         chunk_set = last + 1
         try:
-            drafts = self._chunker.chunk(await self._load_document(version), settings)
+            drafts = self._chunker.chunk(document, settings)
         except ChunkingError as exc:
             raise PermanentIngestionError(exc.code, exc.message) from None
         if not drafts:
@@ -269,7 +270,7 @@ class RunIndexingJob(JobRunner):
                 if await uow.chunks.embedding_count(work.version.id, chunk_set, profile.id) != chunks:
                     raise TransientIngestionError("vectors are missing")
 
-    async def _activate(self, work: Work, chunk_set: int) -> RunOutcome:
+    async def _activate(self, work: Work, chunk_set: int, extraction_revision: int) -> RunOutcome:
         """Stages 11-12 in one transaction: the new set becomes visible together with the finished job."""
         now = self._clock.now()
         async with self._uow() as uow:
@@ -283,7 +284,11 @@ class RunIndexingJob(JobRunner):
                 await uow.commit()
                 return RunOutcome.CANCELLED
             await uow.documents.activate_version(
-                work.document.id, work.version.id, chunk_set=chunk_set, at=now
+                work.document.id,
+                work.version.id,
+                chunk_set=chunk_set,
+                extraction_revision=extraction_revision,
+                at=now,
             )
             job.status, job.result = JobStatus.SUCCEEDED, JobResult.PROCESSED
             job.error_code = job.error_message = None

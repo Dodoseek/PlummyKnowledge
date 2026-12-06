@@ -41,6 +41,14 @@ _MIME_TYPES: Final = {
     DocumentFormat.CSV: "text/csv",
     DocumentFormat.MARKDOWN: "text/markdown",
 }
+_FORMATS_BY_MIME: Final = {mime: file_format for file_format, mime in _MIME_TYPES.items()}
+
+
+def format_for_mime(mime_type: str) -> DocumentFormat | None:
+    """The format whose MIME type the pipeline recorded for a version (``None`` before it was detected)."""
+    return _FORMATS_BY_MIME.get(mime_type)
+
+
 TEXT_FORMATS: Final = frozenset({DocumentFormat.TXT, DocumentFormat.CSV, DocumentFormat.MARKDOWN})
 _TEXT_EXTENSIONS: Final = {
     "csv": DocumentFormat.CSV,

@@ -19,6 +19,7 @@ from uuid import UUID
 from plummy.application.audit import by_user
 from plummy.application.errors import ConflictError, NotFoundError, PermissionDeniedError
 from plummy.application.ingestion.dispatch import enforce_expensive_limit, publish
+from plummy.application.ingestion.parsing import needs_reextraction
 from plummy.application.knowledge.access import effective_access, require_kb_access
 from plummy.application.pagination import Page, PageRequest
 from plummy.application.ports import (
@@ -34,6 +35,7 @@ from plummy.application.security import ClientInfo, SecurityContext
 from plummy.core.ids import new_id
 from plummy.domain.audit import AuditAction
 from plummy.domain.documents import (
+    REEXTRACT_KEY_PREFIX,
     DeletionReason,
     Document,
     DocumentStatus,
@@ -226,15 +228,23 @@ def _new_reindex_job(
     context: SecurityContext, document: Document, version: DocumentVersion, now: datetime
 ) -> IngestionJob:
     job_id = new_id()
+    if needs_reextraction(version):
+        # Read by an older parser (ADR-036): the original is parsed again; the current chunks stay searchable
+        # until the new ones replace them.
+        stage, key = JobStage.FETCH, f"{REEXTRACT_KEY_PREFIX}{version.id.hex}:{job_id.hex}"
+    elif version.extracted_storage_key is not None:
+        # The stored text is reused: the index phase only (no parsing in the network-free worker again).
+        stage, key = JobStage.CHUNK, f"reindex:{version.id.hex}:{job_id.hex}"
+    else:
+        stage, key = JobStage.FETCH, f"reindex:{version.id.hex}:{job_id.hex}"
     return IngestionJob(
         id=job_id,
         document_id=document.id,
         document_version_id=version.id,
         kind=JobKind.REINDEX,
         status=JobStatus.QUEUED,
-        # The stored text is reused: the index phase only (no parsing in the network-free worker again).
-        stage=JobStage.CHUNK if version.extracted_storage_key is not None else JobStage.FETCH,
-        idempotency_key=f"reindex:{version.id.hex}:{job_id.hex}",
+        stage=stage,
+        idempotency_key=key,
         attempt=0,
         max_attempts=MAX_ATTEMPTS,
         requested_by=context.user_id,
@@ -244,8 +254,9 @@ def _new_reindex_job(
 
 class ReindexDocument:
     """Runs the pipeline again for the document's version. An indexed version with the same settings ends as
-    ``skipped_already_processed`` (ADR-008 §4); a failed one is processed again from the stored text when
-    it was extracted, else from the original."""
+    ``skipped_already_processed`` (ADR-008 §4) unless its text comes from an older parser revision: then the
+    original is parsed again and the new chunks replace the old ones (ADR-036). A failed version is processed
+    again from the stored text when it was extracted, else from the original."""
 
     def __init__(self, uow: UnitOfWorkFactory, queue: JobQueue, limiter: RateLimiter, clock: Clock) -> None:
         self._uow, self._queue, self._limiter, self._clock = uow, queue, limiter, clock

@@ -166,7 +166,7 @@
 |---|---|
 | `DELETE` ресурса | Первый — `204`; повтор — `404 not_found`: ресурса уже нет |
 | `POST /data-sources/{id}/sync` | Пока sync в очереди или выполняется — `409 sync_in_progress` |
-| `POST …/reindex` | Новый job; версия, уже обработанная с тем же профилем, завершается `skipped_already_processed` без новых chunks (SC-09); лимит `expensive` |
+| `POST …/reindex` | Новый job; версия, уже обработанная с тем же профилем, завершается `skipped_already_processed` без новых chunks (SC-09), кроме версии, текст которой извлечён старой ревизией парсера: её оригинал разбирается заново (job со `stage: fetch`, [ADR-036](adr/0036-pdf-text-quality-and-reparsing.md)); лимит `expensive` |
 | `POST /chat/stream` | `client_message_id` из запроса: тот же ID в диалоге → `409 message_already_sent` |
 | `POST /documents` | Каждый upload создаёт новый документ: перед повтором клиент проверяет список документов KB |
 | Создание с уникальным именем или email | Повтор → `409` с кодом занятости (`email_taken`, `…_name_taken`) |
@@ -878,7 +878,10 @@ Upload и документы из коннекторов проходят оди
 только принимает файл в quarantine и ставит job. Поле `knowledge_base_id` должно идти **перед** `file`: доступ и
 rate limit проверяются до записи первого байта. Каждый upload создаёт **новый** документ (загрузка новой версии
 существующего документа и `Idempotency-Key` — **Вне 1.0**). Повторный `reindex` уже обработанной
-версии завершается без изменений (`result: skipped_already_processed`).
+версии завершается без изменений (`result: skipped_already_processed`). Исключение — версия, chunks которой
+построены из текста старой ревизии парсера ([ADR-036](adr/0036-pdf-text-quality-and-reparsing.md)): job начинается со
+стадии `fetch`, оригинал разбирается заново, новые chunks атомарно сменяют старые; до этого и при ошибке документ
+остаётся `indexed` и находится по старым chunks.
 
 Ошибки: `413 payload_too_large`, `415 unsupported_media_type` (MVP: PDF, DOCX, XLSX, TXT, CSV, Markdown; в 0.1.0 —
 PDF, DOCX), `422 validation_error` (`errors[].code = empty_file` и др.), `409 source_unavailable`, `429`. Тип

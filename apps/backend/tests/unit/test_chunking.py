@@ -69,15 +69,55 @@ def test_rows_are_packed_per_sheet_with_row_ranges() -> None:
 
 def test_long_block_is_split_with_overlap_and_within_the_limit() -> None:
     sentences = " ".join(f"Sentence number {n} talks about leave." for n in range(60))
-    drafts = chunk(doc(DocumentBlock(BlockKind.PARAGRAPH, sentences, page=4)), SMALL)
+    settings = ChunkingSettings(max_tokens=64, overlap_tokens=16)
+    drafts = chunk(doc(DocumentBlock(BlockKind.PARAGRAPH, sentences, page=4)), settings)
     assert len(drafts) > 3
-    assert all(d.token_count <= SMALL.max_tokens for d in drafts)
+    assert all(d.token_count <= settings.max_tokens for d in drafts)
     assert all(d.page_start == d.page_end == 4 for d in drafts)
     for previous, current in itertools.pairwise(drafts):
-        last_word = previous.content.split()[-1]
-        assert last_word in current.content.split()[:6]  # overlap carries the end of the previous piece
+        # the overlap is the last whole sentence of the previous piece: every piece starts a sentence
+        last_sentence = previous.content.rsplit(" Sentence", 1)[-1].removeprefix("Sentence")
+        assert current.content.startswith("Sentence")
+        assert current.content.startswith(f"Sentence{last_sentence}")
     covered = " ".join(d.content for d in drafts)
     assert all(f"number {n} " in covered for n in range(60))
+
+
+def test_overlap_is_left_out_when_the_last_sentence_is_too_long() -> None:
+    sentences = " ".join(f"Sentence number {n} talks about leave." for n in range(60))
+    drafts = chunk(doc(DocumentBlock(BlockKind.PARAGRAPH, sentences, page=1)), SMALL)  # 8-token overlap
+    assert all(d.content.startswith("Sentence") for d in drafts)
+    words = " ".join(d.content for d in drafts).split()
+    assert words == sentences.split()  # nothing repeated, nothing lost
+
+
+def test_overlap_after_a_cut_inside_a_sentence_repeats_words() -> None:
+    sentence = " ".join(f"word{n}" for n in range(80)) + "."
+    drafts = chunk(doc(DocumentBlock(BlockKind.PARAGRAPH, sentence)), SMALL)
+    assert len(drafts) > 2
+    for previous, current in itertools.pairwise(drafts):
+        assert previous.content.split()[-1] in current.content.split()[:4]
+
+
+def test_sentences_in_quotes_are_split_after_the_closing_quote() -> None:
+    text = " ".join(f"«Фраза номер {n} закончилась?» — спросил он." for n in range(30))
+    drafts = chunk(
+        doc(DocumentBlock(BlockKind.PARAGRAPH, text)), ChunkingSettings(max_tokens=64, overlap_tokens=0)
+    )
+    assert all(d.content.startswith("«") for d in drafts)
+    assert " ".join(d.content for d in drafts).split() == text.split()
+
+
+def test_a_paragraph_over_a_page_break_keeps_both_pages() -> None:
+    drafts = chunk(
+        doc(
+            DocumentBlock(
+                BlockKind.PARAGRAPH, "Starts on one page and ends on the next.", page=7, page_end=8
+            ),
+            DocumentBlock(BlockKind.PARAGRAPH, "Next.", page=8),
+        )
+    )
+    assert [(d.page_start, d.page_end) for d in drafts] == [(7, 8)]
 
 
 def test_word_longer_than_a_chunk_is_cut() -> None:

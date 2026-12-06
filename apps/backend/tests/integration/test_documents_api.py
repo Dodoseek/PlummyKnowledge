@@ -27,6 +27,7 @@ from plummy.application.ingestion.maintenance import (
     RequeueJobs,
     SweepDeletedDocuments,
 )
+from plummy.application.ingestion.parsing import ParseError
 from plummy.application.ingestion.pipeline import RunOutcome
 from plummy.application.notifications import Notifier
 from plummy.application.sources.sync import ScheduleSyncs
@@ -52,6 +53,7 @@ from tests.integration.harness import running_auth_app
 from tests.integration.rbac import audit_actions
 from tests.integration.test_document_upload import (
     Env,
+    StubOfficeParser,
     files_in,
     job_row,
     make_env,
@@ -61,7 +63,8 @@ from tests.integration.test_document_upload import (
     upload,
     uploaded,
 )
-from tests.integration.test_indexing import MARKDOWN, FakeEmbedder, counts, extracted, index
+from tests.integration.test_indexing import MARKDOWN, FakeEmbedder, counts, extracted, index, state
+from tests.pdf_samples import pdf_bytes
 
 pytestmark = pytest.mark.integration
 
@@ -385,6 +388,78 @@ async def test_reindex_of_an_indexed_version_changes_nothing(env: Env) -> None:
     assert await index(env, job["id"], embedder) is RunOutcome.SUCCEEDED
     assert await job_row(env, job["id"]) == ("succeeded", "chunk", "skipped_already_processed", 0, None)
     assert (await counts(env, document_id), embedder.calls) == ((3, 3), [])
+
+
+async def stale_pdf(env: Env) -> str:
+    """An indexed PDF whose chunks come from text of an older parser revision (indexed before ADR-036)."""
+    job_id, document_id = await uploaded(env, "book.pdf", pdf_bytes([["Old text"]]))
+    assert await run(env, job_id) is RunOutcome.HANDED_OFF
+    assert await index(env, job_id, FakeEmbedder()) is RunOutcome.SUCCEEDED
+    await env.harness.sql(
+        "UPDATE document_versions SET extraction_revision = NULL WHERE document_id = :id", id=document_id
+    )
+    return document_id
+
+
+async def extraction(env: Env, document_id: str) -> tuple[Any, ...]:
+    [row] = await env.harness.sql(
+        "SELECT extraction_revision, extracted_storage_key FROM document_versions WHERE document_id = :id",
+        id=document_id,
+    )
+    return tuple(row)
+
+
+async def test_reindex_parses_again_a_pdf_read_by_an_older_parser(env: Env) -> None:
+    """ADR-036: the original is parsed again; the old chunks are searched until the new ones replace them."""
+    document_id = await stale_pdf(env)
+    _, old_key = await extraction(env, document_id)
+    job = (await env.admin.post(f"{DOCS}/{document_id}/reindex")).json()["job"]
+    assert (job["kind"], job["status"], job["stage"]) == ("reindex", "queued", "fetch")
+    assert [job["id"]] in tasks_in(env, INGESTION_QUEUE, INGESTION_TASK)
+    card = (await env.admin.get(f"{DOCS}/{document_id}")).json()
+    assert (card["processing_status"], card["latest_version"]["status"]) == ("indexed", "ready")
+
+    office = StubOfficeParser()
+    assert await run(env, job["id"], office=office) is RunOutcome.HANDED_OFF
+    assert office.calls == 1  # parsed again although the stored text exists
+    assert await state(env, document_id) == ("processing", "ready", 1, True, None)  # still searchable
+    revision, new_key = await extraction(env, document_id)
+    assert (revision, new_key != old_key) == (None, True)
+    assert not await env.storage.exists(StorageArea.DOCUMENTS, StorageKey(old_key))
+
+    assert await index(env, job["id"], FakeEmbedder()) is RunOutcome.SUCCEEDED
+    assert await state(env, document_id) == ("indexed", "ready", 2, True, None)
+    assert (await extraction(env, document_id))[0] == 2
+
+    # up to date now: another reindex changes nothing
+    again = (await env.admin.post(f"{DOCS}/{document_id}/reindex")).json()["job"]
+    assert again["stage"] == "chunk"
+    assert await index(env, again["id"], FakeEmbedder()) is RunOutcome.SUCCEEDED
+    assert (await job_row(env, again["id"]))[2] == "skipped_already_processed"
+
+
+async def test_a_failed_reparse_keeps_the_indexed_version(env: Env) -> None:
+    document_id = await stale_pdf(env)
+    response = await env.admin.post(f"/api/v1/knowledge-bases/{env.kb_id}/reindex")
+    [job_id] = response.json()["job_ids"]
+    [(stage, key)] = await env.harness.sql(
+        "SELECT stage, idempotency_key FROM ingestion_jobs WHERE id = :id", id=job_id
+    )
+    assert (stage, key.startswith("reextract:")) == ("fetch", True)
+    office = StubOfficeParser(ParseError("parse_failed", "The document could not be parsed."))
+    assert await run(env, job_id, office=office) is RunOutcome.FAILED
+    assert await state(env, document_id) == ("indexed", "ready", 1, True, None)
+    assert (await job_row(env, job_id))[0] == "failed"
+    assert await counts(env, document_id) == (1, 1)
+
+
+async def test_reindex_of_an_up_to_date_pdf_does_not_parse_it_again(env: Env) -> None:
+    job_id, document_id = await uploaded(env, "book.pdf", pdf_bytes([["New text"]]))
+    assert await run(env, job_id) is RunOutcome.HANDED_OFF
+    assert await index(env, job_id, FakeEmbedder()) is RunOutcome.SUCCEEDED
+    assert (await extraction(env, document_id))[0] == 2
+    job = (await env.admin.post(f"{DOCS}/{document_id}/reindex")).json()["job"]
+    assert job["stage"] == "chunk"
 
 
 async def test_reindex_before_extraction_starts_from_the_original(env: Env) -> None:

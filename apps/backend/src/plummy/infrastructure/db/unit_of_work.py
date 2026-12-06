@@ -8,7 +8,20 @@ from types import TracebackType
 from typing import Any, Self
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, Select, and_, cast, delete, exists, func, or_, select, union, update
+from sqlalchemy import (
+    ColumnElement,
+    Select,
+    and_,
+    case,
+    cast,
+    delete,
+    exists,
+    func,
+    or_,
+    select,
+    union,
+    update,
+)
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -2184,6 +2197,7 @@ def _version(row: DocumentVersionModel) -> DocumentVersion:
         error_code=row.error_code,
         active_chunk_set=row.active_chunk_set,
         processed_at=row.processed_at,
+        extraction_revision=row.extraction_revision,
     )
 
 
@@ -2506,13 +2520,24 @@ class SqlDocumentRepository:
                 extracted_storage_key=extracted_storage_key,
                 parser=parser[:100],
                 page_count=page_count,
-                status=str(VersionStatus.PROCESSING),
+                # An indexed version parsed again (ADR-036) stays searchable until its new chunks replace
+                # the old ones.
+                status=case(
+                    (DocumentVersionModel.status == str(VersionStatus.READY), str(VersionStatus.READY)),
+                    else_=str(VersionStatus.PROCESSING),
+                ),
                 updated_at=at,
             )
         )
 
     async def activate_version(
-        self, document_id: UUID, version_id: UUID, *, chunk_set: int, at: datetime
+        self,
+        document_id: UUID,
+        version_id: UUID,
+        *,
+        chunk_set: int,
+        extraction_revision: int,
+        at: datetime,
     ) -> UUID | None:
         document = await self._db.get(
             DocumentModel, document_id, with_for_update=True, populate_existing=True
@@ -2526,6 +2551,7 @@ class SqlDocumentRepository:
             .values(
                 status=str(VersionStatus.READY),
                 active_chunk_set=chunk_set,
+                extraction_revision=extraction_revision,
                 error_code=None,
                 error_message=None,
                 processed_at=at,

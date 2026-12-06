@@ -3,13 +3,15 @@
 Reads one JSON request on stdin, writes one JSON object on stdout. Runs under rlimits with a minimal
 environment and, in production, in the ``worker-ingestion`` container without network access.
 
-- PDF and DOCX: Docling (layout and table structure models from the image);
+- PDF and DOCX: Docling (layout and table structure models from the image); a paragraph cut by a page break
+  is joined again (``pdf_text.merge_page_breaks``, ADR-036);
 - PDF with pages without a text layer (scans): Docling with RapidOCR (ru/uk/be + en, models from the image,
   ADR-035). The first run only finds those pages and answers ``needs_ocr``; the parent starts an OCR run
   (``pdf_mode = "ocr"``) with the longer OCR timeout;
-- PDF in text mode: the text layer page by page through pdfium, paragraphs with their page number, no layout
-  models. Used for PDFs longer than ``pdf_layout_max_pages`` and when the parent asks for it after the layout
-  run ran out of memory or time (``pdf_mode = "text"``);
+- PDF in text mode: the text layer through pdfium, no layout models; lines become paragraphs by their
+  geometry, without page numbers and running headers, across page breaks (``pdf_text``, ADR-036). Used for
+  PDFs longer than ``pdf_layout_max_pages`` and when the parent asks for it after the layout run ran out of
+  memory or time (``pdf_mode = "text"``);
 - XLSX: openpyxl in read-only mode, so every row keeps its sheet and row number for citations.
 """
 
@@ -34,6 +36,7 @@ from plummy.application.ingestion.parsing import (
 )
 from plummy.domain.file_types import DocumentFormat
 from plummy.infrastructure.parsing.isolated import PARSER_THREADS
+from plummy.infrastructure.parsing.pdf_text import Line, document_paragraphs, merge_page_breaks
 
 MAX_REQUEST_BYTES: Final = 64 * 1024
 MAX_CELL_CHARS: Final = 2000
@@ -162,36 +165,47 @@ def _inspect_pdf(path: Path, max_pages: int) -> tuple[int, int]:
     return page_count, without_text
 
 
-# A line break inside a word: "приме-" + "нение" (pdfium reports a soft hyphen at the end of a line as \x02).
-_SOFT_BREAK: Final = re.compile(r"[\w][-\u00ad\x02]$")
-_PAGE_NUMBER: Final = re.compile(r"^[-\u2013\u2014\s]*\d{1,5}[-\u2013\u2014\s]*$")
+def _page_lines(document: Any, index: int, budget: _TextBudget) -> list[Line]:
+    """The lines of one page with the position of their first and last character and their font size
+    (pdfium's character boxes, ADR-036). Without a one-to-one match between text and characters (rare:
+    characters outside the BMP) the lines come without geometry."""
+    import pypdfium2.raw as pdfium_c
+
+    page = document[index]
+    try:
+        text_page = page.get_textpage()
+        try:
+            text = budget.take(str(text_page.get_text_range()))
+            measured = len(text) == text_page.count_chars()
+            lines: list[Line] = []
+            for start, end in _line_spans(text):
+                raw = text[start:end]
+                if not measured or not raw.strip():
+                    lines.append(Line(raw))
+                    continue
+                first = start + len(raw) - len(raw.lstrip())
+                last = start + len(raw.rstrip()) - 1
+                left, bottom, _, _ = text_page.get_charbox(first, loose=True)
+                _, last_bottom, right, _ = text_page.get_charbox(last, loose=True)
+                size = float(pdfium_c.FPDFText_GetFontSize(text_page.raw, first)) or None
+                lines.append(Line(raw, x0=left, x1=right, bottom=bottom, size=size, last_bottom=last_bottom))
+            return lines
+        finally:
+            text_page.close()
+    finally:
+        page.close()
 
 
-def _clean_line(line: str) -> str:
-    kept = "".join(char for char in line if char in "\x02\u00ad" or unicodedata.category(char)[0] != "C")
-    return " ".join(kept.split())
+_NEWLINE: Final = re.compile(r"\r\n|\r|\n")
 
 
-def _paragraphs(raw: str) -> list[str]:
-    """Lines of one page joined into paragraphs: a blank line ends a paragraph, a hyphenated line break is
-    joined without the hyphen, a line that is only a page number is dropped."""
-    paragraphs: list[str] = []
-    current = ""
-    for line in (_clean_line(item) for item in raw.replace("\r\n", "\n").replace("\r", "\n").split("\n")):
-        if not line or _PAGE_NUMBER.match(line):
-            if current:
-                paragraphs.append(current)
-            current = ""
-            continue
-        if not current:
-            current = line
-        elif _SOFT_BREAK.search(current) and line[:1].islower():
-            current = current[:-1] + line
-        else:
-            current = f"{current} {line}"
-    if current:
-        paragraphs.append(current)
-    return [paragraph.replace("\x02", "").replace("\u00ad", "") for paragraph in paragraphs]
+def _line_spans(text: str) -> list[tuple[int, int]]:
+    spans, start = [], 0
+    for separator in _NEWLINE.finditer(text):
+        spans.append((start, separator.start()))
+        start = separator.end()
+    spans.append((start, len(text)))
+    return spans
 
 
 def _pdfium_version() -> str:
@@ -211,13 +225,14 @@ def parse_pdf_text(path: Path, request: dict[str, Any]) -> NormalizedDocument:
         page_count = len(document)
         if page_count > max_pages:
             raise ParseError("page_limit_exceeded", "The document has more pages than allowed.")
-        for index in range(page_count):
-            blocks.extend(
-                DocumentBlock(BlockKind.PARAGRAPH, budget.take(paragraph), page=index + 1)
-                for paragraph in _paragraphs(_page_text(document, index))
-            )
+        pages = [_page_lines(document, index, budget) for index in range(page_count)]
     finally:
         document.close()
+    for paragraph in document_paragraphs(pages):
+        page_end = paragraph.page_end if paragraph.page_end != paragraph.page else None
+        blocks.append(
+            DocumentBlock(BlockKind.PARAGRAPH, paragraph.text, page=paragraph.page, page_end=page_end)
+        )
     return NormalizedDocument(
         blocks=tuple(blocks),
         page_count=page_count,
@@ -258,7 +273,9 @@ def parse_with_docling(
     if result.status not in (ConversionStatus.SUCCESS, ConversionStatus.PARTIAL_SUCCESS):
         raise ParseError("parse_failed", "The document could not be parsed.")
     document = result.document
-    blocks = _docling_blocks(document, _TextBudget(int(request["max_text_chars"])), ocr=ocr)
+    blocks = merge_page_breaks(
+        _docling_blocks(document, _TextBudget(int(request["max_text_chars"])), ocr=ocr)
+    )
     metadata = {"pdf_mode": "ocr" if ocr else "layout"} if file_format is DocumentFormat.PDF else {}
     return NormalizedDocument(
         blocks=tuple(blocks), page_count=page_count or document.num_pages() or None, metadata=metadata

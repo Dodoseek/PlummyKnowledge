@@ -1059,7 +1059,8 @@ class DocumentRepository(Protocol):
         page_count: int | None,
         at: datetime,
     ) -> None:
-        """Stage 7 result: where the normalized document is and which parser produced it."""
+        """Stage 7 result: where the normalized document is and which parser produced it. A ``ready`` version
+        (parsed again by a reindex, ADR-036) stays ``ready``; any other becomes ``processing``."""
         ...
 
     async def live_by_external_id(
@@ -1109,10 +1110,17 @@ class DocumentRepository(Protocol):
         ...
 
     async def activate_version(
-        self, document_id: UUID, version_id: UUID, *, chunk_set: int, at: datetime
+        self,
+        document_id: UUID,
+        version_id: UUID,
+        *,
+        chunk_set: int,
+        extraction_revision: int,
+        at: datetime,
     ) -> UUID | None:
-        """Stage 11, in the caller's transaction: the version becomes ``ready`` with ``chunk_set`` active and
-        the document's current version; the previous current version becomes ``outdated`` (returned)."""
+        """Stage 11, in the caller's transaction: the version becomes ``ready`` with ``chunk_set`` active
+        (built from text of ``extraction_revision``) and the document's current version; the previous current
+        version becomes ``outdated`` (returned)."""
         ...
 
 

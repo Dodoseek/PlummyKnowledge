@@ -548,6 +548,7 @@ OAuth-клиент коннектора, введённый на страниц�
 | `error_message` | `text` | Redacted, без содержимого документа |
 | `metadata` | `jsonb` | Извлечённые metadata (§6 шаг 5) |
 | `active_chunk_set` | `integer` | Набор chunks, участвующий в retrieval ([ADR-008](adr/0008-unified-document-ingestion.md)) **[Proposed — имя]** |
+| `extraction_revision` | `integer` NULL | Ревизия текста парсера, из которого построен активный набор (`EXTRACTION_REVISIONS`); `NULL` — проиндексировано до неё (ревизия 1); ниже текущей — reindex разбирает оригинал заново ([ADR-036](adr/0036-pdf-text-quality-and-reparsing.md)) |
 | `processed_at` | `timestamptz` | |
 
 Версия **неизменяема** по контенту (`checksum_sha256`, `storage_key`); меняются только статус и результат обработки.

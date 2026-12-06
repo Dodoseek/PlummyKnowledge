@@ -24,13 +24,18 @@ from __future__ import annotations
 import json
 import logging
 from collections.abc import AsyncIterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import Final
 from uuid import UUID
 
 from plummy.application.ingestion.inspection import ArchiveLimits, FileRejectedError, inspect_file
-from plummy.application.ingestion.parsing import ParseError, ParseLimits, ParserRegistry
+from plummy.application.ingestion.parsing import (
+    ParseError,
+    ParseLimits,
+    ParserRegistry,
+    extraction_revision,
+)
 from plummy.application.ports import (
     Clock,
     JobQueue,
@@ -159,8 +164,13 @@ class JobRunner:
             if document is None or version is None:
                 return RunOutcome.SKIPPED
             now = self._clock.now()
-            if version.status is VersionStatus.READY and version.active_chunk_set is not None:
-                # SC-09: the version is already indexed; nothing changes.
+            if (
+                version.status is VersionStatus.READY
+                and version.active_chunk_set is not None
+                and not job.reextracts
+            ):
+                # SC-09: the version is already indexed; nothing changes (unless the reindex parses an
+                # original read by an older parser again, ADR-036).
                 job.status, job.result = JobStatus.SUCCEEDED, JobResult.SKIPPED_ALREADY_PROCESSED
                 job.error_code = job.error_message = None
                 job.finished_at = now
@@ -218,6 +228,10 @@ class JobRunner:
         work.job.stage = stage
 
     async def _fail_permanently(self, work: Work, code: str, message: str) -> RunOutcome:
+        if self._keeps_index(work):
+            # A failed re-parse of an indexed version (ADR-036): its current chunks stay searchable.
+            await self._set_document_status(work, DocumentStatus.INDEXED)
+            return await self._finish(work, JobStatus.FAILED, error_code=code, error_message=message)
         now = self._clock.now()
         async with self._uow() as uow:
             await uow.documents.fail_version(work.version.id, error_code=code, error_message=message, at=now)
@@ -229,7 +243,8 @@ class JobRunner:
 
     async def _transient(self, work: Work) -> RunOutcome:
         if work.job.attempt >= work.job.max_attempts:
-            await self._set_document_status(work, DocumentStatus.FAILED)
+            status = DocumentStatus.INDEXED if self._keeps_index(work) else DocumentStatus.FAILED
+            await self._set_document_status(work, status)
             return await self._finish(work, JobStatus.DEAD, error_code="attempts_exhausted")
         async with self._uow() as uow:
             job = await uow.ingestion_jobs.get_for_update(work.job.id)
@@ -239,6 +254,10 @@ class JobRunner:
             await uow.ingestion_jobs.save(job)
             await uow.commit()
         return RunOutcome.RETRY
+
+    @staticmethod
+    def _keeps_index(work: Work) -> bool:
+        return work.version.status is VersionStatus.READY and work.version.active_chunk_set is not None
 
     async def _finish(
         self,
@@ -330,8 +349,11 @@ class RunIngestionJob(JobRunner):
     async def _parse(self, work: Work, file_format: DocumentFormat) -> None:
         """Stages 6-7: text and structure, kept as JSON next to the original (reindex does not re-parse)."""
         version = work.version
-        if version.extracted_storage_key is not None and await self._storage.exists(
-            StorageArea.DOCUMENTS, StorageKey(version.extracted_storage_key)
+        previous = version.extracted_storage_key
+        if (
+            previous is not None
+            and not work.job.reextracts
+            and await self._storage.exists(StorageArea.DOCUMENTS, StorageKey(previous))
         ):
             return  # parsed by an earlier attempt
         await self._set_stage(work, JobStage.PARSE)
@@ -339,6 +361,7 @@ class RunIngestionJob(JobRunner):
         async with self._storage.local_path(StorageArea.DOCUMENTS, StorageKey(version.storage_key)) as path:
             document = await parser.parse(path, file_format, self._parse_limits)
         await self._set_stage(work, JobStage.NORMALIZE)
+        document = replace(document, extraction_revision=extraction_revision(file_format))
         payload = json.dumps(document.to_json(), ensure_ascii=False, separators=(",", ":")).encode()
         key = StorageKey.new()
         await self._storage.put(StorageArea.DOCUMENTS, key, _single(payload))
@@ -357,6 +380,9 @@ class RunIngestionJob(JobRunner):
             await self._storage.delete(StorageArea.DOCUMENTS, key)
             raise
         version.extracted_storage_key = key.value
+        if previous is not None and previous != key.value:
+            # Replaced by a re-parse (ADR-036); the chunks in use do not need it.
+            await self._storage.delete(StorageArea.DOCUMENTS, StorageKey(previous))
 
     async def _hand_off(self, work: Work) -> None:
         """The job waits for the index phase: ``queued`` at stage ``chunk``, without an error."""

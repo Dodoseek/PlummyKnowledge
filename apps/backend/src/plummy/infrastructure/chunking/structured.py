@@ -3,8 +3,10 @@
 - A chunk never crosses a section (heading path) or a sheet: its citation stays exact.
 - A heading starts a chunk and stays with the text below it.
 - Blocks are packed up to ``max_tokens``; spreadsheet and CSV rows are packed together with their row range.
-- A block longer than ``max_tokens`` is split at paragraph, line, sentence or word boundaries, with
-  ``overlap_tokens`` of the previous piece repeated at the start of the next one.
+- A block longer than ``max_tokens`` is split at paragraph, line, sentence or word boundaries, with up to
+  ``overlap_tokens`` of the previous piece repeated at the start of the next one: whole sentences, so a piece
+  starts at the beginning of a sentence (words only when the previous piece was cut inside a sentence).
+- A paragraph that runs over a page break keeps both pages (``page_end`` of the block).
 
 Pure and deterministic: no clock, randomness or dictionary-order dependence.
 """
@@ -24,14 +26,15 @@ from plummy.application.ingestion.chunking import (
 )
 from plummy.application.ingestion.parsing import BlockKind, DocumentBlock, NormalizedDocument
 
-NAME: Final = "structured/1"
+NAME: Final = "structured/2"
 SEPARATOR: Final = "\n\n"
 ROW_SEPARATOR: Final = "\n"
+_SENTENCE_END: Final = re.compile(r"[.!?…][\"'»”\u2019)]*$")
 # Split points for a long block, coarse to fine; the last resort is a hard cut.
 BOUNDARIES: Final = (
     re.compile(r"\n\s*\n"),
     re.compile(r"\n"),
-    re.compile(r"(?<=[.!?…])\s+"),
+    re.compile(r"(?<=[.!?…])\s+|(?<=[.!?…][\"'»”\u2019)])\s+"),
     re.compile(r"\s+"),
 )
 
@@ -106,6 +109,8 @@ class StructuredChunker:
 def _add_position(chunk: _Open, block: DocumentBlock) -> None:
     if block.page is not None:
         chunk.pages.append(block.page)
+    if block.page_end is not None:
+        chunk.pages.append(block.page_end)
     if block.row is not None:
         chunk.rows.append(block.row)
 
@@ -117,8 +122,8 @@ def _pieces(text: str, settings: ChunkingSettings) -> list[str]:
     pieces: list[str] = []
     budget = settings.max_tokens - settings.overlap_tokens - 1  # the joining space
     for unit in _units(text, budget):
-        if pieces and settings.overlap_tokens:
-            unit = _tail(pieces[-1], settings.overlap_tokens) + " " + unit
+        if pieces and settings.overlap_tokens and (overlap := _tail(pieces[-1], settings.overlap_tokens)):
+            unit = overlap + " " + unit
         pieces.append(unit.strip())
     return pieces
 
@@ -166,6 +171,20 @@ def _hard_cut(text: str, budget: int) -> list[str]:
 
 
 def _tail(text: str, tokens: int) -> str:
+    """The last whole sentences of ``text`` within ``tokens`` (none when the last sentence is longer); the
+    last words when ``text`` was cut inside a sentence."""
+    if _SENTENCE_END.search(text):
+        sentences = [part for part in BOUNDARIES[2].split(text) if part.strip()]
+        tail: list[str] = []
+        for sentence in reversed(sentences):
+            if estimate_tokens(" ".join([sentence, *tail])) > tokens:
+                break
+            tail.insert(0, sentence)
+        return " ".join(tail)
+    return _word_tail(text, tokens)
+
+
+def _word_tail(text: str, tokens: int) -> str:
     """The last words of ``text`` within ``tokens``."""
     words = text.split()
     tail: list[str] = []

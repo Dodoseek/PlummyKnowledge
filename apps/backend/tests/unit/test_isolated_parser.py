@@ -275,27 +275,6 @@ def test_ocr_look_alike_letters_are_put_into_one_script(text: str, expected: str
     assert child.fix_mixed_scripts(text) == expected
 
 
-@pytest.mark.parametrize(
-    ("raw", "expected"),
-    [
-        ("First line\nsecond line\n\nNew paragraph", ["First line second line", "New paragraph"]),
-        ("appli-\ncation rules", ["application rules"]),
-        ("appli\x02\ncation", ["application"]),
-        ("appli\u00ad\ncation", ["application"]),
-        ("\u043f\u0440\u0438-\n\u043d\u044f\u043b", ["\u043f\u0440\u0438\u043d\u044f\u043b"]),  # Cyrillic
-        ("Rhine-\nWestphalia", ["Rhine- Westphalia"]),  # a capital letter: a real hyphen, not a break
-        ("Text\n  12  \nmore", ["Text", "more"]),
-        ("\u2014 7 \u2014\nChapter", ["Chapter"]),
-        ("1812 overture", ["1812 overture"]),
-        ("  \n\n \t ", []),
-        ("a\x00b\x07c", ["abc"]),
-        ("line\r\nnext", ["line next"]),
-    ],
-)
-def test_text_layer_lines_become_paragraphs(raw: str, expected: list[str]) -> None:
-    assert child._paragraphs(raw) == expected
-
-
 async def test_timeout_kills_the_whole_process_group(tmp_path: Path) -> None:
     marker = tmp_path / "grandchild-alive"
     body = f"""

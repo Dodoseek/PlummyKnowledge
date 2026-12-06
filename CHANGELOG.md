@@ -249,6 +249,17 @@ separately.
 
 ### Fixed
 
+- Text of PDFs read from the text layer (longer than 100 pages) is clean (ADR-036): paragraphs follow the page
+  layout (indents, short last lines, spacing, font size) instead of one block per page; running headers, footers
+  and page numbers are dropped, including a number printed on the same line as the last text of a page; a paragraph
+  cut by a page break is joined into one block whose citations show the page range; hyphenated words keep their
+  hyphen ("что-нибудь", "всё-таки") while line-break hyphens are removed. Chunks of a long paragraph repeat whole
+  sentences of the previous chunk instead of starting mid-phrase. In layout mode a paragraph cut by a page break
+  is joined too. Text that a PDF draws as vector curves is still not extracted. **Upgrade:** run migration `0030`
+  and reindex knowledge bases with PDFs (knowledge base page → Reindex, or `POST /api/v1/knowledge-bases/{id}/reindex`
+  / `POST /api/v1/documents/{id}/reindex`): reindex now parses again a PDF read by an older parser, then replaces its
+  chunks at once; the document stays searchable meanwhile and keeps its old chunks if parsing fails. Embeddings are
+  recomputed, which costs provider tokens.
 - A chat answer no longer comes back silently empty when a reasoning model (GPT-5, o-series, Qwen3) spends the
   assistant's whole answer token limit thinking. The stream ends with the new error code `output_limit_reached`
   (the answer is saved as failed with that code, and the tokens still count in AI usage); the chat explains it in

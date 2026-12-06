@@ -918,6 +918,7 @@ class DocumentVersionModel(Base):
             "error_message IS NULL OR char_length(error_message) <= 500", name="error_message_length"
         ),
         CheckConstraint("active_chunk_set IS NULL OR active_chunk_set > 0", name="active_chunk_set"),
+        CheckConstraint("extraction_revision IS NULL OR extraction_revision > 0", name="extraction_revision"),
         CheckConstraint("jsonb_typeof(metadata) = 'object'", name="metadata_object"),
         UniqueConstraint("document_id", "version_number"),
         UniqueConstraint("document_id", "checksum_sha256"),
@@ -945,6 +946,7 @@ class DocumentVersionModel(Base):
         "metadata", JSONB(), nullable=False, server_default=text("'{}'::jsonb")
     )
     active_chunk_set: Mapped[int | None] = mapped_column(Integer(), nullable=True)
+    extraction_revision: Mapped[int | None] = mapped_column(Integer(), nullable=True)
     processed_at: Mapped[datetime | None] = _ts()
     created_at: Mapped[datetime] = _ts(nullable=False, default_now=True)
     updated_at: Mapped[datetime] = _ts(nullable=False, default_now=True)

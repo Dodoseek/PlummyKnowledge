@@ -43,6 +43,10 @@ class DeletionReason(StrEnum):
     KB_DELETED = "kb_deleted"
 
 
+# Idempotency key prefix of a reindex job that parses the original again (ADR-036).
+REEXTRACT_KEY_PREFIX: Final = "reextract:"
+
+
 class JobKind(StrEnum):
     INGEST = "ingest"
     REINDEX = "reindex"
@@ -123,6 +127,7 @@ class DocumentVersion:
     error_code: str | None = None
     active_chunk_set: int | None = None
     processed_at: datetime | None = None
+    extraction_revision: int | None = None  # of the text behind the active chunk set (ADR-036); None = 1
 
 
 @dataclass(slots=True)
@@ -143,6 +148,11 @@ class IngestionJob:
     error_message: str | None = None
     started_at: datetime | None = None
     finished_at: datetime | None = None
+
+    @property
+    def reextracts(self) -> bool:
+        """A reindex that parses the original of an indexed version again (ADR-036)."""
+        return self.idempotency_key.startswith(REEXTRACT_KEY_PREFIX)
 
 
 def display_filename(value: str | None) -> str:
