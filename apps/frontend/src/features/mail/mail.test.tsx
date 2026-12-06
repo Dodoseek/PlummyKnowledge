@@ -17,6 +17,7 @@ import {
   mockApi,
   problem,
   requestOf,
+  chooseOption,
 } from '../../test/utils';
 
 const MAIL_ADMIN = { ...ADMIN_SESSION, permissions: [...ADMIN_SESSION.permissions, 'system.mail.manage'] };
@@ -84,7 +85,7 @@ describe('mail settings page', () => {
     expect(host).toHaveValue('smtp.yandex.ru');
     expect(screen.getByLabelText(/^Password$/)).toHaveAttribute('placeholder');
 
-    await userEvent.selectOptions(screen.getByLabelText(/^Mail provider/), 'gmail');
+    await chooseOption(userEvent, screen.getByLabelText(/^Mail provider/), 'gmail');
     expect(host).toHaveValue('smtp.gmail.com');
     await userEvent.type(screen.getByLabelText(/^Password$/), RELAY_PASSWORD);
     await userEvent.type(screen.getByLabelText(/^Current password/), ADMIN_PASSWORD);

@@ -15,6 +15,7 @@ import {
   mockApi,
   problem,
   requestOf,
+  chooseOption,
 } from '../../test/utils';
 import { toInstant } from './auditApi';
 
@@ -148,9 +149,9 @@ describe('audit log page', () => {
     const user = userEvent.setup();
     expect(await screen.findByText('No events match.')).toBeInTheDocument();
     await user.type(screen.getByRole('textbox', { name: 'Who' }), 'anna');
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Action' }), 'Signed out');
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Outcome' }), 'denied');
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Object type' }), 'Group');
+    await chooseOption(user, screen.getByRole('combobox', { name: 'Action' }), 'Signed out');
+    await chooseOption(user, screen.getByRole('combobox', { name: 'Outcome' }), 'denied');
+    await chooseOption(user, screen.getByRole('combobox', { name: 'Object type' }), 'Group');
     await waitFor(() => {
       const last = auditUrls(fetchMock).at(-1);
       expect(last?.searchParams.get('actor')).toBe('anna');

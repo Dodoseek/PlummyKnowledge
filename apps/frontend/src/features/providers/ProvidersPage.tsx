@@ -14,7 +14,6 @@ import {
   HStack,
   Input,
   Link,
-  Select,
   SimpleGrid,
   Stack,
   Table,
@@ -50,6 +49,7 @@ import {
   type CreateProviderBody,
   type ProviderType,
 } from './providersApi';
+import { Select } from '../../shared/components/Select';
 
 function CreateProviderForm() {
   const { t, lookup } = useI18n();
@@ -117,16 +117,12 @@ function CreateProviderForm() {
                 <FormLabel>{t('providers.type')}</FormLabel>
                 <Select
                   value={type}
-                  onChange={(event) => {
-                    setType(event.target.value as ProviderType);
-                  }}
-                >
-                  {PROVIDER_TYPES.map((item) => (
-                    <option key={item.value} value={item.value}>
-                      {providerTypeLabel(item.value, lookup)}
-                    </option>
-                  ))}
-                </Select>
+                  onChange={setType}
+                  options={PROVIDER_TYPES.map((item) => ({
+                    value: item.value,
+                    label: providerTypeLabel(item.value, lookup),
+                  }))}
+                />
               </FormControl>
               <FormControl
                 isRequired={meta?.defaultUrl === undefined}

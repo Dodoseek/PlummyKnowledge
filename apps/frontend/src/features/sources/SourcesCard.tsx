@@ -10,32 +10,48 @@ import {
   CardHeader,
   Code,
   Divider,
+  Flex,
   FormControl,
   FormLabel,
   Heading,
   HStack,
+  IconButton,
   Input,
-  List,
-  ListItem,
-  Select,
+  Menu,
+  MenuButton,
+  MenuItem,
+  MenuList,
+  SimpleGrid,
+  Spacer,
   Stack,
   Text,
   Wrap,
 } from '@chakra-ui/react';
-import type { SerializedError } from '@reduxjs/toolkit';
-import type { FetchBaseQueryError } from '@reduxjs/toolkit/query';
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactElement, type ReactNode } from 'react';
 import { Link as RouterLink, useSearchParams } from 'react-router';
 
 import { useAppDispatch } from '../../app/store/hooks';
 import { baseApi } from '../../shared/api/baseApi';
-import type { MessageKey } from '../../i18n/catalogs';
 import { useI18n } from '../../i18n/context';
 import { toApiError } from '../../shared/api/errors';
-import { ApiErrorAlert } from '../../shared/components/ApiErrorAlert';
+import {
+  AccountCircleIcon,
+  AddIcon,
+  CloudIcon,
+  FolderIcon,
+  KeyIcon,
+  LockIcon,
+  MoreIcon,
+  RefreshIcon,
+  ScheduleIcon,
+  SyncIcon,
+} from '../../shared/components/icons';
 import { PageSpinner } from '../../shared/components/PageSpinner';
+import { Select } from '../../shared/components/Select';
 import { ConfirmButton } from '../admin/components';
 import { PERMISSIONS, useHasPermission } from '../auth/permissions';
+import { ErrorNotice } from './ErrorNotice';
+import { FolderPicker } from './FolderPicker';
 import {
   formatTime,
   intervalLabel,
@@ -45,7 +61,6 @@ import {
   browser,
   oauthFailureMessage,
   providerOf,
-  sourceApiMessage,
   sourceErrorMessage,
   type ExternalType,
   type Provider,
@@ -54,7 +69,6 @@ import {
   isActiveJob,
   SYNC_POLL_INTERVAL_MS,
   syncedTags,
-  useBrowseSourceQuery,
   useCreateSourceMutation,
   useDeleteSourceMutation,
   useDisconnectSourceMutation,
@@ -64,41 +78,11 @@ import {
   useSyncSourceMutation,
   useUpdateSourceMutation,
   useValidateSourceMutation,
-  type BrowseEntry,
   type DataSource,
   type SourceStatus,
   type SyncJob,
   type Validation,
 } from './sourcesApi';
-
-type RequestError = FetchBaseQueryError | SerializedError | undefined;
-
-function ErrorNotice({
-  error,
-  provider,
-  title,
-}: {
-  error: RequestError;
-  provider: Provider;
-  title?: string;
-}) {
-  const { t, lookup } = useI18n();
-  if (error === undefined) return null;
-  const apiError = toApiError(error);
-  return (
-    <ApiErrorAlert
-      error={apiError}
-      message={sourceApiMessage(apiError, provider, lookup)}
-      title={title ?? t('common.notDone')}
-    />
-  );
-}
-
-const ENTRY_LABELS: Record<Exclude<BrowseEntry['kind'], 'folder'>, MessageKey> = {
-  shared_drive: 'sources.entry.shared_drive',
-  site: 'sources.entry.site',
-  drive: 'sources.entry.drive',
-};
 
 /** A status from the API: translated when the catalog knows it, else as it is. */
 function useStatusLabel() {
@@ -119,6 +103,12 @@ const JOB_COLORS: Record<string, string> = {
   succeeded: 'green',
   failed: 'red',
   dead: 'red',
+  cancelled: 'yellow',
+};
+
+const LAST_STATUS_COLORS: Record<string, string> = {
+  succeeded: 'green',
+  failed: 'red',
   cancelled: 'yellow',
 };
 
@@ -196,16 +186,13 @@ function AddSourceForm({ kbId }: { kbId: string }) {
             <FormLabel>{t('sources.provider')}</FormLabel>
             <Select
               value={type}
-              onChange={(event) => {
-                setType(event.target.value as ExternalType);
-              }}
-            >
-              {EXTERNAL_TYPES.map((external) => (
-                <option key={external} value={external}>
-                  {providerOf(external, t).service}
-                </option>
-              ))}
-            </Select>
+              onChange={setType}
+              leftIcon={<CloudIcon boxSize={4} />}
+              options={EXTERNAL_TYPES.map((external) => ({
+                value: external,
+                label: providerOf(external, t).service,
+              }))}
+            />
           </FormControl>
           <FormControl flex="1" minW="12rem">
             <FormLabel>{t('sources.name')}</FormLabel>
@@ -218,7 +205,13 @@ function AddSourceForm({ kbId }: { kbId: string }) {
               }}
             />
           </FormControl>
-          <Button type="submit" isLoading={state.isLoading} isDisabled={name.trim() === ''}>
+          <Button
+            type="submit"
+            variant="primary"
+            leftIcon={<AddIcon boxSize={4} />}
+            isLoading={state.isLoading}
+            isDisabled={name.trim() === ''}
+          >
             {t('sources.add')}
           </Button>
         </HStack>
@@ -241,186 +234,56 @@ function AddSourceForm({ kbId }: { kbId: string }) {
   );
 }
 
-function FolderPage({
-  source,
-  parentId,
-  cursor,
-  isLast,
-  onMore,
-  onOpen,
-  onChoose,
-  isChoosing,
+/** One "label → value" line of a source, with an icon (a `dt`/`dd` pair of the details list). */
+function Detail({
+  icon,
+  label,
+  children,
+  testId,
+  wide = false,
 }: {
-  source: DataSource;
-  parentId: string | undefined;
-  cursor: string | undefined;
-  isLast: boolean;
-  onMore: (cursor: string) => void;
-  onOpen: (entry: BrowseEntry) => void;
-  onChoose: (entry: BrowseEntry) => void;
-  isChoosing: boolean;
+  icon: ReactElement;
+  label: string;
+  children: ReactNode;
+  testId?: string;
+  wide?: boolean;
 }) {
-  const { t } = useI18n();
-  const provider = providerOf(source.type, t);
-  const page = useBrowseSourceQuery(
-    {
-      id: source.id,
-      ...(parentId !== undefined ? { parentId } : {}),
-      ...(cursor !== undefined ? { cursor } : {}),
-    },
-    { refetchOnMountOrArgChange: true },
-  );
-  if (page.isFetching && page.data === undefined) return <PageSpinner />;
-  if (page.isError)
-    return <ErrorNotice error={page.error} provider={provider} title={t('sources.listFailed')} />;
-  const items = page.data?.items ?? [];
-  const next = page.data?.next_cursor ?? null;
   return (
-    <>
-      {cursor === undefined && items.length === 0 && (
-        <Text color="fg.subtle" fontSize="sm">
-          {t('sources.noFolders')}
+    <Flex gap={3} align="flex-start" minW={0} gridColumn={wide ? '1 / -1' : 'auto'}>
+      <Flex
+        aria-hidden
+        boxSize={8}
+        flexShrink={0}
+        borderRadius="lg"
+        bg="bg.sidebar"
+        color="fg.muted"
+        align="center"
+        justify="center"
+      >
+        {icon}
+      </Flex>
+      <Box minW={0} flex="1">
+        <Text as="dt" fontSize="xs" fontWeight={700} color="fg.subtle" textTransform="none">
+          {label}
         </Text>
-      )}
-      <List spacing={1}>
-        {items.map((entry) => (
-          <ListItem key={entry.id}>
-            <HStack justify="space-between">
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() => {
-                  onOpen(entry);
-                }}
-              >
-                {entry.kind === 'folder' ? entry.name : t(ENTRY_LABELS[entry.kind], { name: entry.name })}
-              </Button>
-              {entry.kind !== 'site' && (
-                <Button
-                  size="xs"
-                  variant="outline"
-                  aria-label={t('sources.chooseNamed', { name: entry.name })}
-                  isLoading={isChoosing}
-                  onClick={() => {
-                    onChoose(entry);
-                  }}
-                >
-                  {t('sources.choose')}
-                </Button>
-              )}
-            </HStack>
-          </ListItem>
-        ))}
-      </List>
-      {isLast && next !== null && (
-        <Button
-          size="sm"
-          variant="outline"
-          alignSelf="flex-start"
-          onClick={() => {
-            onMore(next);
-          }}
-        >
-          {t('common.more')}
-        </Button>
-      )}
-    </>
-  );
-}
-
-function FolderPicker({ source, onChosen }: { source: DataSource; onChosen: () => void }) {
-  const { t } = useI18n();
-  const [updateSource, updateState] = useUpdateSourceMutation();
-  const provider = providerOf(source.type, t);
-  // The folders opened so far and the extra pages of the open one ("More"): changing folder resets the pages.
-  const [path, setPath] = useState<BrowseEntry[]>([]);
-  const [cursors, setCursors] = useState<string[]>([]);
-  const parent = path.at(-1);
-  const goTo = (next: BrowseEntry[]) => {
-    setPath(next);
-    setCursors([]);
-  };
-
-  const choose = async (entry: BrowseEntry) => {
-    try {
-      await updateSource({ kbId: source.knowledge_base_id, id: source.id, folder_id: entry.id }).unwrap();
-      onChosen();
-    } catch {
-      // Shown from the mutation state.
-    }
-  };
-  const pages: (string | undefined)[] = [undefined, ...cursors];
-
-  return (
-    <Box borderWidth="1px" borderRadius="md" p={3} data-testid="folder-picker">
-      <Stack spacing={3}>
-        <Wrap spacing={1} fontSize="sm" align="center">
-          <Button
-            size="xs"
-            variant="link"
-            onClick={() => {
-              goTo([]);
-            }}
-          >
-            {provider.root}
-          </Button>
-          {path.map((entry, index) => (
-            <HStack key={entry.id} spacing={1}>
-              <Text>/</Text>
-              <Button
-                size="xs"
-                variant="link"
-                onClick={() => {
-                  goTo(path.slice(0, index + 1));
-                }}
-              >
-                {entry.name}
-              </Button>
-            </HStack>
-          ))}
-        </Wrap>
-        {parent !== undefined && parent.kind !== 'site' && (
-          <Button
-            size="sm"
-            colorScheme="brand"
-            alignSelf="flex-start"
-            isLoading={updateState.isLoading}
-            onClick={() => void choose(parent)}
-          >
-            {t('sources.syncFolder', { name: parent.name })}
-          </Button>
-        )}
-        <ErrorNotice error={updateState.error} provider={provider} title={t('sources.folderNotSaved')} />
-        {pages.map((cursor, index) => (
-          <FolderPage
-            key={`${parent?.id ?? 'root'}:${cursor ?? ''}`}
-            source={source}
-            parentId={parent?.id}
-            cursor={cursor}
-            isLast={index === pages.length - 1}
-            onMore={(next) => {
-              setCursors((list) => [...list, next]);
-            }}
-            onOpen={(entry) => {
-              goTo([...path, entry]);
-            }}
-            onChoose={(entry) => void choose(entry)}
-            isChoosing={updateState.isLoading}
-          />
-        ))}
-      </Stack>
-    </Box>
+        <Box as="dd" fontSize="sm" color="fg.default" data-testid={testId} minW={0}>
+          {children}
+        </Box>
+      </Box>
+    </Flex>
   );
 }
 
 function JobLine({ job, provider }: { job: SyncJob; provider: Provider }) {
-  const { t, lookup } = useI18n();
+  const { lookup } = useI18n();
   const status = useStatusLabel();
   const counts = Object.entries(job.stats).filter(([, value]) => value > 0);
   return (
-    <HStack spacing={2} fontSize="sm" wrap="wrap" data-testid="latest-sync-job">
-      <Text>{t('sources.latestJob', { mode: status('sources.mode', job.mode) })}</Text>
-      <Badge colorScheme={JOB_COLORS[job.status] ?? 'gray'}>{status('jobStatus', job.status)}</Badge>
+    <Stack spacing={1} data-testid="latest-sync-job">
+      <HStack spacing={2} wrap="wrap">
+        <Text>{status('sources.mode', job.mode)}</Text>
+        <Badge colorScheme={JOB_COLORS[job.status] ?? 'gray'}>{status('jobStatus', job.status)}</Badge>
+      </HStack>
       {counts.length > 0 && (
         <Text color="fg.muted">
           {counts
@@ -433,7 +296,7 @@ function JobLine({ job, provider }: { job: SyncJob; provider: Provider }) {
       {job.error !== null && (
         <Text color="status.danger">{sourceErrorMessage(job.error.code, provider, lookup)}</Text>
       )}
-    </HStack>
+    </Stack>
   );
 }
 
@@ -507,6 +370,8 @@ function SourceItem({
   const credentials = source.credentials;
   const connected = credentials !== null && credentials.status === 'valid';
   const syncing = job !== undefined && isActiveJob(job.status);
+  const canRunSync = canSync && source.status === 'active';
+  const hasMore = canRunSync || (canManage && credentials !== null);
 
   const connect = async () => {
     try {
@@ -524,90 +389,189 @@ function SourceItem({
       // Shown from the mutation state.
     }
   };
+  const interval = source.sync?.interval_minutes ?? null;
 
   return (
-    <Stack spacing={3} data-testid={`source-${source.id}`}>
-      <HStack spacing={3} wrap="wrap">
-        <Heading size="sm">{source.name}</Heading>
-        <Badge>{provider.service}</Badge>
-        <Badge colorScheme={STATUS_COLORS[source.status]}>{status('sourceStatus', source.status)}</Badge>
-      </HStack>
-
-      {credentials === null ? (
-        <Text fontSize="sm" color="fg.muted">
-          {t('sources.notConnected', { account: provider.account })}
-        </Text>
-      ) : (
-        <Stack spacing={2} fontSize="sm">
-          <Text>
-            {t('sources.account', { account: credentials.account_label ?? t('sources.accountUnknown') })}{' '}
-            {credentials.status !== 'valid' && (
-              <Badge colorScheme="red">{status('credentialStatus', credentials.status)}</Badge>
-            )}
+    <Stack
+      spacing={4}
+      p={{ base: 4, md: 5 }}
+      borderWidth="1px"
+      borderColor="border.subtle"
+      borderRadius="xl"
+      bg="bg.surface"
+      data-testid={`source-${source.id}`}
+    >
+      <Flex align="center" gap={3} wrap="wrap">
+        <Flex
+          aria-hidden
+          boxSize={10}
+          borderRadius="xl"
+          bg="bg.active"
+          color="fg.accent"
+          align="center"
+          justify="center"
+          flexShrink={0}
+        >
+          <CloudIcon boxSize={5} />
+        </Flex>
+        <Box minW={0} flex="1">
+          <Heading size="sm" noOfLines={1}>
+            {source.name}
+          </Heading>
+          <Text fontSize="sm" color="fg.subtle">
+            {provider.service}
           </Text>
-          <Box>
-            <Text>{t('sources.grantedBy', { company: provider.company })}</Text>
-            <List data-testid="granted-scopes">
+        </Box>
+        <Badge colorScheme={STATUS_COLORS[source.status]}>{status('sourceStatus', source.status)}</Badge>
+      </Flex>
+
+      <SimpleGrid as="dl" columns={{ base: 1, md: 2 }} spacingX={6} spacingY={4}>
+        <Detail
+          icon={<AccountCircleIcon boxSize={4} />}
+          label={t('sources.detail.account')}
+          testId="source-account"
+        >
+          {credentials === null ? (
+            <Text color="fg.muted">{t('sources.notConnected', { account: provider.account })}</Text>
+          ) : (
+            <HStack spacing={2} wrap="wrap">
+              <Text noOfLines={1} wordBreak="break-all">
+                {credentials.account_label ?? t('sources.accountUnknown')}
+              </Text>
+              {credentials.status !== 'valid' && (
+                <Badge colorScheme="red">{status('credentialStatus', credentials.status)}</Badge>
+              )}
+            </HStack>
+          )}
+        </Detail>
+        <Detail icon={<FolderIcon boxSize={4} />} label={t('sources.detail.folder')} testId="source-folder">
+          {source.folder !== null ? (
+            <Text noOfLines={1}>{source.folder.name ?? source.folder.id}</Text>
+          ) : (
+            <Text color="fg.muted">{t('sources.folderNotChosen')}</Text>
+          )}
+        </Detail>
+        <Detail
+          icon={<ScheduleIcon boxSize={4} />}
+          label={t('sources.detail.schedule')}
+          testId="source-schedule"
+        >
+          {canManage ? (
+            <Select
+              size="sm"
+              mt={1}
+              maxW="16rem"
+              aria-label={t('sources.schedule.label')}
+              value={interval !== null ? String(interval) : ''}
+              isDisabled={updateState.isLoading}
+              onChange={(value) => {
+                void updateSource({
+                  kbId,
+                  id: source.id,
+                  sync_interval_minutes: value === '' ? null : Number(value),
+                });
+              }}
+              options={[
+                ...INTERVALS.map((item) => ({ value: item.value, label: t(item.label) })),
+                // An interval set through the API that the list does not offer stays visible.
+                ...(interval !== null && !INTERVALS.some((item) => item.value === String(interval))
+                  ? [{ value: String(interval), label: intervalLabel(interval, t) }]
+                  : []),
+              ]}
+            />
+          ) : (
+            <Text>{intervalLabel(interval, t)}</Text>
+          )}
+        </Detail>
+        <Detail
+          icon={<SyncIcon boxSize={4} />}
+          label={t('sources.detail.lastSync')}
+          testId="source-last-sync"
+        >
+          {source.sync?.last_sync_at != null ? (
+            <Stack spacing={1}>
+              <HStack spacing={2} wrap="wrap">
+                <Text>{formatTime(source.sync.last_sync_at, formatDateTime)}</Text>
+                {source.sync.last_status !== null && (
+                  <Badge colorScheme={LAST_STATUS_COLORS[source.sync.last_status] ?? 'gray'}>
+                    {status('sources.lastStatus', source.sync.last_status)}
+                  </Badge>
+                )}
+              </HStack>
+              {source.sync.next_sync_at !== null && (
+                <Text fontSize="xs" color="fg.subtle">
+                  {t('sources.nextSync', { time: formatTime(source.sync.next_sync_at, formatDateTime) })}
+                </Text>
+              )}
+            </Stack>
+          ) : (
+            <Text color="fg.muted">{t('sources.neverSynced')}</Text>
+          )}
+          {source.sync?.last_error != null && (
+            <Text mt={1} color="status.danger" data-testid="last-sync-error">
+              {sourceErrorMessage(source.sync.last_error, provider, lookup)}
+            </Text>
+          )}
+        </Detail>
+        {job !== undefined && (
+          <Detail icon={<RefreshIcon boxSize={4} />} label={t('sources.detail.latestJob')}>
+            <JobLine job={job} provider={provider} />
+          </Detail>
+        )}
+        {credentials !== null && (
+          <Detail
+            icon={<LockIcon boxSize={4} />}
+            label={t('sources.grantedBy', { company: provider.company })}
+            wide
+          >
+            <Wrap spacing={1.5} mt={1} data-testid="granted-scopes">
               {credentials.granted_scopes.map((scope) => (
-                <ListItem key={scope}>
-                  <Code fontSize="xs" wordBreak="break-all">
-                    {scope}
-                  </Code>
-                </ListItem>
+                <Code key={scope} fontSize="xs" wordBreak="break-all" borderRadius="md" px={1.5}>
+                  {scope}
+                </Code>
               ))}
-            </List>
-          </Box>
-          <Alert status="warning" borderRadius="md" fontSize="sm">
-            <AlertIcon />
-            <AlertDescription>{t('sources.reachWarning', { reach: provider.reach })}</AlertDescription>
-          </Alert>
-        </Stack>
+            </Wrap>
+          </Detail>
+        )}
+      </SimpleGrid>
+
+      {credentials !== null && (
+        <Alert status="warning" borderRadius="lg" fontSize="sm">
+          <AlertIcon />
+          <AlertDescription>{t('sources.reachWarning', { reach: provider.reach })}</AlertDescription>
+        </Alert>
       )}
 
-      <Stack spacing={1} fontSize="sm">
-        <Text>
-          {t('sources.folder', {
-            folder:
-              source.folder !== null
-                ? (source.folder.name ?? source.folder.id)
-                : t('sources.folderNotChosen'),
-          })}
-        </Text>
-        {source.sync !== null && (
-          <>
-            <Text>{t('sources.schedule', { interval: intervalLabel(source.sync.interval_minutes, t) })}</Text>
-            <Text>
-              {t('sources.lastSync', { time: formatTime(source.sync.last_sync_at, formatDateTime) })}
-              {source.sync.last_status !== null &&
-                ` (${status('sources.lastStatus', source.sync.last_status)})`}
-            </Text>
-            {source.sync.next_sync_at !== null && (
-              <Text>
-                {t('sources.nextSync', { time: formatTime(source.sync.next_sync_at, formatDateTime) })}
-              </Text>
-            )}
-            {source.sync.last_error !== null && (
-              <Text color="status.danger" data-testid="last-sync-error">
-                {sourceErrorMessage(source.sync.last_error, provider, lookup)}
-              </Text>
-            )}
-          </>
+      <Flex gap={2} wrap="wrap" align="center">
+        {canManage && credentials === null && (
+          <Button
+            size="sm"
+            variant="primary"
+            leftIcon={<KeyIcon boxSize={4} />}
+            isLoading={oauthState.isLoading}
+            onClick={() => void connect()}
+          >
+            {t('sources.connect', { account: provider.account })}
+          </Button>
         )}
-        {job !== undefined && <JobLine job={job} provider={provider} />}
-      </Stack>
-
-      <Wrap spacing={2}>
-        {canManage && (
-          <Button size="sm" variant="outline" isLoading={oauthState.isLoading} onClick={() => void connect()}>
-            {credentials === null
-              ? t('sources.connect', { account: provider.account })
-              : t('sources.reconnect')}
+        {canRunSync && (
+          <Button
+            size="sm"
+            variant="primary"
+            leftIcon={<SyncIcon boxSize={4} />}
+            isLoading={syncState.isLoading}
+            isDisabled={syncing}
+            onClick={() => void sync('incremental')}
+          >
+            {t('sources.syncNow')}
           </Button>
         )}
         {canManage && connected && (
           <Button
             size="sm"
-            variant="outline"
+            variant="secondary"
+            leftIcon={<FolderIcon boxSize={4} />}
+            aria-expanded={picking}
             onClick={() => {
               setPicking((value) => !value);
             }}
@@ -619,61 +583,47 @@ function SourceItem({
                 : t('sources.changeFolder')}
           </Button>
         )}
-        {canSync && source.status === 'active' && (
-          <>
-            <Button
+        {hasMore && (
+          <Menu placement="bottom-end" isLazy>
+            <MenuButton
+              as={IconButton}
+              aria-label={t('sources.moreActions', { name: source.name })}
+              icon={<MoreIcon boxSize={5} />}
               size="sm"
-              colorScheme="brand"
-              isLoading={syncState.isLoading}
-              isDisabled={syncing}
-              onClick={() => void sync('incremental')}
-            >
-              {t('sources.syncNow')}
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              isLoading={syncState.isLoading}
-              isDisabled={syncing}
-              onClick={() => void sync('reconciliation')}
-            >
-              {t('sources.fullCheck')}
-            </Button>
-          </>
+              variant="secondary"
+            />
+            <MenuList>
+              {canRunSync && (
+                <MenuItem
+                  icon={<RefreshIcon boxSize={4} />}
+                  isDisabled={syncing || syncState.isLoading}
+                  onClick={() => void sync('reconciliation')}
+                >
+                  {t('sources.fullCheck')}
+                </MenuItem>
+              )}
+              {canManage && credentials !== null && (
+                <MenuItem
+                  icon={<LockIcon boxSize={4} />}
+                  isDisabled={validateState.isLoading}
+                  onClick={() => void validateSource(source.id)}
+                >
+                  {t('sources.check')}
+                </MenuItem>
+              )}
+              {canManage && credentials !== null && (
+                <MenuItem
+                  icon={<KeyIcon boxSize={4} />}
+                  isDisabled={oauthState.isLoading}
+                  onClick={() => void connect()}
+                >
+                  {t('sources.reconnect')}
+                </MenuItem>
+              )}
+            </MenuList>
+          </Menu>
         )}
-        {canManage && credentials !== null && (
-          <Button
-            size="sm"
-            variant="outline"
-            isLoading={validateState.isLoading}
-            onClick={() => void validateSource(source.id)}
-          >
-            {t('sources.check')}
-          </Button>
-        )}
-        {canManage && (
-          <Select
-            size="sm"
-            width="auto"
-            aria-label={t('sources.schedule.label')}
-            value={source.sync?.interval_minutes != null ? String(source.sync.interval_minutes) : ''}
-            isDisabled={updateState.isLoading}
-            onChange={(event) => {
-              const value = event.target.value;
-              void updateSource({
-                kbId,
-                id: source.id,
-                sync_interval_minutes: value === '' ? null : Number(value),
-              });
-            }}
-          >
-            {INTERVALS.map((item) => (
-              <option key={item.value} value={item.value}>
-                {t(item.label)}
-              </option>
-            ))}
-          </Select>
-        )}
+        <Spacer />
         {canManage && credentials !== null && (
           <ConfirmButton
             label={t('sources.disconnect')}
@@ -690,7 +640,7 @@ function SourceItem({
             onConfirm={() => void deleteSource({ kbId, id: source.id })}
           />
         )}
-      </Wrap>
+      </Flex>
 
       {picking && (
         <FolderPicker
@@ -750,13 +700,19 @@ export function SourcesCard({ kbId, canManageKb }: { kbId: string; canManageKb: 
             />
           )}
           {sources.data !== undefined && external.length === 0 && (
-            <Text color="fg.subtle">{t('sources.empty')}</Text>
+            <Flex align="center" gap={3} color="fg.subtle">
+              <CloudIcon boxSize={6} />
+              <Text>{t('sources.empty')}</Text>
+            </Flex>
           )}
-          {external.map((source, index) => (
-            <Stack key={source.id} spacing={4}>
-              {index > 0 && <Divider />}
-              <SourceItem source={source} canManage={canManage} canSync={canSync} canReadJobs={canReadJobs} />
-            </Stack>
+          {external.map((source) => (
+            <SourceItem
+              key={source.id}
+              source={source}
+              canManage={canManage}
+              canSync={canSync}
+              canReadJobs={canReadJobs}
+            />
           ))}
           {canManage && (
             <>

@@ -10,7 +10,6 @@ import {
   IconButton,
   Input,
   Link,
-  Select,
   Stack,
   Table,
   TableContainer,
@@ -45,6 +44,7 @@ import {
   type AuditListParams,
   type AuditOutcome,
 } from './auditApi';
+import { Select } from '../../shared/components/Select';
 
 const PAGE_SIZE = 50;
 const OUTCOMES: AuditOutcome[] = ['success', 'denied', 'failure'];
@@ -253,17 +253,12 @@ function AuditList() {
                 <Select
                   size="sm"
                   value={action}
-                  onChange={(event) => {
-                    filter(setAction)(event.target.value);
-                  }}
-                >
-                  <option value="">{t('audit.allActions')}</option>
-                  {actions.map(({ code, name }) => (
-                    <option key={code} value={code}>
-                      {name}
-                    </option>
-                  ))}
-                </Select>
+                  onChange={filter(setAction)}
+                  options={[
+                    { value: '', label: t('audit.allActions') },
+                    ...actions.map(({ code, name }) => ({ value: code, label: name })),
+                  ]}
+                />
               </FormControl>
               <FormControl maxW={{ md: '52' }}>
                 <FormLabel fontSize="sm">{t('audit.targetType')}</FormLabel>
@@ -271,34 +266,27 @@ function AuditList() {
                   size="sm"
                   value={target?.type ?? targetType}
                   isDisabled={target !== null}
-                  onChange={(event) => {
-                    filter(setTargetType)(event.target.value);
-                  }}
-                >
-                  <option value="">{t('audit.allTargetTypes')}</option>
-                  {AUDIT_TARGET_TYPES.map((code) => (
-                    <option key={code} value={code}>
-                      {named(lookup, 'auditTarget', code)}
-                    </option>
-                  ))}
-                </Select>
+                  onChange={filter(setTargetType)}
+                  options={[
+                    { value: '', label: t('audit.allTargetTypes') },
+                    ...AUDIT_TARGET_TYPES.map((code) => ({
+                      value: code,
+                      label: named(lookup, 'auditTarget', code),
+                    })),
+                  ]}
+                />
               </FormControl>
               <FormControl maxW={{ md: '40' }}>
                 <FormLabel fontSize="sm">{t('audit.outcome')}</FormLabel>
-                <Select
+                <Select<AuditOutcome | ''>
                   size="sm"
                   value={outcome}
-                  onChange={(event) => {
-                    filter(setOutcome)(event.target.value as AuditOutcome | '');
-                  }}
-                >
-                  <option value="">{t('audit.allOutcomes')}</option>
-                  {OUTCOMES.map((value) => (
-                    <option key={value} value={value}>
-                      {t(`auditOutcome.${value}`)}
-                    </option>
-                  ))}
-                </Select>
+                  onChange={filter(setOutcome)}
+                  options={[
+                    { value: '', label: t('audit.allOutcomes') },
+                    ...OUTCOMES.map((value) => ({ value, label: t(`auditOutcome.${value}`) })),
+                  ]}
+                />
               </FormControl>
               <FormControl maxW={{ md: '56' }}>
                 <FormLabel fontSize="sm">{t('audit.from')}</FormLabel>

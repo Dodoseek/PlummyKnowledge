@@ -17,6 +17,7 @@ import {
   requestOf,
   SESSION,
   UNINITIALIZED,
+  chooseOption,
 } from '../../test/utils';
 import type { MailSettings } from '../mail/mailTypes';
 import type { WizardState } from './setupApi';
@@ -137,7 +138,7 @@ describe('SetupPage (wizard)', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Next' }));
 
     // Mail: the preset fills the server; every field stays editable.
-    await userEvent.selectOptions(await screen.findByLabelText(/Mail provider/), 'yandex');
+    await chooseOption(userEvent, await screen.findByLabelText(/Mail provider/), 'yandex');
     expect(screen.getByLabelText(/SMTP server/)).toHaveValue('smtp.yandex.ru');
     expect(screen.getByLabelText(/Port/)).toHaveValue('465');
     expect(screen.getByText(/app password for mail/)).toBeInTheDocument();

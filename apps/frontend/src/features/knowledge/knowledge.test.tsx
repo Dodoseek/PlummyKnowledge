@@ -15,6 +15,8 @@ import {
   mockApi,
   problem,
   requestOf,
+  chooseOption,
+  optionLabels,
 } from '../../test/utils';
 
 const MANAGER = {
@@ -146,7 +148,7 @@ describe('knowledge bases list', () => {
     expect(screen.queryByRole('combobox', { name: /Embedding profile/ })).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Advanced' }));
     const profiles = await screen.findByRole('combobox', { name: /Embedding profile/ });
-    expect(within(profiles).getAllByRole('option')).toHaveLength(1); // retired profiles are not offered
+    expect(await optionLabels(user, profiles)).toHaveLength(1); // retired profiles are not offered
     await user.click(screen.getByRole('button', { name: 'Create knowledge base' }));
 
     await waitFor(() => {
@@ -381,7 +383,7 @@ describe('knowledge base search', () => {
     const search = await screen.findByRole('button', { name: 'Search' });
     expect(search).toBeDisabled();
     await user.type(screen.getByRole('textbox', { name: 'Query' }), 'carry over');
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Mode' }), 'keyword');
+    await chooseOption(user, screen.getByRole('combobox', { name: 'Mode' }), 'keyword');
     await user.click(search);
 
     const hit = await screen.findByTestId('search-hit');

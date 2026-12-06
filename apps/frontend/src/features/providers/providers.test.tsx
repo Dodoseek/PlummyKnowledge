@@ -16,6 +16,7 @@ import {
   mockApi,
   problem,
   requestOf,
+  chooseOption,
 } from '../../test/utils';
 
 const PROVIDER_ADMIN = {
@@ -222,7 +223,7 @@ describe('AI providers pages', () => {
       [`GET /providers/${OLLAMA.id}/models`]: jsonResponse({ items: [] }),
     });
     await user.type(await screen.findByRole('textbox', { name: /^Name/ }), 'Local');
-    await user.selectOptions(screen.getByRole('combobox', { name: /Type/ }), 'ollama');
+    await chooseOption(user, screen.getByRole('combobox', { name: /Type/ }), 'ollama');
     await user.type(screen.getByRole('textbox', { name: /Base URL/ }), 'http://ollama:11434');
     await user.click(screen.getByRole('button', { name: 'Add provider' }));
 

@@ -8,7 +8,6 @@ import {
   FormLabel,
   Heading,
   HStack,
-  Select,
   Skeleton,
   Stack,
   Text,
@@ -31,6 +30,7 @@ import {
   type UsageInterval,
   type UsageTimeseries,
 } from './usageApi';
+import { Select } from '../../shared/components/Select';
 
 const GROUPS = ['provider', 'model', 'operation'] as const;
 const COST_METRICS: ['cost_total', 'cost_billed', 'cost_estimate'] = [
@@ -127,20 +127,15 @@ export function SpendCard({
                 <FormLabel fontSize="sm" mb={1}>
                   {t('usage.groupBy')}
                 </FormLabel>
-                <Select
+                <Select<SeriesGroup | ''>
                   size="sm"
                   value={group}
-                  onChange={(event) => {
-                    setGroup(event.target.value as SeriesGroup | '');
-                  }}
-                >
-                  <option value="">{t('usage.group.none')}</option>
-                  {GROUPS.map((value) => (
-                    <option key={value} value={value}>
-                      {t(`usage.group.${value}`)}
-                    </option>
-                  ))}
-                </Select>
+                  onChange={setGroup}
+                  options={[
+                    { value: '', label: t('usage.group.none') },
+                    ...GROUPS.map((value) => ({ value, label: t(`usage.group.${value}`) })),
+                  ]}
+                />
               </FormControl>
               <ButtonGroup
                 size="sm"

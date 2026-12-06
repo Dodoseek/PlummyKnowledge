@@ -16,7 +16,6 @@ import {
   Input,
   List,
   ListItem,
-  Select,
   Stack,
   Table,
   TableContainer,
@@ -52,6 +51,7 @@ import {
   type KnowledgeBase,
   type PrincipalType,
 } from './knowledgeApi';
+import { Select } from '../../shared/components/Select';
 
 const SEARCH_LIMIT = 10;
 
@@ -356,22 +356,22 @@ export function KnowledgeBaseAccessCard({ kbId }: { kbId: string }) {
                       </HStack>
                     </Td>
                     <Td>
-                      <Select
+                      <Select<AccessLevel>
                         size="sm"
                         aria-label={t('kbAccess.accessOf', { name: grant.name })}
                         value={grant.access_level}
-                        onChange={(event) => {
-                          const level = event.target.value as AccessLevel;
+                        onChange={(level) => {
                           edit(
                             grants.map((item) =>
                               grantKey(item) === grantKey(grant) ? { ...item, access_level: level } : item,
                             ),
                           );
                         }}
-                      >
-                        <option value="read">{t('access.read')}</option>
-                        <option value="manage">{t('access.manage')}</option>
-                      </Select>
+                        options={[
+                          { value: 'read', label: t('access.read') },
+                          { value: 'manage', label: t('access.manage') },
+                        ]}
+                      />
                     </Td>
                     <Td>
                       <Button
@@ -396,16 +396,15 @@ export function KnowledgeBaseAccessCard({ kbId }: { kbId: string }) {
           <Stack spacing={2}>
             <FormControl>
               <FormLabel>{t('common.add')}</FormLabel>
-              <Select
+              <Select<PrincipalType>
                 aria-label={t('kbAccess.principalType')}
                 value={type}
-                onChange={(event) => {
-                  setType(event.target.value as PrincipalType);
-                }}
-              >
-                {canFindUsers && <option value="user">{t('kbAccess.user')}</option>}
-                {canFindGroups && <option value="group">{t('kbAccess.group')}</option>}
-              </Select>
+                onChange={setType}
+                options={[
+                  ...(canFindUsers ? [{ value: 'user' as const, label: t('kbAccess.user') }] : []),
+                  ...(canFindGroups ? [{ value: 'group' as const, label: t('kbAccess.group') }] : []),
+                ]}
+              />
             </FormControl>
             <PrincipalSearch
               type={type}

@@ -18,7 +18,6 @@ import {
   HStack,
   IconButton,
   Input,
-  Select,
   SimpleGrid,
   Stack,
   Text,
@@ -40,6 +39,7 @@ import {
   type UsageInterval,
   type UsagePeriod,
 } from './usageApi';
+import { Select } from '../../shared/components/Select';
 
 const INTERVALS: UsageInterval[] = ['auto', 'hour', 'day', 'week', 'month'];
 /** Hourly buckets are offered for at most a week (API_CONTRACTS §2.19). */
@@ -84,21 +84,18 @@ function FilterSelects({
       <Select
         size="sm"
         value={filters[key]}
-        onChange={(event) => {
-          onChange({ ...filters, [key]: event.target.value });
+        onChange={(value) => {
+          onChange({ ...filters, [key]: value });
         }}
-      >
-        <option value="">{all}</option>
-        {/* A chosen value stays offered even when the period no longer has it. */}
-        {filters[key] !== '' && !choices.some((choice) => choice.value === filters[key]) && (
-          <option value={filters[key]}>{filters[key]}</option>
-        )}
-        {choices.map((choice) => (
-          <option key={choice.value} value={choice.value}>
-            {choice.name}
-          </option>
-        ))}
-      </Select>
+        options={[
+          { value: '', label: all },
+          // A chosen value stays offered even when the period no longer has it.
+          ...(filters[key] !== '' && !choices.some((choice) => choice.value === filters[key])
+            ? [{ value: filters[key], label: filters[key] }]
+            : []),
+          ...choices.map((choice) => ({ value: choice.value, label: choice.name })),
+        ]}
+      />
     </FormControl>
   );
   return (

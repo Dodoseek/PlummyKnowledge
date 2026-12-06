@@ -15,6 +15,8 @@ import {
   mockApi,
   problem,
   requestOf,
+  chooseOption,
+  optionLabels,
 } from '../../test/utils';
 
 const MANAGER = {
@@ -242,13 +244,9 @@ describe('assistants administration', () => {
     await user.type(await screen.findByRole('textbox', { name: /^Name/ }), ' HR helper ');
     const models = screen.getByRole('combobox', { name: /Chat model/ });
     // Embedding models and disabled models are not offered.
-    expect(
-      within(models)
-        .getAllByRole('option')
-        .map((option) => option.textContent),
-    ).toEqual(['Local / qwen3']);
+    expect(await optionLabels(user, models)).toEqual(['Local / qwen3']);
     const profiles = screen.getByRole('combobox', { name: /Embedding profile/ });
-    expect(within(profiles).getAllByRole('option')).toHaveLength(2);
+    expect(await optionLabels(user, profiles)).toHaveLength(2);
 
     const kbs = screen.getByTestId('assistant-knowledge-bases');
     expect(within(kbs).getByRole('checkbox', { name: 'HR' })).toBeInTheDocument();
@@ -284,7 +282,7 @@ describe('assistants administration', () => {
     await user.click(
       within(screen.getByTestId('assistant-knowledge-bases')).getByRole('checkbox', { name: 'HR' }),
     );
-    await user.selectOptions(screen.getByRole('combobox', { name: /Embedding profile/ }), OTHER_PROFILE.id);
+    await chooseOption(user, screen.getByRole('combobox', { name: /Embedding profile/ }), OTHER_PROFILE.id);
     expect(screen.getByText(/Knowledge bases of another profile are removed on save/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Create assistant' }));
 
@@ -312,8 +310,8 @@ describe('assistants administration', () => {
       }),
     });
     const models = await screen.findByRole('combobox', { name: /Chat model/ });
-    expect(models).toHaveValue(OFF.id);
-    expect(within(models).getByRole('option', { name: 'Local / llama-old (disabled)' })).toBeInTheDocument();
+    expect(models).toHaveAttribute('data-value', OFF.id);
+    expect(await optionLabels(user, models)).toContain('Local / llama-old (disabled)');
     expect(screen.getByRole('textbox', { name: 'Instructions' })).toHaveValue('Answer briefly.');
 
     const tokens = screen.getByRole('spinbutton', { name: 'Answer tokens' });

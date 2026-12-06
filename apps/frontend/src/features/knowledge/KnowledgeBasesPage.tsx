@@ -12,7 +12,6 @@ import {
   Heading,
   Input,
   Link,
-  Select,
   Stack,
   Table,
   TableContainer,
@@ -40,6 +39,7 @@ import { PERMISSIONS, useHasPermission } from '../auth/permissions';
 import { useListEmbeddingProfilesQuery } from '../providers/providersApi';
 import { AccessBadge, IndexingSummary } from './components';
 import { useCreateKnowledgeBaseMutation, useListKnowledgeBasesQuery } from './knowledgeApi';
+import { Select } from '../../shared/components/Select';
 
 function CreateKnowledgeBaseForm() {
   const { t, lookup } = useI18n();
@@ -132,16 +132,13 @@ function CreateKnowledgeBaseForm() {
                   <FormLabel>{t('kb.embeddingProfile')}</FormLabel>
                   <Select
                     value={selectedProfile}
-                    onChange={(event) => {
-                      setProfileId(event.target.value);
-                    }}
-                  >
-                    {active.map((profile) => (
-                      <option key={profile.id} value={profile.id}>
-                        {profile.name} ({profile.model_id}, {profile.dimensions})
-                      </option>
-                    ))}
-                  </Select>
+                    onChange={setProfileId}
+                    options={active.map((profile) => ({
+                      value: profile.id,
+                      label: profile.name,
+                      description: `${profile.model_id}, ${String(profile.dimensions)}`,
+                    }))}
+                  />
                   <FormErrorMessage>{fields.embedding_profile_id}</FormErrorMessage>
                   <FormHelperText>{t('kb.profileFixed')}</FormHelperText>
                 </FormControl>

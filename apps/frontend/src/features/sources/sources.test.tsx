@@ -15,6 +15,7 @@ import {
   mockApi,
   problem,
   requestOf,
+  chooseOption,
 } from '../../test/utils';
 import { browser } from './format';
 import { SYNC_POLL_INTERVAL_MS } from './sourcesApi';
@@ -142,6 +143,16 @@ async function sourceCard() {
   return within(await screen.findByTestId(`source-${SOURCE_ID}`));
 }
 
+/** Runs an action from the source's "More actions" menu. */
+async function moreAction(
+  user: ReturnType<typeof userEvent.setup>,
+  card: Awaited<ReturnType<typeof sourceCard>>,
+  name: string,
+) {
+  await user.click(card.getByRole('button', { name: /^More actions for/ }));
+  await user.click(await card.findByRole('menuitem', { name }));
+}
+
 afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
@@ -167,8 +178,9 @@ describe('external sources of a knowledge base', () => {
     expect(card.getByText(/Choosing a folder does not limit this access/)).toBeInTheDocument();
     expect(card.getByText(/<img src=x onerror=alert\(1\)>/)).toBeInTheDocument();
     expect(document.querySelector('img[src="x"]')).toBeNull();
-    expect(card.getByText('Folder: Contracts')).toBeInTheDocument();
-    expect(card.getByText('Schedule: Every 15 minutes')).toBeInTheDocument();
+    expect(card.getByTestId('source-folder')).toHaveTextContent('Contracts');
+    expect(card.getByTestId('source-schedule')).toHaveTextContent('Every 15 minutes');
+    expect(card.getByTestId('source-last-sync')).toHaveTextContent('failed');
     expect(card.getByTestId('last-sync-error')).toHaveTextContent('quota of this project is used up');
     expect(await card.findByTestId('latest-sync-job')).toHaveTextContent('3 added, 1 deleted');
     // The upload source belongs to the knowledge base and is not listed as an external source.
@@ -190,7 +202,38 @@ describe('external sources of a knowledge base', () => {
     for (const name of ['Reconnect', 'Change folder', 'Sync now', 'Check connection', 'Delete source']) {
       expect(card.queryByRole('button', { name })).not.toBeInTheDocument();
     }
+    expect(card.queryByRole('button', { name: /^More actions for/ })).not.toBeInTheDocument();
+    expect(card.queryByRole('combobox', { name: 'Sync schedule' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Add source' })).not.toBeInTheDocument();
+  });
+
+  it('marks the folder in use in the picker and goes back with the breadcrumbs', async () => {
+    const user = userEvent.setup();
+    renderKb(MANAGER, {
+      [`GET /data-sources/${SOURCE_ID}/browse`]: (_init, request) =>
+        new URL(request.url).searchParams.get('parent_id') === 'folder-1'
+          ? page([{ id: 'folder-9', name: 'Inner', kind: 'folder' }])
+          : page([
+              { id: 'folder-1', name: 'Contracts', kind: 'folder' },
+              { id: 'folder-5', name: 'Drafts', kind: 'folder' },
+            ]),
+    });
+    const card = await sourceCard();
+    await user.click(card.getByRole('button', { name: 'Change folder' }));
+    const picker = within(await card.findByTestId('folder-picker'));
+    // The folder of the source (Contracts) is marked and has no "Choose"; the others can be chosen.
+    expect(await picker.findByText('In use')).toBeInTheDocument();
+    expect(picker.queryByRole('button', { name: 'Choose Contracts' })).not.toBeInTheDocument();
+    expect(picker.getByRole('button', { name: 'Choose Drafts' })).toBeInTheDocument();
+    expect(picker.getByRole('button', { name: 'Up one level' })).toBeDisabled();
+
+    await user.click(picker.getByRole('button', { name: 'Contracts' }));
+    expect(await picker.findByText('Inner')).toBeInTheDocument();
+    const path = within(picker.getByRole('navigation', { name: 'Folder path' }));
+    expect(path.getByRole('button', { name: 'Contracts' })).toHaveAttribute('aria-current', 'location');
+    await user.click(picker.getByRole('button', { name: 'Up one level' }));
+    expect(await picker.findByText('Drafts')).toBeInTheDocument();
+    expect(picker.queryByText('Inner')).not.toBeInTheDocument();
   });
 
   it('adds a source and starts the OAuth connection in the browser', async () => {
@@ -234,7 +277,7 @@ describe('external sources of a knowledge base', () => {
         authorization_url: 'javascript:alert(1)',
       }),
     });
-    await user.click((await sourceCard()).getByRole('button', { name: 'Reconnect' }));
+    await moreAction(user, await sourceCard(), 'Reconnect');
     await waitFor(() => {
       expect(requests(fetchMock, 'POST', '/oauth/start')).toHaveLength(1);
     });
@@ -327,7 +370,7 @@ describe('external sources of a knowledge base', () => {
     await waitFor(() => {
       expect(requests(fetchMock, 'POST', '/sync')).toHaveLength(1);
     });
-    await user.click(await card.findByRole('button', { name: 'Full check' }));
+    await moreAction(user, card, 'Full check');
     expect(await card.findByText('A sync of this source is already queued or running.')).toBeInTheDocument();
     const bodies = await Promise.all(requests(fetchMock, 'POST', '/sync').map((request) => request.json()));
     expect(bodies).toEqual([{ mode: 'incremental' }, { mode: 'reconciliation' }]);
@@ -348,10 +391,10 @@ describe('external sources of a knowledge base', () => {
       [`DELETE /data-sources/${SOURCE_ID}`]: jsonResponse({ documents_deleted: 3 }),
     });
     const card = await sourceCard();
-    await user.click(card.getByRole('button', { name: 'Check connection' }));
+    await moreAction(user, card, 'Check connection');
     expect(await card.findByTestId('validation-result')).toHaveTextContent('access was revoked or expired');
 
-    await user.selectOptions(card.getByRole('combobox', { name: 'Sync schedule' }), 'Manual only');
+    await chooseOption(user, card.getByRole('combobox', { name: 'Sync schedule' }), 'Manual only');
     await waitFor(() => {
       expect(requests(fetchMock, 'PATCH', `/data-sources/${SOURCE_ID}`)).toHaveLength(1);
     });
@@ -428,7 +471,7 @@ describe('a Microsoft 365 source', () => {
       [`POST /data-sources/${SOURCE_ID}/oauth/start`]: jsonResponse({ authorization_url: authorize }),
       'GET /jobs': page([]),
     });
-    await user.selectOptions(await screen.findByRole('combobox', { name: 'Provider' }), 'Microsoft 365');
+    await chooseOption(user, await screen.findByRole('combobox', { name: 'Provider' }), 'Microsoft 365');
     await user.type(screen.getByRole('textbox', { name: 'Source name' }), 'Legal SharePoint');
     await user.click(screen.getByRole('button', { name: 'Add source' }));
     await waitFor(() => {
@@ -451,7 +494,7 @@ describe('a Microsoft 365 source', () => {
   it('explains a missing provider configuration in its own words', async () => {
     const user = userEvent.setup();
     renderKb(MANAGER, { 'POST /data-sources': problem(409, 'connector_not_configured') });
-    await user.selectOptions(await screen.findByRole('combobox', { name: 'Provider' }), 'Microsoft 365');
+    await chooseOption(user, await screen.findByRole('combobox', { name: 'Provider' }), 'Microsoft 365');
     await user.type(screen.getByRole('textbox', { name: 'Source name' }), 'Legal');
     await user.click(screen.getByRole('button', { name: 'Add source' }));
     expect(
@@ -482,12 +525,12 @@ describe('a Microsoft 365 source', () => {
     renderKb(MANAGER, { 'GET /data-sources': page([UPLOAD, source]) });
     const card = await sourceCard();
     expect(card.getByText('Microsoft 365')).toBeInTheDocument();
-    expect(card.getByText('Access granted by Microsoft:')).toBeInTheDocument();
+    expect(card.getByText('Access granted by Microsoft')).toBeInTheDocument();
     expect(
       within(card.getByTestId('granted-scopes')).getByText(`${GRAPH}Files.Read.All`),
     ).toBeInTheDocument();
     expect(card.getByText(/every file and SharePoint site this account can read/)).toBeInTheDocument();
-    expect(card.getByText('Folder: Documents')).toBeInTheDocument();
+    expect(card.getByTestId('source-folder')).toHaveTextContent('Documents');
     expect(card.getByTestId('last-sync-error')).toHaveTextContent(
       'Microsoft 365 is not reachable right now.',
     );

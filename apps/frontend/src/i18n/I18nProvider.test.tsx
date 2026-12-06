@@ -7,7 +7,7 @@ import { AppProviders } from '../app/providers/AppProviders';
 import { routes } from '../app/routes';
 import { makeStore } from '../app/store/store';
 import { CSRF_HEADER } from '../shared/api/baseApi';
-import { INITIALIZED, jsonResponse, mockApi, problem, requestOf, SESSION } from '../test/utils';
+import { INITIALIZED, jsonResponse, mockApi, problem, requestOf, SESSION, chooseOption } from '../test/utils';
 
 const OIDC_CONFIG = { enabled: false, display_name: null, password_login_enabled: true };
 const SESSIONS = { items: [] };
@@ -80,7 +80,7 @@ describe('interface language', () => {
     const fetchMock = renderAt('/login', signedOut);
     await screen.findByRole('heading', { name: 'Sign in' });
 
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Language' }), 'ru');
+    await chooseOption(userEvent, screen.getByRole('combobox', { name: 'Language' }), 'ru');
 
     expect(await screen.findByRole('heading', { name: 'Вход' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Войти' })).toBeInTheDocument();
@@ -105,7 +105,7 @@ describe('interface language', () => {
     });
     await screen.findByRole('heading', { name: 'My account' });
 
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Language' }), 'ru');
+    await chooseOption(userEvent, screen.getByRole('combobox', { name: 'Language' }), 'ru');
 
     expect(await screen.findByRole('heading', { name: 'Мой аккаунт' })).toBeInTheDocument();
     await waitFor(() => {
@@ -125,7 +125,7 @@ describe('interface language', () => {
     });
     await screen.findByRole('heading', { name: 'My account' });
 
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Language' }), 'ru');
+    await chooseOption(userEvent, screen.getByRole('combobox', { name: 'Language' }), 'ru');
 
     // The previous language is back, and the notice is in it.
     expect(await screen.findByText('The language could not be saved on the server.')).toBeInTheDocument();

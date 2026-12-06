@@ -15,6 +15,7 @@ import {
   mockApi,
   problem,
   requestOf,
+  chooseOption,
 } from '../../test/utils';
 
 const JOBS_ADMIN = {
@@ -172,7 +173,7 @@ describe('jobs page', () => {
     expect(screen.getByText('2 added')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Stop' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Status' }), 'running');
+    await chooseOption(user, screen.getByRole('combobox', { name: 'Status' }), 'running');
     await waitFor(() => {
       const last = urlsOf(fetchMock, 'GET', '/jobs').at(-1);
       expect(last?.searchParams.get('status')).toBe('running');

@@ -1,11 +1,12 @@
 import { Avatar, HStack, Menu, MenuButton, MenuDivider, MenuItem, MenuList, Text } from '@chakra-ui/react';
+import { useState } from 'react';
 import { Link as RouterLink, useNavigate } from 'react-router';
 
-import { LanguageMenuGroup } from '../../i18n/LanguageSwitcher';
+import { LanguageMenuSection } from '../../i18n/LanguageSwitcher';
 import { useI18n } from '../../i18n/context';
 import { config } from '../../shared/config/env';
-import { ThemeMenuGroup } from '../../shared/components/ThemeSwitcher';
-import { FolderIcon, LogoutIcon, PersonIcon, ShieldIcon } from '../../shared/components/icons';
+import { ThemeMenuSection } from '../../shared/components/ThemeSwitcher';
+import { FolderIcon, LogoutIcon, PersonIcon, SettingsIcon } from '../../shared/components/icons';
 import { allowedAdminSections } from '../admin/adminSections';
 import { authApi, useLogoutMutation } from './authApi';
 
@@ -19,6 +20,8 @@ export function UserMenu({ compact = false, onNavigate }: { compact?: boolean; o
   const navigate = useNavigate();
   const { data: session, isError } = authApi.endpoints.getSession.useQueryState();
   const [logout, { isLoading }] = useLogoutMutation();
+  // The language or the theme list unfolded inside the menu; folded again when the menu closes.
+  const [unfolded, setUnfolded] = useState<'language' | 'theme' | null>(null);
 
   if (session === undefined || isError) {
     return null;
@@ -35,7 +38,13 @@ export function UserMenu({ compact = false, onNavigate }: { compact?: boolean; o
 
   const name = session.user.display_name;
   return (
-    <Menu placement="top-start" gutter={6}>
+    <Menu
+      placement="top-start"
+      gutter={6}
+      onClose={() => {
+        setUnfolded(null);
+      }}
+    >
       <MenuButton
         w="full"
         px={2}
@@ -55,7 +64,7 @@ export function UserMenu({ compact = false, onNavigate }: { compact?: boolean; o
           )}
         </HStack>
       </MenuButton>
-      <MenuList minW="220px">
+      <MenuList minW="260px">
         <MenuItem as={RouterLink} to="/account" icon={<PersonIcon boxSize={4} />} onClick={onNavigate}>
           {t('menu.account')}
         </MenuItem>
@@ -68,13 +77,23 @@ export function UserMenu({ compact = false, onNavigate }: { compact?: boolean; o
           {t('menu.documents')}
         </MenuItem>
         {admin && (
-          <MenuItem as={RouterLink} to="/admin" icon={<ShieldIcon boxSize={4} />} onClick={onNavigate}>
+          <MenuItem as={RouterLink} to="/admin" icon={<SettingsIcon boxSize={4} />} onClick={onNavigate}>
             {t('menu.administration')}
           </MenuItem>
         )}
         <MenuDivider />
-        <LanguageMenuGroup />
-        <ThemeMenuGroup />
+        <LanguageMenuSection
+          isOpen={unfolded === 'language'}
+          onToggle={() => {
+            setUnfolded((open) => (open === 'language' ? null : 'language'));
+          }}
+        />
+        <ThemeMenuSection
+          isOpen={unfolded === 'theme'}
+          onToggle={() => {
+            setUnfolded((open) => (open === 'theme' ? null : 'theme'));
+          }}
+        />
         <MenuDivider />
         <MenuItem icon={<LogoutIcon boxSize={4} />} onClick={() => void onLogout()} isDisabled={isLoading}>
           {t('menu.signOut')}

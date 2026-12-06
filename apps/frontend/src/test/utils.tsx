@@ -1,4 +1,5 @@
-import { render, screen, type RenderResult } from '@testing-library/react';
+import { render, screen, within, type RenderResult } from '@testing-library/react';
+import type { UserEvent } from '@testing-library/user-event';
 import type { ReactElement } from 'react';
 import { vi } from 'vitest';
 
@@ -136,3 +137,38 @@ export const MEMBER_SESSION = {
   roles: ['member'],
   permissions: ['chat.use'],
 };
+
+/**
+ * Chooses an option of the design system's Select (`shared/components/Select`): opens the list and clicks the
+ * option whose accessible name matches, or (for a string) whose value is exactly the string.
+ */
+export async function chooseOption(
+  user: Pick<UserEvent, 'click'>,
+  combobox: HTMLElement,
+  option: string | RegExp,
+) {
+  if (combobox.getAttribute('aria-expanded') !== 'true') await user.click(combobox);
+  const listbox = await screen.findByRole('listbox');
+  const options = within(listbox).getAllByRole('option');
+  const byName = within(listbox).queryAllByRole('option', { name: option })[0];
+  const target =
+    byName ??
+    (typeof option === 'string' ? options.find((item) => item.dataset.value === option) : undefined);
+  if (target === undefined) {
+    throw new Error(
+      `chooseOption: no option ${String(option)} in ${options.map((item) => item.textContent).join(', ')}`,
+    );
+  }
+  await user.click(target);
+}
+
+/** The options a Select offers, by their visible label (opens and closes the list). */
+export async function optionLabels(user: UserEvent, combobox: HTMLElement): Promise<string[]> {
+  await user.click(combobox);
+  const listbox = await screen.findByRole('listbox');
+  const labels = within(listbox)
+    .getAllByRole('option')
+    .map((item) => item.textContent.trim());
+  await user.keyboard('{Escape}');
+  return labels;
+}

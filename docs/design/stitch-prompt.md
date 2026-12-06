@@ -145,8 +145,16 @@ Two patterns are used; design both:
 - **Alert banner** inside a card or page: icon + text (+ optional title, optional action button). Variants
   success / info / warning / error. Error alerts from the API show a title (e.g. "Cannot load users"), the message,
   and a muted line "Request ID:" + monospaced ID chip. Some have a "Try again" button.
-- **Toast**: bottom-center on mobile, bottom-right on desktop; success / error; auto-dismiss; never covers the
-  chat composer on mobile (sits above it).
+- **Toast**: top-right on every screen size (Chakra `toastOptions`, `src/app/toastOptions.ts`); success / error;
+  auto-dismiss; never covers the chat composer or other controls at the bottom; one toast per repeated action.
+- **Select** (`src/shared/components/Select.tsx`): the only drop-down of the interface (no native `<select>`,
+  enforced by ESLint). A field-styled button (or a pill, the chat's assistant picker) with the chosen value and a
+  chevron; the list is a raised surface with options (optional icon and second line), the chosen one in accent
+  with a check. ARIA select-only combobox; keyboard: arrows, Home/End, PageUp/PageDown, typeahead, Enter/Space,
+  Esc, Tab.
+- **File drop area** (`src/shared/components/FileDropzone.tsx`): dashed rounded area with a cloud icon, "Drag files
+  here" and a secondary "Choose files" button; the chosen files below with a document icon, size and a remove
+  button.
 - **Badges (status pills)**: small rounded pill, tinted background.
 - **Skeletons / spinners**: page-level centered spinner with label "Loading"; skeleton rows for tables and lists.
 - **Empty states**: small illustration or icon in a tinted circle, one sentence, optional primary action.

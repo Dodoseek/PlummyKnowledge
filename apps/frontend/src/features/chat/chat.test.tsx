@@ -15,6 +15,7 @@ import {
   problem,
   requestOf,
   SESSION,
+  chooseOption,
 } from '../../test/utils';
 import { PHONE_WIDTH, setViewportWidth } from '../../test/viewport';
 import { CITATION } from './fixtures';
@@ -171,7 +172,7 @@ describe('chat', () => {
           context: { before: ['Leave policy.'], after: [] },
         }),
     });
-    expect(await screen.findByRole('combobox')).toHaveValue(ASSISTANT_ID);
+    expect(await screen.findByRole('combobox')).toHaveAttribute('data-value', ASSISTANT_ID);
     const user = await ask('How early do I file a vacation?');
 
     const answer = await screen.findByTestId('answer');
@@ -416,7 +417,7 @@ describe('chat', () => {
     expect(await screen.findByRole('heading', { name: 'How can I help you today?' })).toBeInTheDocument();
     expect(screen.getByTestId('assistant-description')).toHaveTextContent('Vacations, policies, benefits');
     const user = userEvent.setup();
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Assistant' }), 'other');
+    await chooseOption(user, screen.getByRole('combobox', { name: 'Assistant' }), 'other');
     expect(screen.queryByTestId('assistant-description')).toBeNull();
     expect(screen.getByRole('textbox', { name: 'Message' })).toBeEnabled();
   });
@@ -639,7 +640,7 @@ describe('chat', () => {
     await user.click(await screen.findByRole('link', { name: 'Start chat' }));
     expect(router.state.location.pathname).toBe('/chat');
     expect(router.state.location.search).toBe(`?assistant=${ASSISTANT_ID}`);
-    expect(await screen.findByRole('combobox')).toHaveValue(ASSISTANT_ID);
+    expect(await screen.findByRole('combobox')).toHaveAttribute('data-value', ASSISTANT_ID);
     expect(screen.getByRole('link', { name: 'New chat' })).toHaveAttribute('href', '/chat');
   });
 });

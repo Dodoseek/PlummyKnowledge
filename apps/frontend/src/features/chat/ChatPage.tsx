@@ -11,7 +11,6 @@ import {
   HStack,
   IconButton,
   Link,
-  Select,
   Spinner,
   Stack,
   Text,
@@ -26,7 +25,15 @@ import type { MessageKey } from '../../i18n/catalogs';
 import { useI18n, type Lookup } from '../../i18n/context';
 import { toApiError } from '../../shared/api/errors';
 import { ApiErrorAlert } from '../../shared/components/ApiErrorAlert';
-import { ArrowUpIcon, ChatBubbleIcon, CopyIcon, RefreshIcon, StopIcon } from '../../shared/components/icons';
+import {
+  ArrowUpIcon,
+  ChatBubbleIcon,
+  CopyIcon,
+  RefreshIcon,
+  SparkleIcon,
+  StopIcon,
+} from '../../shared/components/icons';
+import { Select } from '../../shared/components/Select';
 import { useListAssistantsQuery, type Assistant } from '../assistants/assistantsApi';
 import { SetupHints } from '../assistants/SetupHints';
 import { useSetupStatus } from '../assistants/setupStatus';
@@ -143,7 +150,12 @@ function CopyButton({ text }: { text: string }) {
   const copy = () => {
     clipboard
       .writeText(text.replace(MARKER, ''))
-      .then(() => toast({ title: t('chat.copied'), status: 'success', duration: 1500, position: 'bottom' }))
+      .then(() => {
+        // One toast however often the button is pressed.
+        if (!toast.isActive('chat-copied')) {
+          toast({ id: 'chat-copied', title: t('chat.copied'), status: 'success', duration: 1500 });
+        }
+      })
       .catch(() => toast({ title: t('chat.copyFailed'), status: 'error', duration: 3000 }));
   };
   return (
@@ -453,27 +465,13 @@ function AssistantPicker({
   return (
     <Select
       aria-label={t('chat.assistant')}
-      size="sm"
-      variant="filled"
-      borderRadius="full"
-      w="auto"
+      variant="chip"
       maxW="full"
-      fontWeight={700}
-      bg="bg.active"
-      color="fg.accent"
-      _hover={{ bg: 'bg.hover' }}
+      leftIcon={<SparkleIcon boxSize={4} />}
       value={value}
-      onChange={(event) => {
-        onChange(event.target.value);
-      }}
-      sx={{ borderRadius: '9999px', paddingInlineStart: 4 }}
-    >
-      {assistants.map((assistant) => (
-        <option key={assistant.id} value={assistant.id}>
-          {assistant.name}
-        </option>
-      ))}
-    </Select>
+      onChange={onChange}
+      options={assistants.map((assistant) => ({ value: assistant.id, label: assistant.name }))}
+    />
   );
 }
 

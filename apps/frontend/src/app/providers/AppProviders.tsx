@@ -5,6 +5,7 @@ import { Provider as ReduxProvider } from 'react-redux';
 import { I18nProvider } from '../../i18n/I18nProvider';
 import { makeStore, type AppStore } from '../store/store';
 import { theme } from '../theme';
+import { TOAST_OPTIONS } from '../toastOptions';
 import { themeStorageManager } from '../themePreference';
 
 interface AppProvidersProps {
@@ -18,7 +19,7 @@ export function AppProviders({ children, store }: AppProvidersProps) {
   return (
     <ReduxProvider store={appStore}>
       <I18nProvider>
-        <ChakraProvider theme={theme} colorModeManager={themeStorageManager}>
+        <ChakraProvider theme={theme} colorModeManager={themeStorageManager} toastOptions={TOAST_OPTIONS}>
           {children}
         </ChakraProvider>
       </I18nProvider>

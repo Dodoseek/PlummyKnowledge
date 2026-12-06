@@ -11,7 +11,6 @@ import {
   FormLabel,
   Heading,
   Input,
-  Select,
   SimpleGrid,
   Stack,
   Text,
@@ -38,6 +37,7 @@ import {
 } from './assistantsApi';
 import { SetupHints } from './SetupHints';
 import { useSetupStatus } from './setupStatus';
+import { Select } from '../../shared/components/Select';
 
 type NumberFields = Record<keyof AssistantRetrieval | keyof AssistantLimits, string>;
 
@@ -201,13 +201,12 @@ export function AssistantForm({ assistant, submitLabel, isLoading, error, onSubm
             <FormLabel>{t('common.status')}</FormLabel>
             <Select
               value={status}
-              onChange={(event) => {
-                setStatus(event.target.value as AssistantStatus);
-              }}
-            >
-              <option value="active">{t('assistantStatus.active')}</option>
-              <option value="disabled">{t('assistantForm.statusDisabled')}</option>
-            </Select>
+              onChange={setStatus}
+              options={[
+                { value: 'active', label: t('assistantStatus.active') },
+                { value: 'disabled', label: t('assistantForm.statusDisabled') },
+              ]}
+            />
           </FormControl>
         </SimpleGrid>
         <FormControl isInvalid={fields.description !== undefined}>
@@ -237,33 +236,26 @@ export function AssistantForm({ assistant, submitLabel, isLoading, error, onSubm
             <FormLabel>{t('assistantForm.chatModel')}</FormLabel>
             <Select
               value={selectedModel}
-              onChange={(event) => {
-                setModelId(event.target.value);
-              }}
-            >
-              {modelOptions.map((option) => (
-                <option key={option.model.id} value={option.model.id}>
-                  {modelLabel(option, t)}
-                </option>
-              ))}
-            </Select>
+              onChange={setModelId}
+              options={modelOptions.map((option) => ({
+                value: option.model.id,
+                label: modelLabel(option, t),
+              }))}
+            />
             <FormErrorMessage>{fields.model_config_id}</FormErrorMessage>
           </FormControl>
           <FormControl isRequired isInvalid={fields.embedding_profile_id !== undefined}>
             <FormLabel>{t('assistantForm.embeddingProfile')}</FormLabel>
             <Select
               value={selectedProfile}
-              onChange={(event) => {
-                setProfileId(event.target.value);
-              }}
-            >
-              {profileOptions.map((profile) => (
-                <option key={profile.id} value={profile.id}>
-                  {profile.name} ({profile.model_id})
-                  {profile.status !== 'active' ? ` — ${t(`profileStatus.${profile.status}`)}` : ''}
-                </option>
-              ))}
-            </Select>
+              onChange={setProfileId}
+              options={profileOptions.map((profile) => ({
+                value: profile.id,
+                label: `${profile.name} (${profile.model_id})${
+                  profile.status !== 'active' ? ` — ${t(`profileStatus.${profile.status}`)}` : ''
+                }`,
+              }))}
+            />
             <FormErrorMessage>{fields.embedding_profile_id}</FormErrorMessage>
           </FormControl>
         </SimpleGrid>

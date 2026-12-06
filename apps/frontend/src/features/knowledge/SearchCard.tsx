@@ -14,7 +14,6 @@ import {
   Heading,
   HStack,
   Input,
-  Select,
   Stack,
   Text,
 } from '@chakra-ui/react';
@@ -27,6 +26,7 @@ import { fieldErrorsByName } from '../../shared/api/messages';
 import { ApiErrorAlert } from '../../shared/components/ApiErrorAlert';
 import { hitLocation } from './format';
 import { useSearchKnowledgeBaseMutation, type SearchHit, type SearchMode } from './knowledgeApi';
+import { Select } from '../../shared/components/Select';
 
 const MODES: { value: SearchMode; label: MessageKey }[] = [
   { value: 'hybrid', label: 'search.mode.hybrid' },
@@ -106,16 +106,9 @@ export function SearchCard({ kbId }: { kbId: string }) {
                 <FormLabel>{t('search.mode')}</FormLabel>
                 <Select
                   value={mode}
-                  onChange={(event) => {
-                    setMode(event.target.value as SearchMode);
-                  }}
-                >
-                  {MODES.map((item) => (
-                    <option key={item.value} value={item.value}>
-                      {t(item.label)}
-                    </option>
-                  ))}
-                </Select>
+                  onChange={setMode}
+                  options={MODES.map((item) => ({ value: item.value, label: t(item.label) }))}
+                />
               </FormControl>
               <Button
                 type="submit"

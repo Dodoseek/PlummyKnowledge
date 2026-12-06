@@ -15,7 +15,6 @@ import {
   NumberInputField,
   Radio,
   RadioGroup,
-  Select,
   SimpleGrid,
   Stack,
   Table,
@@ -53,6 +52,7 @@ import {
   type Provider,
   type ProfileStatus,
 } from './providersApi';
+import { Select } from '../../shared/components/Select';
 
 const METRICS: { value: DistanceMetric; label: MessageKey }[] = [
   { value: 'cosine', label: 'metric.cosine' },
@@ -147,16 +147,9 @@ function CreateProfileForm({ providers }: { providers: Provider[] }) {
                   <FormLabel>{t('sources.provider')}</FormLabel>
                   <Select
                     value={selectedProvider}
-                    onChange={(event) => {
-                      setProviderId(event.target.value);
-                    }}
-                  >
-                    {candidates.map((provider) => (
-                      <option key={provider.id} value={provider.id}>
-                        {provider.name}
-                      </option>
-                    ))}
-                  </Select>
+                    onChange={setProviderId}
+                    options={candidates.map((provider) => ({ value: provider.id, label: provider.name }))}
+                  />
                   <FormErrorMessage>{fields.provider_id}</FormErrorMessage>
                 </FormControl>
               </SimpleGrid>
@@ -240,16 +233,9 @@ function CreateProfileForm({ providers }: { providers: Provider[] }) {
                     <FormLabel>{t('profiles.metric')}</FormLabel>
                     <Select
                       value={metric}
-                      onChange={(event) => {
-                        setMetric(event.target.value as DistanceMetric);
-                      }}
-                    >
-                      {METRICS.map((item) => (
-                        <option key={item.value} value={item.value}>
-                          {t(item.label)}
-                        </option>
-                      ))}
-                    </Select>
+                      onChange={setMetric}
+                      options={METRICS.map((item) => ({ value: item.value, label: t(item.label) }))}
+                    />
                   </FormControl>
                   <Checkbox
                     alignSelf="flex-end"
@@ -309,16 +295,11 @@ function ProfileRow({
             aria-label={t('profiles.statusOf', { name: profile.name })}
             value={profile.status}
             isDisabled={!canManage || profile.status === 'retired'}
-            onChange={(event) => {
-              void updateProfile({ id: profile.id, status: event.target.value as ProfileStatus });
+            onChange={(status) => {
+              void updateProfile({ id: profile.id, status });
             }}
-          >
-            {STATUSES.map((status) => (
-              <option key={status} value={status}>
-                {t(`profileStatus.${status}`)}
-              </option>
-            ))}
-          </Select>
+            options={STATUSES.map((status) => ({ value: status, label: t(`profileStatus.${status}`) }))}
+          />
         </Td>
         {canManage && (
           <Td>

@@ -15,6 +15,8 @@ import {
   mockApi,
   problem,
   requestOf,
+  chooseOption,
+  optionLabels,
 } from '../../test/utils';
 import { formatMoney, formatRequestCost, percentChange, sumMoney } from './format';
 import { isValidPeriod, presetPeriod, shiftPeriod } from './period';
@@ -283,10 +285,10 @@ describe('AI usage page', () => {
     const user = userEvent.setup();
     const { fetchMock } = renderAt('/admin/usage', ANALYST, usageHandlers());
     const provider = await screen.findByRole('combobox', { name: 'Provider' });
-    await waitFor(() => {
-      expect(within(provider).getByRole('option', { name: 'OpenAI — production' })).toBeInTheDocument();
+    await waitFor(async () => {
+      expect(await optionLabels(user, provider)).toContain('OpenAI — production');
     });
-    await user.selectOptions(provider, OPENAI);
+    await chooseOption(user, provider, OPENAI);
     await waitFor(() => {
       expect(
         usageRequests(fetchMock, '/usage/summary').some(
@@ -308,10 +310,10 @@ describe('AI usage page', () => {
     await user.click(screen.getByRole('button', { name: 'Filters' }));
     const drawer = await screen.findByRole('dialog');
     const provider = within(drawer).getByRole('combobox', { name: 'Provider' });
-    await waitFor(() => {
-      expect(within(provider).getByRole('option', { name: 'OpenAI — production' })).toBeInTheDocument();
+    await waitFor(async () => {
+      expect(await optionLabels(user, provider)).toContain('OpenAI — production');
     });
-    await user.selectOptions(provider, OPENAI);
+    await chooseOption(user, provider, OPENAI);
     await user.click(within(drawer).getByRole('button', { name: 'Apply' }));
     expect(await screen.findByRole('button', { name: 'Filters 1' })).toBeInTheDocument();
   });
@@ -465,15 +467,18 @@ describe('spending limits', () => {
     expect(await screen.findByText(/Limits count the real-time estimate/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Set limit' }));
     const dialog = await screen.findByRole('dialog', { name: 'Spending limit' });
-    await user.selectOptions(within(dialog).getByRole('combobox', { name: 'Applies to' }), 'provider');
+    await chooseOption(user, within(dialog).getByRole('combobox', { name: 'Applies to' }), 'provider');
     const provider = within(dialog).getByRole('combobox', { name: /^Provider/ });
     // OpenAI already has a limit: the API allows one per provider.
-    await waitFor(() => {
-      expect(
-        within(provider).getByRole('option', { name: 'OpenAI — production — already has a limit' }),
-      ).toBeDisabled();
+    await waitFor(async () => {
+      expect(await optionLabels(user, provider)).toContain('OpenAI — production — already has a limit');
     });
-    await user.selectOptions(provider, OLLAMA);
+    await user.click(provider);
+    expect(screen.getByRole('option', { name: 'OpenAI — production — already has a limit' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+    await chooseOption(user, provider, OLLAMA);
     await user.type(within(dialog).getByRole('textbox', { name: /Monthly amount/ }), '250,5');
     await user.click(within(dialog).getByRole('radio', { name: /Hard limit — stop new requests/ }));
     await user.click(within(dialog).getByRole('checkbox', { name: '50 %' }));
@@ -568,8 +573,8 @@ describe('spending limits', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Spending limit' });
     // The installation already has a limit, so a new one starts with a provider.
     const scope = within(dialog).getByRole('combobox', { name: 'Applies to' });
-    expect(scope).toHaveValue('provider');
-    await user.selectOptions(scope, 'instance');
+    expect(scope).toHaveAttribute('data-value', 'provider');
+    await chooseOption(user, scope, 'instance');
     await user.type(within(dialog).getByRole('textbox', { name: /Monthly amount/ }), '0');
     for (const value of ['50 %', '80 %', '100 %']) {
       await user.click(within(dialog).getByRole('checkbox', { name: value }));
@@ -1023,8 +1028,8 @@ describe('price list', () => {
     expect(within(dialog).getAllByText(/Enter a price from 0 to 1,000,000/)).toHaveLength(2);
     expect(fetchMock.mock.calls.map(requestOf).some((request) => request.method === 'POST')).toBe(false);
 
-    await user.selectOptions(within(dialog).getByRole('combobox', { name: 'Provider' }), 'ollama');
-    await user.selectOptions(within(dialog).getByRole('combobox', { name: 'Applies to' }), 'any');
+    await chooseOption(user, within(dialog).getByRole('combobox', { name: 'Provider' }), 'ollama');
+    await chooseOption(user, within(dialog).getByRole('combobox', { name: 'Applies to' }), 'any');
     expect(within(dialog).queryByRole('textbox', { name: /^Model/ })).toBeNull();
     await user.type(within(dialog).getByRole('textbox', { name: /^Input \/ 1M/ }), '0');
     await user.clear(within(dialog).getByRole('textbox', { name: /^Output/ }));

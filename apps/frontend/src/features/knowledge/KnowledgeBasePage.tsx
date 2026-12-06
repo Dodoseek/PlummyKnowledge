@@ -11,7 +11,6 @@ import {
   FormLabel,
   Heading,
   HStack,
-  Input,
   List,
   ListItem,
   Stack,
@@ -37,6 +36,7 @@ import { useParams, useSearchParams } from 'react-router';
 import { toApiError } from '../../shared/api/errors';
 import { fieldErrorMessage, messageFor } from '../../shared/api/messages';
 import { ApiErrorAlert } from '../../shared/components/ApiErrorAlert';
+import { FileDropzone } from '../../shared/components/FileDropzone';
 import { PageSpinner } from '../../shared/components/PageSpinner';
 import { PageHeader } from '../../shared/components/layout';
 import { ConfirmButton, Pager } from '../admin/components';
@@ -69,9 +69,9 @@ interface UploadFailure {
 }
 
 function UploadCard({ kbId }: { kbId: string }) {
-  const { t, lookup } = useI18n();
+  const i18n = useI18n();
+  const { t, lookup } = i18n;
   const [uploadDocument] = useUploadDocumentMutation();
-  const input = useRef<HTMLInputElement>(null);
   const [files, setFiles] = useState<File[]>([]);
   const [busy, setBusy] = useState(false);
   const [uploaded, setUploaded] = useState(0);
@@ -97,7 +97,6 @@ function UploadCard({ kbId }: { kbId: string }) {
     }
     setBusy(false);
     setFiles([]);
-    if (input.current !== null) input.current.value = '';
   };
 
   return (
@@ -110,15 +109,13 @@ function UploadCard({ kbId }: { kbId: string }) {
           <Stack spacing={4}>
             <FormControl>
               <FormLabel>{t('upload.files')}</FormLabel>
-              <Input
-                ref={input}
-                type="file"
+              <FileDropzone
+                files={files}
+                onChange={setFiles}
                 multiple
                 accept={ACCEPT}
-                p={1}
-                onChange={(event) => {
-                  setFiles(Array.from(event.target.files ?? []));
-                }}
+                isDisabled={busy}
+                formatSize={(bytes) => formatBytes(bytes, i18n)}
               />
               <FormHelperText>{t('upload.hint')}</FormHelperText>
             </FormControl>

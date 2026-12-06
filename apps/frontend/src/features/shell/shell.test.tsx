@@ -256,6 +256,37 @@ describe('account menu', () => {
     expect(router.state.location.pathname).toBe('/knowledge-bases');
   });
 
+  it('unfolds the language and the theme as lists inside the menu', async () => {
+    const user = userEvent.setup();
+    const fetchMock = renderAt('/chat', {
+      'PATCH /auth/me': jsonResponse({ ...MEMBER_SESSION, user: { ...MEMBER_SESSION.user, locale: 'ru' } }),
+    }).fetchMock;
+    await user.click(await screen.findByTestId('current-user'));
+    const language = await screen.findByRole('menuitem', { name: /^Language/ });
+    // Folded: the current choice only, in its own language.
+    expect(language).toHaveAttribute('aria-expanded', 'false');
+    expect(within(language).getByText('English')).toHaveAttribute('lang', 'en');
+    expect(screen.queryByRole('menuitemradio', { name: 'Русский' })).toBeNull();
+
+    await user.click(language);
+    expect(language).toHaveAttribute('aria-expanded', 'true');
+    // Every catalog is offered, named in itself (a new locales/<tag>.json appears here on its own).
+    const russian = screen.getByRole('menuitemradio', { name: 'Русский' });
+    expect(russian).toHaveAttribute('lang', 'ru');
+    expect(screen.getByRole('menuitemradio', { name: 'English' })).toHaveAttribute('aria-checked', 'true');
+
+    const theme = screen.getByRole('menuitem', { name: /^Theme/ });
+    await user.click(theme);
+    // One list at a time.
+    expect(screen.queryByRole('menuitemradio', { name: 'Русский' })).toBeNull();
+    expect(screen.getByRole('menuitemradio', { name: 'Dark' })).toBeInTheDocument();
+    await user.click(screen.getByRole('menuitem', { name: /^Language/ }));
+    await user.click(screen.getByRole('menuitemradio', { name: 'Русский' }));
+    await waitFor(() => {
+      expect(fetchMock.mock.calls.map(requestOf).some((request) => request.method === 'PATCH')).toBe(true);
+    });
+  });
+
   it('adds administration with an admin permission', async () => {
     renderAt('/chat', {}, ADMIN_SESSION);
     await screen.findByTestId('current-user');

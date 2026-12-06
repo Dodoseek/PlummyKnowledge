@@ -14,6 +14,7 @@ import {
   mockApi,
   problem,
   requestOf,
+  chooseOption,
 } from '../../test/utils';
 
 const MANAGER = {
@@ -202,11 +203,11 @@ describe('knowledge base access', () => {
     const saveAccess = screen.getByRole('button', { name: 'Save access' });
     expect(saveAccess).toBeDisabled();
 
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Principal type' }), 'group');
+    await chooseOption(user, screen.getByRole('combobox', { name: 'Principal type' }), 'group');
     await user.type(screen.getByRole('textbox', { name: 'Find a group' }), 'Law');
     await user.click(await screen.findByRole('button', { name: 'Add Lawyers' }));
     expect(screen.getByRole('button', { name: 'Add Lawyers' })).toBeDisabled(); // listed once only
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Access of Lawyers' }), 'manage');
+    await chooseOption(user, screen.getByRole('combobox', { name: 'Access of Lawyers' }), 'manage');
     await user.click(saveAccess);
 
     expect(await screen.findByText('Access saved.')).toBeInTheDocument();
@@ -278,6 +279,6 @@ describe('knowledge base access', () => {
     expect(within(candidates).queryByText('Bob')).not.toBeInTheDocument();
     await user.click(within(candidates).getByRole('button', { name: 'Add Ann' }));
     const row = screen.getByRole('combobox', { name: 'Access of Ann' });
-    expect(row).toHaveValue('read'); // a new entry starts with read access
+    expect(row).toHaveAttribute('data-value', 'read'); // a new entry starts with read access
   });
 });

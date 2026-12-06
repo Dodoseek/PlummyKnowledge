@@ -213,6 +213,21 @@ separately.
 
 ### Changed
 
+- The interface uses one design-system drop-down instead of the browser's native lists everywhere (forms, filters,
+  the chat's assistant picker, the language): it follows both themes, works with the keyboard (arrows, Home/End,
+  typing the first letters, Enter, Esc) and with screen readers (an ARIA combobox with a listbox).
+- The account menu has a gear next to Settings; the language and the theme are drop-down lists with icons inside
+  the menu. Languages come from the translation catalogs and are named in themselves, so a new language appears in
+  the menu without changes.
+- Documents are uploaded through a drop area: drag files onto it or press "Choose files"; the chosen files are
+  listed with their size and can be removed one by one.
+- A knowledge base's external sources are easier to read: each source is a card with its status, a list of
+  account, folder, schedule (changed right there), last and next sync and the granted access; rarely used actions
+  (full check, connection check, reconnecting) moved to the "⋯" menu. The folder browser of Google Drive and
+  Microsoft 365 shows folders with icons, breadcrumbs, "Up one level" and the folder in use.
+- Notifications (such as "Copied") appear at the top right and no longer cover the chat's message box; pressing
+  Copy repeatedly shows one notification.
+
 - The administration area is now called "Settings" ("Настройки") in the account menu, the page title and hints;
   its address `/admin` is unchanged.
 - Dependency updates: Redis 8.12 (`redis:8.12-alpine`, also the base of the production `redis` image), docling

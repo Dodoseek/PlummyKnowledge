@@ -20,7 +20,6 @@ import {
   ModalOverlay,
   Radio,
   RadioGroup,
-  Select,
   Stack,
   Text,
 } from '@chakra-ui/react';
@@ -41,6 +40,7 @@ import {
   type LimitScope,
   type UsageLimit,
 } from './usageApi';
+import { Select } from '../../shared/components/Select';
 
 const SCOPES: LimitScope[] = ['instance', 'provider', 'assistant', 'user'];
 
@@ -100,18 +100,13 @@ function ScopePicker({
         <FormLabel>{t('usage.limitForm.appliesTo')}</FormLabel>
         <Select
           value={scope}
-          onChange={(event) => {
-            onScope(event.target.value as LimitScope);
+          onChange={(next) => {
+            onScope(next);
             onScopeId('');
             setSearch('');
           }}
-        >
-          {SCOPES.map((value) => (
-            <option key={value} value={value}>
-              {t(`usage.limitForm.scope.${value}`)}
-            </option>
-          ))}
-        </Select>
+          options={SCOPES.map((value) => ({ value, label: t(`usage.limitForm.scope.${value}`) }))}
+        />
         {scope === 'instance' && hasLimit(limits, 'instance', null) && (
           <FormHelperText>{t('usage.limitForm.alreadySet')}</FormHelperText>
         )}
@@ -135,19 +130,16 @@ function ScopePicker({
           <Select
             value={scopeId}
             placeholder={isFetching ? t('common.loading') : t('usage.limitForm.choose')}
-            onChange={(event) => {
-              onScopeId(event.target.value);
-            }}
-          >
-            {choices.map((choice) => {
+            onChange={onScopeId}
+            options={choices.map((choice) => {
               const taken = hasLimit(limits, scope, choice.value);
-              return (
-                <option key={choice.value} value={choice.value} disabled={taken}>
-                  {taken ? t('usage.limitForm.taken', { name: choice.name }) : choice.name}
-                </option>
-              );
+              return {
+                value: choice.value,
+                label: taken ? t('usage.limitForm.taken', { name: choice.name }) : choice.name,
+                disabled: taken,
+              };
             })}
-          </Select>
+          />
           {!isFetching && choices.length === 0 && (
             <FormHelperText>{t('usage.limitForm.nothingToChoose')}</FormHelperText>
           )}

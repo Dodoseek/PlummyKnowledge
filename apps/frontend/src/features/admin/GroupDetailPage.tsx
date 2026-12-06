@@ -13,7 +13,6 @@ import {
   Input,
   List,
   ListItem,
-  Select,
   Stack,
   Text,
   Textarea,
@@ -40,6 +39,7 @@ import {
   type GroupDetails,
 } from './adminApi';
 import { ConfirmButton, RoleCheckboxes, StatusBadge } from './components';
+import { Select } from '../../shared/components/Select';
 
 /** Granted to users directly only (the last-administrator rule depends on it). */
 const NOT_FOR_GROUPS = ['admin'];
@@ -177,18 +177,11 @@ function MembersCard({ group, run, canManage }: { group: GroupDetails; run: Run;
                   aria-label={t('group.userToAdd')}
                   placeholder={t('group.selectUser')}
                   value={candidate}
-                  onChange={(event) => {
-                    setCandidate(event.target.value);
-                  }}
-                >
-                  {(candidates.data?.items ?? [])
+                  onChange={setCandidate}
+                  options={(candidates.data?.items ?? [])
                     .filter((user) => !memberIds.includes(user.id))
-                    .map((user) => (
-                      <option key={user.id} value={user.id}>
-                        {user.display_name} ({user.email})
-                      </option>
-                    ))}
-                </Select>
+                    .map((user) => ({ value: user.id, label: user.display_name, description: user.email }))}
+                />
                 <Button
                   colorScheme="brand"
                   isDisabled={candidate === ''}

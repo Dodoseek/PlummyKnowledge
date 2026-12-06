@@ -5,7 +5,6 @@ import {
   CardBody,
   Heading,
   HStack,
-  Select,
   Stack,
   Tab,
   TabList,
@@ -41,6 +40,7 @@ import {
   type AnyJob,
   type JobType,
 } from './jobsApi';
+import { Select } from '../../shared/components/Select';
 
 const PAGE_SIZE = 25;
 const TYPES: JobType[] = ['ingestion', 'sync'];
@@ -160,22 +160,19 @@ function JobsList() {
                   <Tab>{t('jobs.sync')}</Tab>
                 </TabList>
               </Tabs>
-              <Select
+              <Select<JobStatus | ''>
                 aria-label={t('common.status')}
                 maxW={{ md: '44' }}
                 value={status}
-                onChange={(event) => {
-                  setStatus(event.target.value as JobStatus | '');
+                onChange={(next) => {
+                  setStatus(next);
                   pager.reset();
                 }}
-              >
-                <option value="">{t('users.allStatuses')}</option>
-                {STATUSES.map((value) => (
-                  <option key={value} value={value}>
-                    {t(`jobStatus.${value}`)}
-                  </option>
-                ))}
-              </Select>
+                options={[
+                  { value: '', label: t('users.allStatuses') },
+                  ...STATUSES.map((value) => ({ value, label: t(`jobStatus.${value}`) })),
+                ]}
+              />
             </HStack>
             {jobs.isLoading && <PageSpinner />}
             {jobs.isError && <ApiErrorAlert error={toApiError(jobs.error)} title={t('jobs.loadFailed')} />}

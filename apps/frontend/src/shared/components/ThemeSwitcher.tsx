@@ -1,5 +1,6 @@
 import {
   Button,
+  Flex,
   HStack,
   IconButton,
   MenuItemOption,
@@ -13,6 +14,7 @@ import type { ReactElement } from 'react';
 import { THEME_PREFERENCES, useThemePreference, type ThemePreference } from '../../app/themePreference';
 import { useI18n } from '../../i18n/context';
 import { DarkModeIcon, LightModeIcon, SystemModeIcon } from './icons';
+import { MenuDisclosure } from './MenuDisclosure';
 
 const ICONS: Record<ThemePreference, ReactElement> = {
   light: <LightModeIcon boxSize={4} />,
@@ -63,25 +65,37 @@ export function ThemeSegmented(props: StackProps) {
   );
 }
 
-/** The themes as choices inside the account menu. */
-export function ThemeMenuGroup() {
+/** The theme in the account menu: a row with the current theme that unfolds the three choices with icons. */
+export function ThemeMenuSection({ isOpen, onToggle }: { isOpen: boolean; onToggle: () => void }) {
   const { t } = useI18n();
   const [preference, setPreference] = useThemePreference();
   return (
-    <MenuOptionGroup
-      title={t('theme.label')}
-      type="radio"
-      value={preference}
-      onChange={(value) => {
-        if (value === 'light' || value === 'dark' || value === 'system') setPreference(value);
-      }}
+    <MenuDisclosure
+      icon={ICONS[preference]}
+      label={t('theme.label')}
+      value={t(`theme.${preference}`)}
+      isOpen={isOpen}
+      onToggle={onToggle}
     >
-      {THEME_PREFERENCES.map((value) => (
-        <MenuItemOption key={value} value={value}>
-          {t(`theme.${value}`)}
-        </MenuItemOption>
-      ))}
-    </MenuOptionGroup>
+      <MenuOptionGroup
+        type="radio"
+        value={preference}
+        onChange={(value) => {
+          if (value === 'light' || value === 'dark' || value === 'system') setPreference(value);
+        }}
+      >
+        {THEME_PREFERENCES.map((value) => (
+          <MenuItemOption key={value} value={value}>
+            <HStack as="span" spacing={2}>
+              <Flex as="span" aria-hidden color="fg.muted">
+                {ICONS[value]}
+              </Flex>
+              <span>{t(`theme.${value}`)}</span>
+            </HStack>
+          </MenuItemOption>
+        ))}
+      </MenuOptionGroup>
+    </MenuDisclosure>
   );
 }
 

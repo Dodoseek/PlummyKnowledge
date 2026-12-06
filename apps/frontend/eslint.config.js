@@ -33,6 +33,19 @@ export default defineConfig([
           message: 'dangerouslySetInnerHTML is forbidden; render untrusted content as text.',
         },
       ],
+      // One drop-down for the whole interface: the design system's Select (keyboard, ARIA, both themes).
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            {
+              name: '@chakra-ui/react',
+              importNames: ['Select'],
+              message: 'Use Select from src/shared/components/Select (the design system drop-down).',
+            },
+          ],
+        },
+      ],
       '@typescript-eslint/restrict-template-expressions': ['error', { allowNumber: true }],
       '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_', varsIgnorePattern: '^_' }],
     },

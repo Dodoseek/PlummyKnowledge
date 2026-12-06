@@ -21,7 +21,6 @@ import {
   ModalFooter,
   ModalHeader,
   ModalOverlay,
-  Select,
   SimpleGrid,
   Skeleton,
   Stack,
@@ -57,6 +56,7 @@ import {
   type UnpricedModel,
   type UsagePeriod,
 } from './usageApi';
+import { Select } from '../../shared/components/Select';
 
 const MATCHES: PriceMatch[] = ['exact', 'prefix', 'any'];
 const PARTS = ['input_per_mtok', 'cached_input_per_mtok', 'cache_write_per_mtok', 'output_per_mtok'] as const;
@@ -153,31 +153,20 @@ function PriceForm({ editing, onClose }: { editing: PriceEditing; onClose: () =>
                   <FormLabel>{t('usage.prices.providerType')}</FormLabel>
                   <Select
                     value={providerType}
-                    onChange={(event) => {
-                      setProviderType(event.target.value);
-                    }}
-                  >
-                    {PROVIDER_TYPES.map((type) => (
-                      <option key={type.value} value={type.value}>
-                        {typeName(type.value, lookup)}
-                      </option>
-                    ))}
-                  </Select>
+                    onChange={setProviderType}
+                    options={PROVIDER_TYPES.map((type) => ({
+                      value: type.value,
+                      label: typeName(type.value, lookup),
+                    }))}
+                  />
                 </FormControl>
                 <FormControl>
                   <FormLabel>{t('usage.prices.match')}</FormLabel>
                   <Select
                     value={match}
-                    onChange={(event) => {
-                      setMatch(event.target.value as PriceMatch);
-                    }}
-                  >
-                    {MATCHES.map((value) => (
-                      <option key={value} value={value}>
-                        {t(`usage.prices.matchName.${value}`)}
-                      </option>
-                    ))}
-                  </Select>
+                    onChange={setMatch}
+                    options={MATCHES.map((value) => ({ value, label: t(`usage.prices.matchName.${value}`) }))}
+                  />
                 </FormControl>
               </SimpleGrid>
               {match !== 'any' && (

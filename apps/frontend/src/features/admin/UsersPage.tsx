@@ -20,7 +20,6 @@ import {
   ModalFooter,
   ModalHeader,
   ModalOverlay,
-  Select,
   Stack,
   Table,
   TableContainer,
@@ -53,6 +52,7 @@ import {
 import { ActivationLinkNotice, Pager, RoleCheckboxes, StatusBadge } from './components';
 import { useRoleText } from './roleText';
 import { useCursorPager } from './useCursorPager';
+import { Select } from '../../shared/components/Select';
 
 const PAGE_SIZE = 25;
 
@@ -235,20 +235,21 @@ function UsersList() {
                     setSearch(event.target.value);
                   }}
                 />
-                <Select
+                <Select<UserStatus | ''>
                   aria-label={t('common.status')}
                   maxW={{ md: '44' }}
                   value={status}
-                  onChange={(event) => {
-                    setStatus(event.target.value as UserStatus | '');
+                  onChange={(next) => {
+                    setStatus(next);
                     pager.reset();
                   }}
-                >
-                  <option value="">{t('users.allStatuses')}</option>
-                  <option value="active">{t('users.status.active')}</option>
-                  <option value="invited">{t('users.status.invited')}</option>
-                  <option value="disabled">{t('users.status.disabled')}</option>
-                </Select>
+                  options={[
+                    { value: '', label: t('users.allStatuses') },
+                    { value: 'active', label: t('users.status.active') },
+                    { value: 'invited', label: t('users.status.invited') },
+                    { value: 'disabled', label: t('users.status.disabled') },
+                  ]}
+                />
                 <Button type="submit" variant="secondary" flexShrink={0}>
                   {t('common.search')}
                 </Button>

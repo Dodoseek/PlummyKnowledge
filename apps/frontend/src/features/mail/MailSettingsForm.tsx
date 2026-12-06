@@ -10,7 +10,6 @@ import {
   Input,
   Radio,
   RadioGroup,
-  Select,
   SimpleGrid,
   Stack,
   Text,
@@ -22,6 +21,7 @@ import type { ApiError } from '../../shared/api/errors';
 import { fieldErrorsByName, messageFor } from '../../shared/api/messages';
 import type { MailSecurity, MailSettings, MailSettingsInput } from './mailTypes';
 import { CUSTOM_PRESET, DEFAULT_PORTS, findPreset, MAIL_PRESETS } from './presets';
+import { Select } from '../../shared/components/Select';
 
 interface Values {
   provider: string;
@@ -107,11 +107,11 @@ export function MailSettingsForm({
     setValues((current) => ({ ...current, [name]: event.target.value }));
   };
 
-  const choosePreset = (event: { target: { value: string } }) => {
-    const chosen = findPreset(event.target.value);
+  const choosePreset = (provider: string) => {
+    const chosen = findPreset(provider);
     setValues((current) => ({
       ...current,
-      provider: event.target.value,
+      provider,
       ...(chosen !== undefined && {
         host: chosen.host,
         port: String(chosen.port),
@@ -149,14 +149,14 @@ export function MailSettingsForm({
             placeholder={t('mail.form.providerPlaceholder')}
             value={values.provider}
             onChange={choosePreset}
-          >
-            {MAIL_PRESETS.map((item) => (
-              <option key={item.id} value={item.id}>
-                {t(`mail.preset.${item.id}` as 'mail.preset.gmail')}
-              </option>
-            ))}
-            <option value={CUSTOM_PRESET}>{t('mail.preset.custom')}</option>
-          </Select>
+            options={[
+              ...MAIL_PRESETS.map((item) => ({
+                value: item.id,
+                label: t(`mail.preset.${item.id}` as 'mail.preset.gmail'),
+              })),
+              { value: CUSTOM_PRESET, label: t('mail.preset.custom') },
+            ]}
+          />
           {preset?.hintKey !== undefined && <FormHelperText>{t(preset.hintKey)}</FormHelperText>}
           <FormErrorMessage>{fieldError('provider')}</FormErrorMessage>
         </FormControl>
