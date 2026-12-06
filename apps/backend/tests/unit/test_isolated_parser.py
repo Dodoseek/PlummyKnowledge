@@ -64,10 +64,11 @@ assert source.endswith("/document.pdf") and os.path.islink(source), source
 assert os.path.realpath(source).endswith("/stored-object"), source
 assert open(source, "rb").read() == b"%PDF-1.4"
 assert set(request) == {{
-    "path", "format", "pdf_mode", "pdf_layout_max_pages",
+    "path", "format", "pdf_mode", "pdf_layout_max_pages", "ocr_max_pages",
     "max_pages", "max_sheets", "max_rows", "max_text_chars",
 }}
 assert (request["pdf_mode"], request["pdf_layout_max_pages"]) == ("auto", 100), request
+assert request["ocr_max_pages"] == 50, request
 sys.stdout.write({json.dumps(json.dumps(OK))})
 """
     document = await run(tmp_path, body)
@@ -160,6 +161,118 @@ print(json.dumps({"ok": False, "code": "parse_timeout", "message": "Too slow."})
         await parser.parse(document_path, DocumentFormat.PDF, ParseLimits(timeout_seconds=20))
     assert error.value.code == "parse_timeout"
     assert log.read_text().split() == ["auto", "text"]
+
+
+OCR_CHILD = """
+request = json.loads(sys.stdin.read())
+with open(os.environ["RUNS_LOG"], "a") as log:
+    log.write(request["pdf_mode"] + "\\n")
+code = os.environ.get(request["pdf_mode"].upper() + "_CODE")
+if request["pdf_mode"] == "auto":
+    print(json.dumps({"ok": False, "code": "needs_ocr", "message": "Some pages have no text layer."}))
+elif code == "sleep":
+    time.sleep(60)
+elif code and code != "slow":
+    print(json.dumps({"ok": False, "code": code, "message": "Run failed."}))
+else:
+    if code == "slow":
+        time.sleep(2)
+    assert request["ocr_max_pages"] == 7, request
+    document = %s
+    document["metadata"] = {"pdf_mode": request["pdf_mode"]}
+    print(json.dumps({"ok": True, "document": document}))
+""".replace("%s", json.dumps(OK["document"]))
+
+
+async def run_ocr(tmp_path: Path, limits: ParseLimits, **codes: str) -> tuple[NormalizedDocument, list[str]]:
+    log = tmp_path / "runs.log"
+    env = {"RUNS_LOG": str(log)} | {f"{mode.upper()}_CODE": code for mode, code in codes.items()}
+    parser = IsolatedParser(
+        "fake/1",
+        FORMATS,
+        scratch_dir=tmp_path / "scratch",
+        python=fake_child(tmp_path, OCR_CHILD),
+        extra_env=env,
+    )
+    document_path = tmp_path / "stored-object"
+    document_path.write_bytes(b"%PDF-1.4")
+    try:
+        return await parser.parse(document_path, DocumentFormat.PDF, limits), log.read_text().split()
+    finally:
+        assert list((tmp_path / "scratch").iterdir()) == []
+
+
+OCR_LIMITS = ParseLimits(timeout_seconds=20, ocr_timeout_seconds=20, ocr_max_pages=7)
+
+
+async def test_pdf_with_scanned_pages_is_parsed_again_with_ocr(tmp_path: Path) -> None:
+    document, runs = await run_ocr(tmp_path, OCR_LIMITS)
+    assert runs == ["auto", "ocr"]
+    assert document.metadata == {"pdf_mode": "ocr"}
+    assert [block.text for block in document.blocks] == ["x"]
+
+
+async def test_ocr_run_has_its_own_timeout(tmp_path: Path) -> None:
+    # The OCR run takes longer than the ordinary timeout but stays within the OCR one.
+    limits = ParseLimits(timeout_seconds=1, ocr_timeout_seconds=20, ocr_max_pages=7)
+    document, runs = await run_ocr(tmp_path, limits, ocr="slow")
+    assert runs == ["auto", "ocr"]
+    assert document.metadata == {"pdf_mode": "ocr"}
+
+
+async def test_ocr_timeout_without_a_text_layer_is_an_ocr_error(tmp_path: Path) -> None:
+    limits = ParseLimits(timeout_seconds=20, ocr_timeout_seconds=1, ocr_max_pages=7)
+    with pytest.raises(ParseError) as error:
+        await run_ocr(tmp_path, limits, ocr="sleep", text="no_text")
+    assert error.value.code == "ocr_timeout"
+    assert (tmp_path / "runs.log").read_text().split() == ["auto", "ocr", "text"]
+
+
+async def test_ocr_resource_failure_keeps_the_text_layer_of_the_other_pages(tmp_path: Path) -> None:
+    document, runs = await run_ocr(tmp_path, OCR_LIMITS, ocr="parse_resource_limit")
+    assert runs == ["auto", "ocr", "text"]
+    assert document.metadata == {"pdf_mode": "text", "fallback": "parse_resource_limit"}
+
+
+async def test_ocr_timeout_keeps_the_text_layer_of_the_other_pages(tmp_path: Path) -> None:
+    limits = ParseLimits(timeout_seconds=20, ocr_timeout_seconds=1, ocr_max_pages=7)
+    document, runs = await run_ocr(tmp_path, limits, ocr="sleep")
+    assert runs == ["auto", "ocr", "text"]
+    assert document.metadata == {"pdf_mode": "text", "fallback": "ocr_timeout"}
+
+
+@pytest.mark.parametrize("code", ["ocr_page_limit_exceeded", "parse_failed", "no_text"])
+async def test_other_ocr_failures_are_final(tmp_path: Path, code: str) -> None:
+    with pytest.raises(ParseError) as error:
+        await run_ocr(tmp_path, OCR_LIMITS, ocr=code)
+    assert error.value.code == code
+    assert (tmp_path / "runs.log").read_text().split() == ["auto", "ocr"]
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Iпvоісе total", "Invoice total"),  # noqa: RUF001 - Cyrillic look-alikes in an English word
+        ("Дoговор пoставки", "Договор поставки"),  # noqa: RUF001 - Latin "o" in Russian words
+        ("ПOCTABKA", "ПОСТАВКА"),
+        ("Invoice и договор", "Invoice и договор"),
+        ("COM", "COM"),  # only look-alikes: nothing to decide, unchanged
+        ("Ваш IP 10.0.0.1", "Ваш IP 10.0.0.1"),
+        ("pа", "pа"),  # noqa: RUF001 - a tie everywhere (no unambiguous letter): unchanged
+        ("pаз", "раз"),  # noqa: RUF001 - з decides
+        ("Мoskva", "Moskva"),  # noqa: RUF001 - Latin majority
+        ("ATTECTAT О СРЕДНЕМ", "АТТЕСТАТ О СРЕДНЕМ"),  # noqa: RUF001 - only look-alikes: the text decides
+        ("OOO Ромашка", "ООО Ромашка"),  # noqa: RUF001
+        ("port COM of the board", "port COM of the board"),  # Latin text: Latin look-alikes stay
+        ("3АКОН о связи", "ЗАКОН о связи"),  # noqa: RUF001 - a "3" inside a Cyrillic word
+        ("НОБРА3", "НОБРАЗ"),  # noqa: RUF001
+        ("А3 и 1993 года", "А3 и 1993 года"),  # noqa: RUF001 - one letter or digits only: unchanged
+        ("Ф3-44 закон", "Ф3-44 закон"),  # a single letter before the digit: unchanged
+        ("В2В сделки", "В2В сделки"),  # noqa: RUF001 - other digits: letters only
+    ],
+)
+def test_ocr_look_alike_letters_are_put_into_one_script(text: str, expected: str) -> None:
+    assert child.fix_mixed_scripts(text) == expected
 
 
 @pytest.mark.parametrize(

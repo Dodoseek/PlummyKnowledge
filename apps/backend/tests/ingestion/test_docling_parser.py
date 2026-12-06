@@ -15,7 +15,7 @@ import pytest
 from plummy.application.ingestion.parsing import BlockKind, NormalizedDocument, ParseError, ParseLimits
 from plummy.domain.file_types import DocumentFormat
 from plummy.infrastructure.parsing.isolated import IsolatedParser
-from tests.pdf_samples import pdf_bytes
+from tests.pdf_samples import pdf_bytes, scan_pdf_bytes
 
 pytest.importorskip("docling", reason="the ingestion extra is not installed")
 pytestmark = pytest.mark.ingestion
@@ -204,6 +204,96 @@ async def test_pdf_falls_back_to_its_text_layer_when_the_layout_run_runs_out_of_
     assert document.metadata["fallback"] == "parse_resource_limit"
     assert [block.page for block in document.blocks] == [1]
     assert "28 days of paid leave" in document.blocks[0].text
+
+
+# --- scanned PDFs: OCR (ADR-035) ---------------------------------------------------------------------------
+
+SCAN_JPEG = (Path(__file__).parent.parent / "fixtures" / "scan-ru.jpg").read_bytes()  # 1240 x 760, grayscale
+
+
+def scan(tmp_path: Path, *, pages: int = 1, text_pages: int = 0) -> Path:
+    path = tmp_path / "scan"
+    path.write_bytes(scan_pdf_bytes(SCAN_JPEG, 1240, 760, pages=pages, text_pages=text_pages))
+    return path
+
+
+def words(document: NormalizedDocument) -> str:
+    return " ".join(" ".join(block.text for block in document.blocks).lower().split())
+
+
+async def test_scanned_pdf_is_recognized(parser: IsolatedParser, tmp_path: Path) -> None:
+    document = await parse(parser, scan(tmp_path), DocumentFormat.PDF)
+    assert document.metadata["pdf_mode"] == "ocr"
+    assert document.metadata["ocr_pages"] == "1"
+    assert document.page_count == 1
+    assert {block.page for block in document.blocks} == {1}
+    text = words(document)
+    for expected in ("договор поставки", "покупател", "оборудование", "двенадцать месяцев", "арбитражном"):
+        assert expected in text, expected
+    assert "invoice total" in text  # English through the same recognizer, in Latin letters
+
+
+async def test_mixed_pdf_keeps_its_text_layer_and_recognizes_the_scan(
+    parser: IsolatedParser, tmp_path: Path
+) -> None:
+    document = await parse(parser, scan(tmp_path, text_pages=1), DocumentFormat.PDF)
+    assert document.metadata["pdf_mode"] == "ocr"
+    assert document.metadata["ocr_pages"] == "1"
+    pages = {block.page for block in document.blocks}
+    assert pages == {1, 2}
+    page_one = " ".join(block.text for block in document.blocks if block.page == 1)
+    assert "Text page 1 of the mixed document." in page_one
+    assert "оборудование" in " ".join(block.text for block in document.blocks if block.page == 2).lower()
+
+
+async def test_scan_with_a_watermark_line_is_still_a_scan(parser: IsolatedParser, tmp_path: Path) -> None:
+    path = tmp_path / "scan"
+    path.write_bytes(scan_pdf_bytes(SCAN_JPEG, 1240, 760, watermark="Scanned with PocketScan"))
+    document = await parse(parser, path, DocumentFormat.PDF)
+    assert document.metadata["pdf_mode"] == "ocr"
+    assert "оборудование" in words(document)
+
+
+async def test_scanned_pdf_over_the_ocr_page_limit(parser: IsolatedParser, tmp_path: Path) -> None:
+    with pytest.raises(ParseError) as error:
+        await parse(parser, scan(tmp_path, pages=3), DocumentFormat.PDF, ParseLimits(ocr_max_pages=2))
+    assert error.value.code == "ocr_page_limit_exceeded"
+
+
+async def test_mixed_pdf_over_the_ocr_page_limit_keeps_its_text_layer(
+    parser: IsolatedParser, tmp_path: Path
+) -> None:
+    path = scan(tmp_path, pages=1, text_pages=2)
+    document = await parse(
+        parser, path, DocumentFormat.PDF, ParseLimits(timeout_seconds=240, ocr_max_pages=2)
+    )
+    assert document.metadata["pdf_mode"] == "layout"
+    assert {block.page for block in document.blocks} == {1, 2}
+
+
+async def test_ocr_timeout(parser: IsolatedParser, tmp_path: Path) -> None:
+    limits = ParseLimits(timeout_seconds=240, ocr_timeout_seconds=1)
+    with pytest.raises(ParseError) as error:
+        await parse(parser, scan(tmp_path), DocumentFormat.PDF, limits)
+    assert error.value.code == "ocr_timeout"
+
+
+async def test_ocr_timeout_keeps_the_text_layer_of_a_mixed_pdf(
+    parser: IsolatedParser, tmp_path: Path
+) -> None:
+    limits = ParseLimits(timeout_seconds=240, ocr_timeout_seconds=1)
+    document = await parse(parser, scan(tmp_path, text_pages=1), DocumentFormat.PDF, limits)
+    assert document.metadata["pdf_mode"] == "text"
+    assert document.metadata["fallback"] == "ocr_timeout"
+    assert [block.page for block in document.blocks] == [1]
+
+
+async def test_text_pdf_is_not_sent_to_ocr(parser: IsolatedParser, tmp_path: Path) -> None:
+    path = tmp_path / "policy"
+    path.write_bytes(pdf_bytes([["Vacation policy", "Employees get 28 days of paid leave."]]))
+    document = await parse(parser, path, DocumentFormat.PDF)
+    assert document.metadata["pdf_mode"] == "layout"
+    assert "ocr_pages" not in document.metadata
 
 
 # --- hostile files without the pipeline's checks in front (12.4, defense in depth) -----------------------

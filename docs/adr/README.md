@@ -50,6 +50,7 @@
 | [ADR-032](0032-original-pdf-viewing.md) | Opening the Original PDF at the Cited Page | Accepted | 2026-12-05 |
 | [ADR-033](0033-ingestion-database-role-and-redis-user.md) | Ingestion Database Role and Redis User | Accepted | 2026-12-05 |
 | [ADR-034](0034-connector-oauth-clients-in-database.md) | Connector OAuth Clients Configured in the Interface | Accepted | 2026-12-06 |
+| [ADR-035](0035-ocr-for-scanned-pdfs.md) | OCR for Scanned PDFs | Accepted | 2026-12-06 |
 
 ADR-001…004 оформляют решения, уже зафиксированные в blueprint v1.0; новых решений они не вводят. ADR-012 изменяет
 блупринт: инсталляция принадлежит одной организации (multi-tenancy упразднена); ADR-005…008, 010, 011 содержат

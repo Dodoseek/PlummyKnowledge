@@ -37,13 +37,18 @@ Open the **Jobs** page: every job shows its stage, attempts and an error code.
 | `queued` for a long time | Workers are down or busy: `dc ps`, memory limits. The scheduler re-sends jobs the queue never received |
 | `failed`: `provider_auth_failed`, `provider_model_not_found` | Fix the embedding provider (**Test connection**), then **Retry** |
 | `dead`: `attempts_exhausted` | The provider was unavailable, timed out or rate limited every time: check quotas and the allowlist, then **Retry** |
-| `failed`: `unsupported_media_type`, `archive_limits_exceeded`, `unsafe_content`, `no_text`, `extraction_invalid` | The file was rejected and not kept; a retry gives the same result. Convert the file or check `UPLOAD_MAX_BYTES` |
+| `failed`: `unsupported_media_type`, `archive_limits_exceeded`, `unsafe_content`, `no_text`, `extraction_invalid`, `ocr_page_limit_exceeded` | The file was rejected and not kept; a retry gives the same result. Convert the file or check `UPLOAD_MAX_BYTES` |
 | `failed`: `embedding_dimensions_mismatch` | The profile's dimensions do not match the model: create a profile with the right dimensions and reindex the knowledge base |
 | `cancelled`: `cancelled_by_admin` | Stopped on the Jobs page; **Retry** if needed |
 | `cancelled`: `document_deleted`, `source_*`, `superseded_by_sync`, `resource_unavailable` | The document or source changed or was deleted; nothing to do |
 | Sync `failed`: `connector_auth_revoked` | Access was revoked at Google or Microsoft: connect the source again |
 
-Scanned PDFs without a text layer give `no_text`: OCR is not part of the product.
+Scanned PDFs without a text layer are recognized with OCR (printed Russian and English text, ADR-035): this takes
+roughly 5–7 seconds per page. `ocr_page_limit_exceeded` means the scan has more than 50 pages: split it.
+`ocr_timeout` means recognition took longer than 10 minutes; if the PDF also has pages with a text layer, those are
+indexed anyway. `no_text` on a scan means nothing legible was recognized (blank pages, handwriting, a very poor
+scan). After updating, rebuild the ingestion image (`docker compose build worker-ingestion`): the OCR runtime and
+models are part of it.
 
 PDFs longer than 100 pages, and shorter ones whose layout analysis runs out of memory or time, are read from
 their text layer page by page: citations still give the PDF page, but tables and headings are not recognized.

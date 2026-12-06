@@ -319,6 +319,8 @@
   "ingestionError.parse_timeout": "Чтение файла заняло слишком много времени.",
   "ingestionError.parse_resource_limit": "Для чтения файла понадобилось слишком много памяти.",
   "ingestionError.page_limit_exceeded": "В документе слишком много страниц.",
+  "ingestionError.ocr_page_limit_exceeded": "В отсканированном документе слишком много страниц для распознавания текста (не больше 50).",
+  "ingestionError.ocr_timeout": "Распознавание текста отсканированного документа заняло слишком много времени.",
   "ingestionError.sheet_limit_exceeded": "В книге слишком много листов.",
   "ingestionError.row_limit_exceeded": "В книге слишком много строк.",
   "ingestionError.text_limit_exceeded": "В документе слишком много текста.",

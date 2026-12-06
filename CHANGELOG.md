@@ -12,6 +12,15 @@ separately.
 
 ### Added
 
+- Scanned PDFs are indexed (ADR-035): pages without a text layer are recognized with OCR (RapidOCR on onnxruntime,
+  printed Russian and English text, models built into the `worker-ingestion` image, no network). Ordinary PDFs are
+  not slowed down: OCR runs only when some pages have no text layer. Up to 50 scanned pages per document with a
+  10-minute limit; new job error codes `ocr_page_limit_exceeded` and `ocr_timeout`. When recognition runs out of
+  time or memory, the pages that do have a text layer are still indexed. Look-alike Cyrillic and Latin letters
+  that OCR mixes inside a word are put back into one script, so recognized words are found by search. **Upgrade:**
+  rebuild the ingestion image (`docker compose build worker-ingestion`, about 80 MB larger); recognition needs up
+  to ~2 GB of memory within `INGESTION_MEMORY_LIMIT`. Scans that failed with `no_text` before can be retried on the
+  Jobs page.
 - External sources are set up in the interface (ADR-034): **Settings → External sources** (`/admin/connectors`,
   new permission `system.connectors.manage`, Administrator only) takes the OAuth client of Google Drive and the
   Entra ID application of Microsoft 365 with step-by-step instructions and the redirect URI to register; no server

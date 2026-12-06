@@ -82,10 +82,13 @@ COPY apps/backend/pyproject.toml apps/backend/uv.lock ./
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --no-dev --no-install-project --extra ingestion
 
-# Layout and table-structure models (OCR is off, scanned PDFs are outside the MVP). Downloaded once here;
-# the runtime image never reaches Hugging Face.
+# Layout and table-structure models, and the RapidOCR models for scanned PDFs (ADR-035: East Slavic + English
+# recognizer on onnxruntime). Downloaded once here; the runtime image never reaches Hugging Face or ModelScope.
 FROM ingestion-deps AS docling-models
 RUN docling-tools models download -o /opt/docling-models layout tableformer \
+    && docling-tools models download rapidocr --rapidocr-backend-lang onnxruntime:iso:ru-Cyrl \
+       -o /opt/docling-models \
+    && test -s /opt/docling-models/RapidOcr/eslav_PP-OCRv5_rec_mobile.onnx \
     && chmod -R a+rX,go-w /opt/docling-models
 
 FROM base AS ingestion-base

@@ -319,6 +319,8 @@
   "ingestionError.parse_timeout": "Reading the file took too long.",
   "ingestionError.parse_resource_limit": "Reading the file needed too much memory.",
   "ingestionError.page_limit_exceeded": "The document has too many pages.",
+  "ingestionError.ocr_page_limit_exceeded": "The scanned document has too many pages for text recognition (50 at most).",
+  "ingestionError.ocr_timeout": "Text recognition of the scanned document took too long.",
   "ingestionError.sheet_limit_exceeded": "The workbook has too many sheets.",
   "ingestionError.row_limit_exceeded": "The workbook has too many rows.",
   "ingestionError.text_limit_exceeded": "The document has too much text.",

@@ -1,6 +1,6 @@
 """Isolated parser: runs ``plummy.infrastructure.parsing.child`` in a separate process (SECURITY_MODEL.md §9).
 
-- a hard timeout (the process group is killed) → ``parse_timeout``;
+- a hard timeout (the process group is killed) → ``parse_timeout`` (``ocr_timeout`` for the OCR run);
 - rlimits: address space, CPU time, open files, file size, no core dumps;
 - a minimal environment: no database URL, keys or provider secrets reach the parser, Hugging Face is offline;
 - stdout carries one JSON object with a size cap; stderr is drained and discarded (it may echo document text);
@@ -37,6 +37,11 @@ MAX_WRITTEN_FILE_BYTES: Final = 512 * 1024 * 1024
 PIPE_CHUNK: Final = 64 * 1024
 # Failures of the layout run after which a PDF is read again from its text layer.
 PDF_TEXT_FALLBACK_CODES: Final = frozenset({"parse_resource_limit", "parse_timeout"})
+# The child's answer for a PDF with pages without a text layer: parse it again with OCR (ADR-035).
+NEEDS_OCR: Final = "needs_ocr"
+# Inference threads in the child (OMP_NUM_THREADS, onnxruntime): the CPU-time limit allows for all of them, so
+# the wall-clock timeout, not RLIMIT_CPU, ends a slow run.
+PARSER_THREADS: Final = 2
 
 
 def child_environment(scratch: Path, extra: Mapping[str, str] | None = None) -> dict[str, str]:
@@ -48,7 +53,7 @@ def child_environment(scratch: Path, extra: Mapping[str, str] | None = None) -> 
             "HF_HUB_OFFLINE": "1",
             "TRANSFORMERS_OFFLINE": "1",
             "HF_HUB_DISABLE_TELEMETRY": "1",
-            "OMP_NUM_THREADS": "2",
+            "OMP_NUM_THREADS": str(PARSER_THREADS),
             "PYTHONDONTWRITEBYTECODE": "1",
             "PYTHONUNBUFFERED": "1",
         }
@@ -60,7 +65,7 @@ def child_environment(scratch: Path, extra: Mapping[str, str] | None = None) -> 
 def _limit_resources(limits: ParseLimits) -> None:  # pragma: no cover - runs in the child before exec
     os.setsid()
     resource.setrlimit(resource.RLIMIT_AS, (limits.memory_bytes, limits.memory_bytes))
-    cpu = limits.timeout_seconds + 5
+    cpu = limits.timeout_seconds * PARSER_THREADS + 5
     resource.setrlimit(resource.RLIMIT_CPU, (cpu, cpu + 5))
     resource.setrlimit(resource.RLIMIT_NOFILE, (MAX_OPEN_FILES, MAX_OPEN_FILES))
     resource.setrlimit(resource.RLIMIT_FSIZE, (MAX_WRITTEN_FILE_BYTES, MAX_WRITTEN_FILE_BYTES))
@@ -97,6 +102,8 @@ class IsolatedParser:
             try:
                 return await self._run(source, file_format, limits)
             except ParseError as error:
+                if file_format is DocumentFormat.PDF and error.code == NEEDS_OCR:
+                    return await self._ocr(source, limits)
                 if file_format is not DocumentFormat.PDF or error.code not in PDF_TEXT_FALLBACK_CODES:
                     raise
                 # The layout models ran out of memory or time: read the text layer instead (one more run,
@@ -105,6 +112,27 @@ class IsolatedParser:
                 return replace(document, metadata={**document.metadata, "fallback": error.code})
         finally:
             await asyncio.to_thread(shutil.rmtree, source.parent, ignore_errors=True)
+
+    async def _ocr(self, source: Path, limits: ParseLimits) -> NormalizedDocument:
+        """A PDF with scanned pages: Docling with OCR under the OCR timeout. When OCR runs out of memory or
+        time, the text layer of the other pages is still indexed; a PDF with no text layer at all fails with
+        the OCR error."""
+        ocr_limits = replace(limits, timeout_seconds=limits.ocr_timeout_seconds)
+        try:
+            return await self._run(source, DocumentFormat.PDF, ocr_limits, pdf_mode="ocr")
+        except ParseError as error:
+            if error.code not in PDF_TEXT_FALLBACK_CODES:
+                raise
+            failure = (
+                ParseError("ocr_timeout", "Text recognition took longer than allowed.")
+                if error.code == "parse_timeout"
+                else error
+            )
+        try:
+            document = await self._run(source, DocumentFormat.PDF, limits, pdf_mode="text")
+        except ParseError:
+            raise failure from None
+        return replace(document, metadata={**document.metadata, "fallback": failure.code})
 
     def _link_input(self, path: Path, file_format: DocumentFormat) -> Path:
         self._scratch.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -122,6 +150,7 @@ class IsolatedParser:
                 "format": file_format.value,
                 "pdf_mode": pdf_mode,
                 "pdf_layout_max_pages": limits.pdf_layout_max_pages,
+                "ocr_max_pages": limits.ocr_max_pages,
                 "max_pages": limits.max_pages,
                 "max_sheets": limits.max_sheets,
                 "max_rows": limits.max_rows,

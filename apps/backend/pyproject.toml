@@ -37,6 +37,8 @@ ingestion = [
     # direct dependencies only).
     "torch>=2.9,<3",
     "torchvision>=0.24,<1",
+    # RapidOCR engine for scanned PDFs (ADR-035); Docling brings rapidocr itself but not its runtime.
+    "onnxruntime>=1.22,<2",
 ]
 
 [dependency-groups]
@@ -90,7 +92,7 @@ ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
 # Installed only in the worker-ingestion image (the "ingestion" extra); used by the parser child process.
-module = ["docling", "docling.*", "docling_core", "docling_core.*", "pypdfium2", "openpyxl", "openpyxl.*"]
+module = ["docling", "docling.*", "docling_core", "docling_core.*", "pypdfium2", "pypdfium2.*", "openpyxl", "openpyxl.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

@@ -3,8 +3,10 @@
 Reads one JSON request on stdin, writes one JSON object on stdout. Runs under rlimits with a minimal
 environment and, in production, in the ``worker-ingestion`` container without network access.
 
-- PDF and DOCX: Docling (layout and table structure models from the image, OCR off: scanned PDFs are out of
-  the MVP, PRODUCT_SPEC §2);
+- PDF and DOCX: Docling (layout and table structure models from the image);
+- PDF with pages without a text layer (scans): Docling with RapidOCR (ru/uk/be + en, models from the image,
+  ADR-035). The first run only finds those pages and answers ``needs_ocr``; the parent starts an OCR run
+  (``pdf_mode = "ocr"``) with the longer OCR timeout;
 - PDF in text mode: the text layer page by page through pdfium, paragraphs with their page number, no layout
   models. Used for PDFs longer than ``pdf_layout_max_pages`` and when the parent asks for it after the layout
   run ran out of memory or time (``pdf_mode = "text"``);
@@ -20,6 +22,7 @@ import os
 import re
 import sys
 import unicodedata
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, Final
 
@@ -30,10 +33,18 @@ from plummy.application.ingestion.parsing import (
     ParseError,
 )
 from plummy.domain.file_types import DocumentFormat
+from plummy.infrastructure.parsing.isolated import PARSER_THREADS
 
 MAX_REQUEST_BYTES: Final = 64 * 1024
 MAX_CELL_CHARS: Final = 2000
 MAX_HEADING_CHARS: Final = 200
+# A page needs OCR when its text layer is empty, or short and the page has an image: a scan, possibly with a
+# scanner's watermark line ("Scanned with ..."). A short text page without images is left as it is.
+SCANNED_PAGE_MAX_TEXT_CHARS: Final = 64
+# RapidOCR language: the East Slavic PP-OCRv5 recognizer also reads Latin (English). Its models are
+# downloaded into the image by ``docling-tools models download rapidocr --rapidocr-backend-lang
+# onnxruntime:iso:ru-Cyrl`` (apps/backend/Dockerfile).
+OCR_LANGUAGE: Final = "iso:ru"
 
 
 class _TextBudget:
@@ -110,15 +121,45 @@ def _open_pdf(path: Path) -> Any:
         raise ParseError("parse_failed", "The PDF could not be read.") from None
 
 
-def _pdf_page_count(path: Path, max_pages: int) -> int:
+def _page_text(document: Any, index: int) -> str:
+    page = document[index]
+    try:
+        text_page = page.get_textpage()
+        try:
+            return str(text_page.get_text_range())
+        finally:
+            text_page.close()
+    finally:
+        page.close()
+
+
+def _is_scanned(document: Any, index: int) -> bool:
+    import pypdfium2.raw as pdfium_c
+
+    chars = sum(not char.isspace() for char in _page_text(document, index))
+    if chars == 0:
+        return True
+    if chars >= SCANNED_PAGE_MAX_TEXT_CHARS:
+        return False
+    page = document[index]
+    try:
+        images = page.get_objects(filter=(pdfium_c.FPDF_PAGEOBJ_IMAGE,), max_depth=2)
+        return next(iter(images), None) is not None
+    finally:
+        page.close()
+
+
+def _inspect_pdf(path: Path, max_pages: int) -> tuple[int, int]:
+    """The page count and the number of pages without a text layer (scanned pages)."""
     document = _open_pdf(path)
     try:
         page_count = len(document)
+        if page_count > max_pages:
+            raise ParseError("page_limit_exceeded", "The document has more pages than allowed.")
+        without_text = sum(_is_scanned(document, index) for index in range(page_count))
     finally:
         document.close()
-    if page_count > max_pages:
-        raise ParseError("page_limit_exceeded", "The document has more pages than allowed.")
-    return page_count
+    return page_count, without_text
 
 
 # A line break inside a word: "приме-" + "нение" (pdfium reports a soft hyphen at the end of a line as \x02).
@@ -171,18 +212,9 @@ def parse_pdf_text(path: Path, request: dict[str, Any]) -> NormalizedDocument:
         if page_count > max_pages:
             raise ParseError("page_limit_exceeded", "The document has more pages than allowed.")
         for index in range(page_count):
-            page = document[index]
-            try:
-                text_page = page.get_textpage()
-                try:
-                    raw = text_page.get_text_range()
-                finally:
-                    text_page.close()
-            finally:
-                page.close()
             blocks.extend(
                 DocumentBlock(BlockKind.PARAGRAPH, budget.take(paragraph), page=index + 1)
-                for paragraph in _paragraphs(raw)
+                for paragraph in _paragraphs(_page_text(document, index))
             )
     finally:
         document.close()
@@ -194,16 +226,24 @@ def parse_pdf_text(path: Path, request: dict[str, Any]) -> NormalizedDocument:
 
 
 def parse_with_docling(
-    path: Path, file_format: DocumentFormat, request: dict[str, Any], *, page_count: int | None = None
+    path: Path,
+    file_format: DocumentFormat,
+    request: dict[str, Any],
+    *,
+    page_count: int | None = None,
+    ocr: bool = False,
 ) -> NormalizedDocument:
+    from docling.datamodel.accelerator_options import AcceleratorOptions
     from docling.datamodel.base_models import ConversionStatus, InputFormat
-    from docling.datamodel.pipeline_options import PdfPipelineOptions
+    from docling.datamodel.pipeline_options import PdfPipelineOptions, RapidOcrOptions
     from docling.document_converter import DocumentConverter, PdfFormatOption
 
     max_pages = int(request["max_pages"])
     options = PdfPipelineOptions(
         artifacts_path=os.environ.get("DOCLING_ARTIFACTS_PATH") or None,
-        do_ocr=False,
+        accelerator_options=AcceleratorOptions(num_threads=PARSER_THREADS, device="cpu"),
+        do_ocr=ocr,
+        ocr_options=RapidOcrOptions(lang=[OCR_LANGUAGE], backend="onnxruntime", detect_orientation=True),
         do_table_structure=True,
         enable_remote_services=False,
     )
@@ -218,24 +258,91 @@ def parse_with_docling(
     if result.status not in (ConversionStatus.SUCCESS, ConversionStatus.PARTIAL_SUCCESS):
         raise ParseError("parse_failed", "The document could not be parsed.")
     document = result.document
-    blocks = _docling_blocks(document, _TextBudget(int(request["max_text_chars"])))
-    metadata = {"pdf_mode": "layout"} if file_format is DocumentFormat.PDF else {}
+    blocks = _docling_blocks(document, _TextBudget(int(request["max_text_chars"])), ocr=ocr)
+    metadata = {"pdf_mode": "ocr" if ocr else "layout"} if file_format is DocumentFormat.PDF else {}
     return NormalizedDocument(
         blocks=tuple(blocks), page_count=page_count or document.num_pages() or None, metadata=metadata
     )
 
 
 def parse_pdf(path: Path, request: dict[str, Any]) -> NormalizedDocument:
-    """Layout models for short PDFs (tables, headings); the text layer for long ones or when asked."""
-    if request.get("pdf_mode") == "text":
+    """Layout models for short PDFs (tables, headings); the text layer for long ones or when asked; OCR for
+    PDFs with scanned pages (ADR-035)."""
+    mode = request.get("pdf_mode")
+    if mode == "text":
         return parse_pdf_text(path, request)
-    page_count = _pdf_page_count(path, int(request["max_pages"]))
+    page_count, without_text = _inspect_pdf(path, int(request["max_pages"]))
+    ocr_max_pages = int(request.get("ocr_max_pages", 0))
+    if mode == "ocr":
+        if page_count > ocr_max_pages:
+            raise ParseError("ocr_page_limit_exceeded", "The scanned document has more pages than allowed.")
+        document = parse_with_docling(path, DocumentFormat.PDF, request, page_count=page_count, ocr=True)
+        return replace(document, metadata={**document.metadata, "ocr_pages": str(without_text)})
+    if without_text:
+        if page_count <= ocr_max_pages:
+            raise ParseError("needs_ocr", "Some pages have no text layer.")
+        if without_text == page_count:
+            raise ParseError("ocr_page_limit_exceeded", "The scanned document has more pages than allowed.")
     if page_count > int(request.get("pdf_layout_max_pages", page_count)):
         return parse_pdf_text(path, request)
     return parse_with_docling(path, DocumentFormat.PDF, request, page_count=page_count)
 
 
-def _docling_blocks(document: Any, budget: _TextBudget) -> list[DocumentBlock]:
+# Letters that OCR confuses between Cyrillic and Latin (same shape). A word is written in the script of the
+# majority of its unambiguous letters: "Invoice" read with Cyrillic "o", "i", "c", "e" becomes Latin again, a
+# Russian word with a Latin "o" becomes Cyrillic. A word made only of look-alikes ("OOO") takes the script of
+# the text around it, and a digit "3" inside a Cyrillic word is the letter ZE.
+_CYRILLIC_TO_LATIN: Final = dict(zip("аеорсухіјѕпАВЕКМНОРСТХІЈЅ", "aeopcyxijsnABEKMHOPCTXIJS", strict=True))
+_LATIN_TO_CYRILLIC: Final = dict(zip("aeopcyxnABEKMHOPCTX", "аеорсухпАВЕКМНОРСТХ", strict=True))
+_TOKEN: Final = re.compile(r"[^\W_]{2,}")
+LATIN, CYRILLIC = "latin", "cyrillic"
+
+
+def _script(char: str) -> str | None:
+    name = unicodedata.name(char, "")
+    if name.startswith("CYRILLIC"):
+        return CYRILLIC
+    if name.startswith("LATIN"):
+        return LATIN
+    return None
+
+
+def _majority(text: str) -> str | None:
+    """The script of most unambiguous letters of ``text`` (None on a tie)."""
+    latin = cyrillic = 0
+    for char in text:
+        script = _script(char)
+        if script == LATIN and char not in _LATIN_TO_CYRILLIC:
+            latin += 1
+        elif script == CYRILLIC and char not in _CYRILLIC_TO_LATIN:
+            cyrillic += 1
+    if latin == cyrillic:
+        return None
+    return LATIN if latin > cyrillic else CYRILLIC
+
+
+def _fix_token(token: str, context: str | None) -> str:
+    letters = [char for char in token if char.isalpha()]
+    if len(letters) < 2:
+        return token
+    target = _majority(token) or context
+    if target == LATIN:
+        return "".join(_CYRILLIC_TO_LATIN.get(char, char) for char in token)
+    if target == CYRILLIC:
+        token = "".join(_LATIN_TO_CYRILLIC.get(char, char) for char in token)
+        digits = {char for char in token if char.isdigit()}
+        if digits == {"3"} and all(_script(char) == CYRILLIC for char in letters):
+            token = token.replace("3", "\u0417")  # CYRILLIC CAPITAL LETTER ZE
+    return token
+
+
+def fix_mixed_scripts(text: str) -> str:
+    """OCR text with look-alike letters of the other script put back into the script of each word."""
+    context = _majority(text)
+    return _TOKEN.sub(lambda match: _fix_token(match.group(0), context), text)
+
+
+def _docling_blocks(document: Any, budget: _TextBudget, *, ocr: bool = False) -> list[DocumentBlock]:
     from docling_core.types.doc import (
         CodeItem,
         DocItemLabel,
@@ -247,6 +354,7 @@ def _docling_blocks(document: Any, budget: _TextBudget) -> list[DocumentBlock]:
     )
 
     skipped = {DocItemLabel.PAGE_HEADER, DocItemLabel.PAGE_FOOTER}
+    clean = fix_mixed_scripts if ocr else str
     sections: list[tuple[int, str]] = []
     blocks: list[DocumentBlock] = []
     for item, _ in document.iterate_items():
@@ -254,7 +362,7 @@ def _docling_blocks(document: Any, budget: _TextBudget) -> list[DocumentBlock]:
         page = provenance[0].page_no if provenance else None
         if isinstance(item, TitleItem | SectionHeaderItem):
             level = 0 if isinstance(item, TitleItem) else int(getattr(item, "level", 1) or 1)
-            title = " ".join(item.text.split())[:MAX_HEADING_CHARS]
+            title = " ".join(clean(item.text).split())[:MAX_HEADING_CHARS]
             if not title:
                 continue
             while sections and sections[-1][0] >= level:
@@ -280,7 +388,7 @@ def _docling_blocks(document: Any, budget: _TextBudget) -> list[DocumentBlock]:
         else:
             continue  # pictures, page headers and footers
         if text:
-            blocks.append(DocumentBlock(kind, budget.take(text), page=page, section_path=path))
+            blocks.append(DocumentBlock(kind, budget.take(clean(text)), page=page, section_path=path))
     return blocks
 
 

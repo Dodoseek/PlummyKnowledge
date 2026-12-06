@@ -97,6 +97,10 @@ class ParseLimits:
     # Longer PDFs skip the layout models and are read from their text layer page by page (fast, little
     # memory; no tables or headings). Shorter ones fall back to it when the layout run hits a resource limit.
     pdf_layout_max_pages: int = 100
+    # OCR of PDF pages without a text layer (ADR-035): scans longer than this are rejected, and the OCR run
+    # gets its own, longer timeout (a dense A4 page takes 5-7 s on two CPUs).
+    ocr_max_pages: int = 50
+    ocr_timeout_seconds: int = 600
     max_sheets: int = 100
     max_rows: int = 200_000
     max_text_chars: int = 20_000_000
