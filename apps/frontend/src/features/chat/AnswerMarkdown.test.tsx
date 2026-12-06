@@ -67,7 +67,7 @@ describe('AnswerMarkdown', () => {
         'and https://attacker.example/collect?d=secret and [old](https://old.example/doc)',
       [{ ...CITATION, links: ['https://intranet.example.com/policy'] }],
     );
-    // A changed query, an address in no chunk, and citations without links (before revision 0025).
+    // A changed query, an address in no chunk, and citations without links (before revision 0028).
     expect(answer.querySelectorAll('a')).toHaveLength(0);
     expect(answer).toHaveTextContent('the policy (intranet.example.com, not from a cited source)');
     expect(within(answer).getByText('(intranet.example.com, not from a cited source)')).toBeInTheDocument();

@@ -73,7 +73,7 @@ class MessageCitation:
     row: int | None
     snippet: str
     viewer_route: str
-    # http(s) addresses that appear verbatim in the cited chunk (audit SEC-05); none before revision 0025.
+    # http(s) addresses that appear verbatim in the cited chunk (audit SEC-05); none before revision 0028.
     links: tuple[str, ...] = ()
 
 

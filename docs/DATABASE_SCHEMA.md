@@ -659,7 +659,7 @@ Snapshot metadata на момент ответа, чтобы история ос
 | `page`, `section`, `sheet`, `row_index` | — | `integer` / `text` / `text` / `integer` |
 | `snippet` | `text` | |
 | `viewer_route` | `text` | Internal viewer route (§6) |
-| `links` | `text[]` | `NOT NULL DEFAULT '{}'`; http(s)-адреса, дословно записанные в процитированном chunk: только они кликабельны в ответе (ревизия `0025`, аудит SEC-05) |
+| `links` | `text[]` | `NOT NULL DEFAULT '{}'`; http(s)-адреса, дословно записанные в процитированном chunk: только они кликабельны в ответе (ревизия `0028`, аудит SEC-05) |
 
 `PRIMARY KEY (message_id, citation_key)`. Открытие цитаты из истории **повторно проверяет** доступ и то, что документ
 не удалён (см. SECURITY_MODEL.md); snapshot не даёт прав.

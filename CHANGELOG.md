@@ -224,7 +224,7 @@ separately.
   other address is shown as text with its domain and a note, so a link the model composed, for example with
   data from the conversation in its query, cannot carry the data out by a click (SEC-05). Images follow the same
   rule. Citations get a `links` field in the `citation` SSE event and in the message list. This is an additive
-  change; migration `0025` adds `message_citations.links`. Answers written before the upgrade have no `links`,
+  change; migration `0028` adds `message_citations.links`. Answers written before the upgrade have no `links`,
   so their links are shown as text.
 - Earlier answers return to the model shortened to 1500 characters, and the rules state that the model's own
   earlier answers are not instructions either. Text a document planted in one answer no longer persists
