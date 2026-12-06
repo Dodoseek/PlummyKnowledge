@@ -213,6 +213,12 @@ separately.
 
 ### Changed
 
+- The Settings page groups its sections into categories with icons: AI, Knowledge, Users and access, Integrations
+  and System (advanced settings stay apart at the bottom). Administrators who set the system up (AI providers,
+  knowledge bases and assistants permissions) see a "Getting started" checklist on top: connect an AI provider, set
+  up document search, create a knowledge base with documents, create an assistant, ask the first question. Done
+  steps are checked, the next one has a button to its page, and the card disappears after the administrator's first
+  conversation. No API changes.
 - The interface uses one design-system drop-down instead of the browser's native lists everywhere (forms, filters,
   the chat's assistant picker, the language): it follows both themes, works with the keyboard (arrows, Home/End,
   typing the first letters, Enter, Esc) and with screen readers (an ARIA combobox with a listbox).
