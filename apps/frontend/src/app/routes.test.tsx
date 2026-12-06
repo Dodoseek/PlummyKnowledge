@@ -72,6 +72,28 @@ describe('routes', () => {
     expect(screen.queryByTestId('advanced-sections')).toBeNull();
   });
 
+  it('names the page Settings and links knowledge bases with their permission', async () => {
+    mockApi({
+      'GET /setup/status': jsonResponse(INITIALIZED),
+      'GET /auth/me': jsonResponse({ ...SESSION, permissions: ['chat.use', 'knowledge_bases.manage'] }),
+      'GET /health/ready': jsonResponse({ status: 'ready' }),
+    });
+    renderAt('/admin');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Settings' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Knowledge bases' })).toHaveAttribute('href', '/knowledge-bases');
+  });
+
+  it('hides the knowledge bases card without the permission', async () => {
+    mockApi({
+      'GET /setup/status': jsonResponse(INITIALIZED),
+      'GET /auth/me': jsonResponse({ ...SESSION, permissions: ['chat.use', 'jobs.read'] }),
+      'GET /health/ready': jsonResponse({ status: 'ready' }),
+    });
+    renderAt('/admin');
+    expect(await screen.findByRole('link', { name: 'Jobs' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Knowledge bases' })).toBeNull();
+  });
+
   it('lists embedding profiles apart, under advanced settings', async () => {
     mockApi({
       'GET /setup/status': jsonResponse(INITIALIZED),
@@ -90,8 +112,8 @@ describe('routes', () => {
   });
 
   it.each([
-    ['/admin/jobs', ['jobs.read'], 'Administration', '/admin'],
-    ['/admin/users', ['users.read'], 'Administration', '/admin'],
+    ['/admin/jobs', ['jobs.read'], 'Settings', '/admin'],
+    ['/admin/users', ['users.read'], 'Settings', '/admin'],
     ['/admin/users/u-1', ['users.read'], 'All users', '/admin/users'],
     ['/knowledge-bases/kb-1', [], 'Knowledge bases', '/knowledge-bases'],
   ])('leads one level up from %s, not to the chat', async (path, permissions, name, href) => {

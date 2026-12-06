@@ -159,7 +159,7 @@ describe('assistants for a member', () => {
     expect(within(cards[0]!).getByText('HR helper')).toBeInTheDocument();
     expect(screen.queryByText('Hidden')).not.toBeInTheDocument();
     expect(accountMenuItem('Documents')).toHaveAttribute('href', '/knowledge-bases');
-    expect(accountMenuItem('Administration')).toBeNull();
+    expect(accountMenuItem('Settings')).toBeNull();
   });
 
   it('explains an empty list', async () => {

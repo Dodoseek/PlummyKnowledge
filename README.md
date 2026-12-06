@@ -161,19 +161,19 @@ with `docker compose down`; remove its data with `docker compose down -v`.
    `docker compose run --rm -it migrate python -m plummy.cli admin create --email admin@example.com --display-name Admin`.
 
    The app opens on the chat. Settings are in the account menu at the bottom of the sidebar: **Documents** and
-   **Administration**.
-2. **Administration → AI providers**: add a provider. OpenAI, Anthropic and Ollama get a recommended chat model
+   **Settings**.
+2. **Settings → AI providers**: add a provider. OpenAI, Anthropic and Ollama get a recommended chat model
    on their own; other models are a click away under **Recommended models** on the provider page. A local model such
    as Ollama must first be allowed in the configuration file ([DEPLOYMENT.md §7.3](docs/DEPLOYMENT.md)).
 3. Search needs an embedding model. The first OpenAI or Ollama provider gets a tested "Standard search" profile on
-   its own (for Ollama, pull the model it names first); other set-ups are under **Administration → Advanced
+   its own (for Ollama, pull the model it names first); other set-ups are under **Settings → Advanced
    settings → Embedding profiles**.
 4. **Documents**: create a knowledge base, upload documents and wait for `indexed`; grant access to users or
    groups.
-5. **Administration → Assistants**: create an assistant with a model and knowledge bases. A
+5. **Settings → Assistants**: create an assistant with a model and knowledge bases. A
    user sees an assistant only with access to **all** of its knowledge bases
    ([ADR-005](docs/adr/0005-assistant-access-model.md)).
-6. **Administration → Users**: invite people; an activation link is shown once
+6. **Settings → Users**: invite people; an activation link is shown once
    ([ADR-015](docs/adr/0015-user-activation-links.md)).
 7. **New chat**: ask a question. Numbers next to the answer open the cited passage.
 

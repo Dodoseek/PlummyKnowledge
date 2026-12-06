@@ -97,7 +97,7 @@ The wizard first asks for the language (English or Russian): the wizard, its mes
 account use it. Then it walks through four steps: the organization name; outgoing mail (pick Gmail, Yandex Mail, Mail.ru,
 Beget, Outlook / Microsoft 365 or your own SMTP server, then send a test message, which is required to continue);
 the first administrator; and the 6-digit code mailed to the administrator. The mail settings can be changed later
-in **Administration → Mail**, or set by `SMTP_*` instead ([Configuration](configuration.md#outgoing-mail)).
+in **Settings → Mail**, or set by `SMTP_*` instead ([Configuration](configuration.md#outgoing-mail)).
 The token is valid for 24 hours (`BOOTSTRAP_TOKEN_TTL`); `setup link --rotate` issues a new one. If you prefer not to expose the wizard at all, set
 `SETUP_MODE=cli_only` and create the administrator on the server:
 

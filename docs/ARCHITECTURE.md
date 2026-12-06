@@ -661,8 +661,8 @@ sequenceDiagram
   Providers & Models, Users & Groups, Roles & Permissions, Jobs/Sync, Audit, System Settings.
 - Раскладка — рабочее окно чата: после входа `/` ведёт в `/chat` (без `chat.use` — в `/knowledge-bases`). Слева
   сворачиваемая боковая панель (`features/shell`): «New chat», диалоги пользователя по дням (переименование и
-  удаление), меню аккаунта — My account, Documents (базы знаний) и Administration (`/admin`: разделы по правам и
-  статус системы). Остальные страницы вторичны и открываются из меню; на узком экране панель выдвижная. Источник
+  удаление), меню аккаунта — My account, Documents (базы знаний) и Settings (`/admin`, бывш. Administration:
+  разделы по правам, включая Knowledge bases, и статус системы). Остальные страницы вторичны и открываются из меню; на узком экране панель выдвижная. Источник
   цитаты открывается боковой панелью рядом с чатом, `/viewer/...` остаётся прямой ссылкой. В `localStorage` —
   только признак свёрнутой панели. Шрифты (Poppins, Lato) входят в сборку: CSP `font-src 'self'`.
 - Setup wizard работает только при `GET /setup/status = uninitialized`, но решение о допуске принимает backend

@@ -10,7 +10,7 @@ import {
 } from './support/api';
 
 /**
- * Administration → Mail and email invitations (ADR-028 §2, §5) against the fake relay the global setup entered
+ * Settings → Mail and email invitations (ADR-028 §2, §5) against the fake relay the global setup entered
  * in the setup wizard: the settings come from the database, a change needs the administrator's password, the
  * test message and the invitation go through the relay with TLS and authentication, and the relay password is
  * never shown.

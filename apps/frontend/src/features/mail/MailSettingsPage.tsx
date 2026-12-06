@@ -148,7 +148,7 @@ function MailSettingsView() {
   );
 }
 
-/** Administration → Mail (ADR-028 §2): the relay in the database, changed with the administrator's password. */
+/** Settings → Mail (ADR-028 §2): the relay in the database, changed with the administrator's password. */
 export function MailSettingsPage() {
   return (
     <RequirePermission permission={PERMISSIONS.systemMailManage}>

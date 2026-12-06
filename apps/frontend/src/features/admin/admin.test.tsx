@@ -82,7 +82,7 @@ describe('administration pages', () => {
   it('hides admin links and pages from a member without requesting admin data', async () => {
     const { fetchMock } = renderAt('/admin/users', MEMBER_SESSION);
     expect(await screen.findByText(/do not have permission to view this page/)).toBeInTheDocument();
-    expect(accountMenuItem('Administration')).toBeNull();
+    expect(accountMenuItem('Settings')).toBeNull();
     const paths = fetchMock.mock.calls.map((call) => new URL(requestOf(call).url).pathname);
     expect(paths.some((path) => path.endsWith('/users'))).toBe(false);
   });
@@ -95,7 +95,7 @@ describe('administration pages', () => {
           : page([USER], 'cursor-1'),
     });
     expect(await screen.findByRole('link', { name: 'New User' })).toBeInTheDocument();
-    expect(accountMenuItem('Administration')).toHaveAttribute('href', '/admin');
+    expect(accountMenuItem('Settings')).toHaveAttribute('href', '/admin');
 
     await userEvent.click(screen.getByRole('button', { name: 'Next' }));
 

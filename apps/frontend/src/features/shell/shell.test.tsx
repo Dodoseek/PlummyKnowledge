@@ -250,7 +250,7 @@ describe('account menu', () => {
     expect(await screen.findByRole('menuitem', { name: 'My account' })).toHaveAttribute('href', '/account');
     expect(screen.getByRole('menuitem', { name: 'Documents' })).toHaveAttribute('href', '/knowledge-bases');
     expect(screen.getByRole('menuitem', { name: 'Sign out' })).toBeInTheDocument();
-    expect(accountMenuItem('Administration')).toBeNull();
+    expect(accountMenuItem('Settings')).toBeNull();
     await user.click(screen.getByRole('menuitem', { name: 'Documents' }));
     expect(router.state.location.pathname).toBe('/knowledge-bases');
   });
@@ -258,7 +258,7 @@ describe('account menu', () => {
   it('adds administration with an admin permission', async () => {
     renderAt('/chat', {}, ADMIN_SESSION);
     await screen.findByTestId('current-user');
-    expect(accountMenuItem('Administration')).toHaveAttribute('href', '/admin');
+    expect(accountMenuItem('Settings')).toHaveAttribute('href', '/admin');
   });
 
   it('lists only the administration sections the session may open', async () => {
@@ -267,7 +267,7 @@ describe('account menu', () => {
       { 'GET /health/ready': jsonResponse({ status: 'ready' }) },
       { ...MEMBER_SESSION, permissions: ['chat.use', 'audit.read', 'providers.read'] },
     );
-    expect(await screen.findByRole('heading', { name: 'Administration' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Settings' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Audit log' })).toHaveAttribute('href', '/admin/audit');
     expect(screen.getByRole('link', { name: 'AI providers' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Embedding profiles' })).toBeInTheDocument();

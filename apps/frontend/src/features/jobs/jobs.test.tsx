@@ -87,7 +87,7 @@ describe('jobs page', () => {
   it('is hidden from a member and requests no jobs', async () => {
     const fetchMock = renderAt('/admin/jobs', MEMBER_SESSION);
     expect(await screen.findByText(/do not have permission to view this page/)).toBeInTheDocument();
-    expect(accountMenuItem('Administration')).toBeNull();
+    expect(accountMenuItem('Settings')).toBeNull();
     expect(urlsOf(fetchMock, 'GET', '/jobs')).toHaveLength(0);
   });
 
@@ -102,7 +102,7 @@ describe('jobs page', () => {
       ]),
     });
     await screen.findByTestId('current-user');
-    expect(accountMenuItem('Administration')).toHaveAttribute('href', '/admin');
+    expect(accountMenuItem('Settings')).toHaveAttribute('href', '/admin');
     const rows = await screen.findAllByTestId('job-row');
     expect(rows).toHaveLength(5);
     const [failed, queued, cancelled, deleted, done] = rows as [

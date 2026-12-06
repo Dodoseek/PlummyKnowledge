@@ -11,7 +11,7 @@ export interface AdminSection {
 }
 
 /**
- * Administration pages, each shown only with its permission. Hiding a link is a convenience: the pages and the
+ * Settings pages (the administration area at `/admin`), each shown only with its permission. Hiding a link is a convenience: the pages and the
  * API check the permission again on every request.
  */
 export const ADMIN_SECTIONS: AdminSection[] = [
@@ -26,6 +26,12 @@ export const ADMIN_SECTIONS: AdminSection[] = [
     title: 'admin.section.groups.title',
     description: 'admin.section.groups.description',
     permission: PERMISSIONS.groupsRead,
+  },
+  {
+    path: '/knowledge-bases',
+    title: 'admin.section.knowledgeBases.title',
+    description: 'admin.section.knowledgeBases.description',
+    permission: PERMISSIONS.knowledgeBasesManage,
   },
   {
     path: '/admin/assistants',

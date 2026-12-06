@@ -64,10 +64,10 @@ describe('mail settings page', () => {
     expect(requests(fetchMock, 'GET', '/mail/settings')).toHaveLength(0);
   });
 
-  it('lists the section in Administration only with the permission', async () => {
+  it('lists the section in Settings only with the permission', async () => {
     renderAt('/admin', MAIL_ADMIN, { 'GET /mail/settings': jsonResponse(STORED) });
     expect(await screen.findByRole('link', { name: /Mail/ })).toHaveAttribute('href', '/admin/mail');
-    expect(accountMenuItem('Administration')).toHaveAttribute('href', '/admin');
+    expect(accountMenuItem('Settings')).toHaveAttribute('href', '/admin');
   });
 
   it('saves the relay with the administrator password and the CSRF token, without storing secrets', async () => {

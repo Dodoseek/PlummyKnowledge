@@ -69,7 +69,7 @@ Mail carries the setup wizard's confirmation code, invitations, notices of a cha
 password reset links ("Forgot password?" on the sign-in page). Without mail there is no password reset: an
 administrator issues a new activation link or uses `plummy.cli admin reset-password`.
 
-Usually mail is entered in the setup wizard and changed in **Administration → Mail** (permission
+Usually mail is entered in the setup wizard and changed in **Settings → Mail** (permission
 `system.mail.manage`, confirmed with the administrator's password). The settings are kept in the database and
 the relay password is encrypted with the key ring. The variables below are the alternative: when `SMTP_HOST` is
 set, the server configuration wins and the web interface only shows and tests it. `SMTP_CA_FILE`, `PUBLIC_URL`

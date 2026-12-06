@@ -12,6 +12,8 @@ separately.
 
 ### Added
 
+- A "Knowledge bases" card on the settings page (`/admin`) for people with `knowledge_bases.manage`; it opens
+  the knowledge base list.
 - "Open PDF at page N" in the source viewer and the chat's source panel (ADR-032): a cited passage of a PDF opens
   the original file in the browser's own PDF viewer, in a new tab, at the cited page. New endpoint
   `GET /api/v1/documents/{id}/versions/{version_id}/file` (PDF only, the knowledge base `read` access of the
@@ -184,6 +186,8 @@ separately.
 
 ### Changed
 
+- The administration area is now called "Settings" ("Настройки") in the account menu, the page title and hints;
+  its address `/admin` is unchanged.
 - Dependency updates: Redis 8.12 (`redis:8.12-alpine`, also the base of the production `redis` image), docling
   2.156, FastAPI 0.165, httpx 0.29, pydantic 2.14.4; for development, Playwright 1.65.2, ruff 0.17.6, ESLint
   10.16 and typescript-eslint 8.74.
