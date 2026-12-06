@@ -1,0 +1,202 @@
+import { baseApi } from '../../shared/api/baseApi';
+
+/**
+ * DTOs of API_CONTRACTS.md §2.19 (ADR-031). Money is a decimal string in USD (`"0.000675000000"`): it is shown as
+ * is, never summed or rounded through a float.
+ */
+export type Money = string;
+export type CostSource = 'billed' | 'estimate' | 'mixed';
+export type UsageInterval = 'auto' | 'hour' | 'day' | 'week' | 'month';
+/** Dimensions of a chart: few enough values for one line each. */
+export type SeriesGroup = 'provider' | 'model' | 'operation' | 'status' | 'error_code';
+export type BreakdownGroup = SeriesGroup | 'assistant' | 'user' | 'knowledge_base';
+export type UsageOperation =
+  'chat_answer' | 'query_embedding' | 'document_embedding' | 'embedding_profile_test' | 'evaluation';
+
+export const USAGE_OPERATIONS: UsageOperation[] = [
+  'chat_answer',
+  'query_embedding',
+  'document_embedding',
+  'embedding_profile_test',
+  'evaluation',
+];
+
+export interface UsageTotals {
+  requests: number;
+  errors: number;
+  tokens_unknown: number;
+  /** Every input token, cached ones included. */
+  input_tokens: number;
+  cached_input_tokens: number;
+  cache_write_tokens: number;
+  output_tokens: number;
+  reasoning_tokens: number;
+  compute_ms: number;
+  cost_estimate: Money;
+  /** `null` when no billed amount applies (a filter other than the provider, hourly buckets). */
+  cost_billed: Money | null;
+  cost_total: Money;
+  cost_source: CostSource;
+  cached_savings: Money;
+}
+
+export interface BillingState {
+  provider_id: string;
+  scope: string;
+  status: string | null;
+  last_sync_at: string | null;
+  data_complete_until: string | null;
+  error_code: string | null;
+}
+
+export interface Completeness {
+  currency: string;
+  tokens_unknown_share: number;
+  unpriced_token_share: number;
+  billing: BillingState[];
+}
+
+export interface PeriodTotals {
+  from: string;
+  to: string;
+  totals: UsageTotals;
+}
+
+export interface UsageSummary {
+  current: PeriodTotals;
+  previous: PeriodTotals;
+  completeness: Completeness;
+}
+
+/** Only the requested metrics are present in `values`. */
+export interface UsagePoint {
+  bucket_start: string;
+  source: CostSource;
+  values: Partial<Record<keyof UsageTotals, number | Money | null>>;
+}
+
+export interface UsageSeries {
+  /** `null` for the whole (ungrouped) series. */
+  group: string | null;
+  /** A provider, user or assistant name; `null` when deleted or not a named object. */
+  label: string | null;
+  points: UsagePoint[];
+}
+
+export interface UsageTimeseries {
+  from: string;
+  to: string;
+  interval: Exclude<UsageInterval, 'auto'>;
+  group_by: SeriesGroup | null;
+  series: UsageSeries[];
+  previous: UsageSeries[] | null;
+  completeness: Completeness;
+}
+
+export interface BreakdownItem {
+  /** `null` for the "everything else" row. */
+  key: string | null;
+  label: string | null;
+  other: boolean;
+  totals: UsageTotals;
+  /** Estimate for the current calendar month. */
+  month_cost: Money;
+  /** Daily estimate over the last ≤ 31 days of the period. */
+  sparkline: Money[];
+}
+
+export interface UsageBreakdown {
+  from: string;
+  to: string;
+  group_by: BreakdownGroup;
+  items: BreakdownItem[];
+  completeness: Completeness;
+}
+
+export type LimitScope = 'instance' | 'provider' | 'assistant' | 'user';
+
+export interface UsageLimit {
+  id: string;
+  scope: LimitScope;
+  scope_id: string | null;
+  period: string;
+  amount: Money;
+  currency: string;
+  hard: boolean;
+  thresholds: number[];
+  notify_email: boolean;
+  /** This calendar month (UTC), by the estimated cost. */
+  spent: Money;
+  used_percent: number;
+  created_at: string;
+  updated_at: string;
+}
+
+/** Filters of every statistics request; each list goes out comma-separated. */
+export interface UsageFilters {
+  provider_id?: string[];
+  model_id?: string[];
+  assistant_id?: string[];
+  user_id?: string[];
+  knowledge_base_id?: string[];
+  operation?: UsageOperation[];
+}
+
+export interface UsagePeriod {
+  /** Dates in UTC, `to` inclusive. */
+  from: string;
+  to: string;
+}
+
+export type StatsParams = UsagePeriod & UsageFilters;
+
+export interface TimeseriesParams extends StatsParams {
+  interval: UsageInterval;
+  group_by?: SeriesGroup;
+  metrics?: (keyof UsageTotals)[];
+  compare?: 'previous';
+}
+
+export interface BreakdownParams extends StatsParams {
+  group_by: BreakdownGroup;
+  limit?: number;
+}
+
+/** Query parameters as the API reads them: lists comma-separated, empty values left out. */
+export function toQuery(params: object): Record<string, string | number> {
+  const query: Record<string, string | number> = {};
+  for (const [name, value] of Object.entries(params) as [string, unknown][]) {
+    if (value === undefined || value === null) continue;
+    if (Array.isArray(value)) {
+      if (value.length > 0) query[name] = value.join(',');
+    } else if (typeof value === 'string' || typeof value === 'number') {
+      query[name] = value;
+    }
+  }
+  return query;
+}
+
+export const usageApi = baseApi.injectEndpoints({
+  endpoints: (build) => ({
+    getUsageSummary: build.query<UsageSummary, StatsParams>({
+      query: (params) => ({ url: '/usage/summary', params: toQuery(params) }),
+    }),
+    getUsageTimeseries: build.query<UsageTimeseries, TimeseriesParams>({
+      query: (params) => ({ url: '/usage/timeseries', params: toQuery(params) }),
+    }),
+    getUsageBreakdown: build.query<UsageBreakdown, BreakdownParams>({
+      query: (params) => ({ url: '/usage/breakdown', params: toQuery(params) }),
+    }),
+    // eslint-disable-next-line @typescript-eslint/no-invalid-void-type
+    listUsageLimits: build.query<{ items: UsageLimit[] }, void>({
+      query: () => '/usage/limits',
+    }),
+  }),
+});
+
+export const {
+  useGetUsageSummaryQuery,
+  useGetUsageTimeseriesQuery,
+  useGetUsageBreakdownQuery,
+  useListUsageLimitsQuery,
+} = usageApi;

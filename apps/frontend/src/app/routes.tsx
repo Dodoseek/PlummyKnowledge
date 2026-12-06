@@ -27,6 +27,7 @@ import { ChatShell } from '../features/shell/ChatShell';
 import { HomeRedirect } from '../features/shell/HomeRedirect';
 import { SecondaryLayout } from '../features/shell/SecondaryLayout';
 import { SetupPage } from '../features/setup/SetupPage';
+import { UsagePage } from '../features/usage/UsagePage';
 import { SourceViewerPage } from '../features/viewer/SourceViewerPage';
 import { AppLayout } from '../layouts/AppLayout';
 import { AuthLayout } from '../layouts/AuthLayout';
@@ -87,6 +88,7 @@ export const routes: RouteObject[] = [
                   { path: 'admin/jobs', element: <JobsPage /> },
                   { path: 'admin/audit', element: <AuditPage /> },
                   { path: 'admin/mail', element: <MailSettingsPage /> },
+                  { path: 'admin/usage', element: <UsagePage /> },
                 ],
               },
             ],

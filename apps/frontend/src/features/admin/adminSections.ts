@@ -47,6 +47,12 @@ export const ADMIN_SECTIONS: AdminSection[] = [
     advanced: true,
   },
   {
+    path: '/admin/usage',
+    title: 'admin.section.usage.title',
+    description: 'admin.section.usage.description',
+    permission: PERMISSIONS.usageRead,
+  },
+  {
     path: '/admin/jobs',
     title: 'admin.section.jobs.title',
     description: 'admin.section.jobs.description',

@@ -129,3 +129,33 @@ export const ChevronRightIcon = createIcon({
   displayName: 'ChevronRightIcon',
   d: 'M10 6 8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z',
 });
+
+export const ChevronLeftIcon = createIcon({
+  displayName: 'ChevronLeftIcon',
+  d: 'M15.41 7.41 14 6l-6 6 6 6 1.41-1.41L10.83 12z',
+});
+
+export const DownloadIcon = createIcon({
+  displayName: 'DownloadIcon',
+  d: 'M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z',
+});
+
+export const BarChartIcon = createIcon({
+  displayName: 'BarChartIcon',
+  d: 'M5 9.2h3V19H5V9.2zM10.6 5h2.8v14h-2.8V5zm5.6 8H19v6h-2.8v-6z',
+});
+
+export const FilterIcon = createIcon({
+  displayName: 'FilterIcon',
+  d: 'M10 18h4v-2h-4v2zM3 6v2h18V6H3zm3 7h12v-2H6v2z',
+});
+
+export const LockIcon = createIcon({
+  displayName: 'LockIcon',
+  d: 'M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1 1.71 0 3.1 1.39 3.1 3.1v2z',
+});
+
+export const BellIcon = createIcon({
+  displayName: 'BellIcon',
+  d: 'M12 22c1.1 0 2-.9 2-2h-4c0 1.1.89 2 2 2zm6-6v-5c0-3.07-1.64-5.64-4.5-6.32V4c0-.83-.67-1.5-1.5-1.5s-1.5.67-1.5 1.5v.68C7.63 5.36 6 7.92 6 11v5l-2 2v1h16v-1l-2-2z',
+});

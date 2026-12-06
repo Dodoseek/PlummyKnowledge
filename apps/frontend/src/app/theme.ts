@@ -117,6 +117,15 @@ export const theme = extendTheme({
       'status.accent': { default: '#6b46c1', _dark: '#d0bcff' },
       'status.accentBg': { default: '#e9ddff', _dark: '#36333c' },
       'status.onAccentBg': { default: '#44337a', _dark: '#d0bcff' },
+      // Chart series in a fixed order (never cycled): each mode is stepped for its own surface and checked for
+      // lightness, chroma and color-vision separation of neighbours. A sixth series and more fold into "other".
+      'chart.1': { default: '#6b46c1', _dark: '#8f69d2' },
+      'chart.2': { default: '#eb6834', _dark: '#d95926' },
+      'chart.3': { default: '#2a78d6', _dark: '#3987e5' },
+      'chart.4': { default: '#eda100', _dark: '#c98500' },
+      'chart.5': { default: '#1baf7a', _dark: '#199e70' },
+      'chart.other': { default: '#948e9e', _dark: '#7a7484' },
+      'chart.grid': { default: '#e7e0eb', _dark: '#36333c' },
       // The danger action: solid red with white text in both modes, outlined red text before the confirmation.
       'danger.solid': { default: '#ba1a1a', _dark: '#c62828' },
       'danger.solidHover': { default: '#93000a', _dark: '#b71c1c' },

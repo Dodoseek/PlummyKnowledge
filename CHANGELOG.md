@@ -65,6 +65,13 @@ separately.
   to the users with `providers.manage` and, for a user's limit, to that user; three failed billing syncs in a row
   notify too. `/api/v1/me/usage/summary` includes one's own limit. Notifications are kept 90 days. New audit
   events `usage.limit.created`, `usage.limit.updated`, `usage.limit.deleted`.
+- Web interface: Administration → Analytics (`/admin/usage`, permission `usage.read`) — AI spend and tokens for a
+  period (today, 7 or 30 days, this or last month, or any dates up to 400 days), by hour, day, week or month, with
+  filters by provider, model, assistant, person and operation, and CSV export. The Costs tab shows the total with
+  how much of it the providers have billed, the change against the previous period, a line or stacked-bar chart
+  (estimates dashed or lighter, at most five colors plus "Other"), the month's spending limits and a breakdown by
+  provider, model, assistant, person, knowledge base or operation with a trend line per row. The Overview tab sums
+  spend, tokens, requests and errors. Every chart has a table for screen readers and a keyboard tooltip.
 - Recommended chat models. A new OpenAI, Anthropic or Ollama provider gets its best-value chat model on its own
   (GPT-5 mini, Claude Sonnet, Qwen3 8B), checked against the provider's model list; the provider page says
   whether it is ready or which `ollama pull` is needed. The provider page lists three recommendations per
