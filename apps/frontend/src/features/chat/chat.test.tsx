@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -642,5 +642,238 @@ describe('chat', () => {
     expect(router.state.location.search).toBe(`?assistant=${ASSISTANT_ID}`);
     expect(await screen.findByRole('combobox')).toHaveAttribute('data-value', ASSISTANT_ID);
     expect(screen.getByRole('link', { name: 'New chat' })).toHaveAttribute('href', '/chat');
+  });
+});
+
+/** Selects the whole content of an element, as a mouse drag or Shift+arrows would, and lets go. */
+function select(element: Node, focus: Node = element) {
+  const range = document.createRange();
+  range.setStart(element, 0);
+  range.setEnd(focus, focus.childNodes.length);
+  const selection = document.getSelection();
+  selection?.removeAllRanges();
+  selection?.addRange(range);
+  fireEvent.mouseUp(element);
+}
+
+const QUOTED_HISTORY = page([
+  message('m2', 'assistant', 'File it two weeks ahead [c1].', { citations: [CITATION] }),
+  message('m1', 'user', 'When do I file?'),
+]);
+
+describe('quoting a selection', () => {
+  afterEach(() => {
+    document.getSelection()?.removeAllRanges();
+  });
+
+  it('quotes part of an answer into the composer and sends it above the question', async () => {
+    const stream = sse(frame('message_start', START), frame('token', { delta: 'Yes.' }));
+    const { fetchMock } = renderAt(`/chat/${CONVERSATION_ID}`, {
+      [`GET /conversations/${CONVERSATION_ID}/messages`]: QUOTED_HISTORY,
+      'POST /chat/stream': () => stream.response,
+    });
+    const answer = await screen.findByTestId('answer');
+    select(answer);
+
+    const toolbar = await screen.findByRole('toolbar', { name: 'Selected text' });
+    expect(
+      within(toolbar)
+        .getAllByRole('button')
+        .map((button) => button.textContent),
+    ).toEqual(['Start a new chat', 'Quote', 'Copy']);
+    fireEvent.click(within(toolbar).getByRole('button', { name: 'Quote' }));
+    expect(screen.queryByRole('toolbar')).toBeNull();
+
+    // The citation marker is not part of the quote.
+    const quote = await screen.findByRole('group', { name: 'Quote' });
+    expect(quote).toHaveTextContent('File it two weeks ahead.');
+    const box = screen.getByRole('textbox', { name: 'Message' });
+    await waitFor(() => {
+      expect(box).toHaveFocus();
+    });
+    await userEvent.setup().type(box, 'Is that calendar days?{Enter}');
+    await waitFor(() => {
+      expect(requests(fetchMock, 'POST', '/chat/stream')).toHaveLength(1);
+    });
+    const body = (await requests(fetchMock, 'POST', '/chat/stream')[0]?.json()) as Record<string, unknown>;
+    expect(body.content).toBe('> File it two weeks ahead.\n\nIs that calendar days?');
+    // The quote went with the question: the composer is empty again, the question shows it above itself.
+    const quotes = screen.getAllByTestId('quote');
+    expect(quotes).toHaveLength(1);
+    expect(quotes[0]?.closest('[data-testid="transcript"]')).not.toBeNull();
+    expect(screen.getAllByTestId('question').at(-1)).toHaveTextContent(/^Is that calendar days\?$/);
+  });
+
+  it('removes a quote from the composer with its button', async () => {
+    const { fetchMock } = renderAt(`/chat/${CONVERSATION_ID}`, {
+      [`GET /conversations/${CONVERSATION_ID}/messages`]: QUOTED_HISTORY,
+      'POST /chat/stream': () => ANSWER,
+    });
+    select(await screen.findByTestId('answer'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Quote' }));
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Remove the quote' }));
+    expect(screen.queryByTestId('quote')).toBeNull();
+    await ask('Plain question');
+    await waitFor(() => {
+      expect(requests(fetchMock, 'POST', '/chat/stream')).toHaveLength(1);
+    });
+    const body = (await requests(fetchMock, 'POST', '/chat/stream')[0]?.json()) as Record<string, unknown>;
+    expect(body.content).toBe('Plain question');
+  });
+
+  it('counts the quote in the message limit', async () => {
+    renderAt(`/chat/${CONVERSATION_ID}`, {
+      [`GET /conversations/${CONVERSATION_ID}/messages`]: page([
+        message('m2', 'assistant', 'x'.repeat(7990)),
+        message('m1', 'user', 'Long?'),
+      ]),
+    });
+    select(await screen.findByTestId('answer'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Quote' }));
+    const box = screen.getByRole('textbox', { name: 'Message' });
+    fireEvent.change(box, { target: { value: 'Why so long?' } });
+    expect(await screen.findByText(/8006 of 8000/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+  });
+
+  it('starts a new chat with the same assistant and the quote in its composer', async () => {
+    const { router } = renderAt(`/chat/${CONVERSATION_ID}`, {
+      [`GET /conversations/${CONVERSATION_ID}/messages`]: QUOTED_HISTORY,
+    });
+    select(await screen.findByTestId('answer'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Start a new chat' }));
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe('/chat');
+    });
+    expect(router.state.location.search).toBe(`?assistant=${ASSISTANT_ID}`);
+    expect(await screen.findByRole('combobox')).toHaveAttribute('data-value', ASSISTANT_ID);
+    expect(screen.getByRole('group', { name: 'Quote' })).toHaveTextContent('File it two weeks ahead.');
+
+    // Any other way to a new chat starts without the quote.
+    await userEvent.setup().click(screen.getByRole('link', { name: 'New chat' }));
+    await waitFor(() => {
+      expect(screen.queryByTestId('quote')).toBeNull();
+    });
+  });
+
+  it('offers no new chat when the assistant can no longer be used', async () => {
+    renderAt(`/chat/${CONVERSATION_ID}`, {
+      [`GET /conversations/${CONVERSATION_ID}`]: jsonResponse(conversation(false)),
+      [`GET /conversations/${CONVERSATION_ID}/messages`]: QUOTED_HISTORY,
+    });
+    await screen.findByTestId('assistant-unavailable');
+    select(screen.getByTestId('answer'));
+    const toolbar = await screen.findByRole('toolbar');
+    expect(within(toolbar).queryByRole('button', { name: 'Start a new chat' })).toBeNull();
+    expect(within(toolbar).getByRole('button', { name: 'Quote' })).toBeInTheDocument();
+  });
+
+  it('copies the selection once with one confirmation', async () => {
+    const user = userEvent.setup();
+    renderAt(`/chat/${CONVERSATION_ID}`, {
+      [`GET /conversations/${CONVERSATION_ID}/messages`]: QUOTED_HISTORY,
+    });
+    select(await screen.findByTestId('answer'));
+    fireEvent.click(within(await screen.findByRole('toolbar')).getByRole('button', { name: 'Copy' }));
+    expect(screen.queryByRole('toolbar')).toBeNull();
+    await waitFor(async () => {
+      expect(await navigator.clipboard.readText()).toBe('File it two weeks ahead.');
+    });
+    expect(await screen.findByText('Copied')).toBeInTheDocument();
+    // Copying again while the confirmation shows adds no second one.
+    await user.click(screen.getByRole('button', { name: 'Copy' }));
+    await waitFor(async () => {
+      expect(await navigator.clipboard.readText()).toBe('File it two weeks ahead.');
+    });
+    expect(screen.getAllByText('Copied')).toHaveLength(1);
+  });
+
+  it('works on questions too, but not across messages or outside the transcript', async () => {
+    renderAt(`/chat/${CONVERSATION_ID}`, {
+      [`GET /conversations/${CONVERSATION_ID}/messages`]: QUOTED_HISTORY,
+    });
+    const answer = await screen.findByTestId('answer');
+    const question = screen.getByTestId('question');
+
+    select(question, answer);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(screen.queryByRole('toolbar')).toBeNull();
+
+    select(screen.getByRole('heading', { name: 'Vacation rules' }));
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(screen.queryByRole('toolbar')).toBeNull();
+
+    select(question);
+    expect(await screen.findByRole('toolbar')).toBeInTheDocument();
+  });
+
+  it('goes away on Esc, a click elsewhere, scrolling and a cleared selection', async () => {
+    renderAt(`/chat/${CONVERSATION_ID}`, {
+      [`GET /conversations/${CONVERSATION_ID}/messages`]: QUOTED_HISTORY,
+    });
+    const answer = await screen.findByTestId('answer');
+
+    select(answer);
+    await screen.findByRole('toolbar');
+    fireEvent.keyDown(document, { key: 'Escape' });
+    fireEvent.keyUp(document, { key: 'Escape' });
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(screen.queryByRole('toolbar')).toBeNull();
+
+    select(answer);
+    await screen.findByRole('toolbar');
+    fireEvent.mouseDown(screen.getByRole('textbox', { name: 'Message' }));
+    expect(screen.queryByRole('toolbar')).toBeNull();
+
+    select(answer);
+    await screen.findByRole('toolbar');
+    fireEvent.scroll(screen.getByTestId('transcript').parentElement!);
+    expect(screen.queryByRole('toolbar')).toBeNull();
+
+    select(answer);
+    await screen.findByRole('toolbar');
+    document.getSelection()?.removeAllRanges();
+    fireEvent(document, new Event('selectionchange'));
+    await waitFor(() => {
+      expect(screen.queryByRole('toolbar')).toBeNull();
+    });
+  });
+
+  it('is reached and used with the keyboard', async () => {
+    renderAt(`/chat/${CONVERSATION_ID}`, {
+      [`GET /conversations/${CONVERSATION_ID}/messages`]: QUOTED_HISTORY,
+    });
+    const answer = await screen.findByTestId('answer');
+    const range = document.createRange();
+    range.selectNodeContents(answer);
+    document.getSelection()?.addRange(range);
+    // Shift+arrows end with a key release.
+    fireEvent.keyUp(document, { key: 'ArrowRight', shiftKey: true });
+    const toolbar = await screen.findByRole('toolbar');
+
+    fireEvent.keyDown(document, { key: 'Tab' });
+    const buttons = within(toolbar).getAllByRole('button');
+    expect(buttons[0]).toHaveFocus();
+    fireEvent.keyDown(buttons[0]!, { key: 'ArrowRight' });
+    expect(buttons[1]).toHaveFocus();
+    fireEvent.keyDown(buttons[1]!, { key: 'ArrowLeft' });
+    fireEvent.keyDown(buttons[0]!, { key: 'ArrowLeft' });
+    expect(buttons[2]).toHaveFocus();
+
+    // Enter on a focused button presses it.
+    fireEvent.click(buttons[1]!);
+    expect(await screen.findByRole('group', { name: 'Quote' })).toBeInTheDocument();
+  });
+
+  it('shows a saved quote above its question in the history', async () => {
+    renderAt(`/chat/${CONVERSATION_ID}`, {
+      [`GET /conversations/${CONVERSATION_ID}/messages`]: page([
+        message('m1', 'user', '> Line one\n>\n> Line two\n\nWhat does it mean?'),
+      ]),
+    });
+    const question = await screen.findByTestId('question');
+    expect(question).toHaveTextContent(/^What does it mean\?$/);
+    expect(screen.getByTestId('quote').textContent).toBe('Line one\n\nLine two');
   });
 });

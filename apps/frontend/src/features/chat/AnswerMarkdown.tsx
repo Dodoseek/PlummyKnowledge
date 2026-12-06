@@ -84,13 +84,14 @@ function CitationMarker({ citation }: { citation: Citation }) {
   const path = viewerPath(citation);
   const onClick = useOpenSourceClick(path === null ? null : sourceAddress(citation));
   const label = citation.citation_id.slice(1);
-  if (path === null) return <sup>[{label}]</sup>;
+  if (path === null) return <sup data-quote-skip="">[{label}]</sup>;
   return (
     <Link
       as={RouterLink}
       to={path}
       onClick={onClick}
       title={citation.filename}
+      data-quote-skip=""
       aria-label={t('chat.sourceMarker', { label, filename: citation.filename })}
       display="inline-flex"
       alignItems="center"

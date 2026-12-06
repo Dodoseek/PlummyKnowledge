@@ -19,7 +19,7 @@ import {
 } from '@chakra-ui/react';
 import { keyframes } from '@emotion/react';
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { Link as RouterLink, useNavigate, useParams, useSearchParams } from 'react-router';
+import { Link as RouterLink, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 
 import type { MessageKey } from '../../i18n/catalogs';
 import { useI18n, type Lookup } from '../../i18n/context';
@@ -28,6 +28,7 @@ import { ApiErrorAlert } from '../../shared/components/ApiErrorAlert';
 import {
   ArrowUpIcon,
   ChatBubbleIcon,
+  CloseIcon,
   CopyIcon,
   RefreshIcon,
   SparkleIcon,
@@ -49,6 +50,8 @@ import {
   type SourceAddress,
 } from './chatApi';
 import { CitationCards } from './CitationCards';
+import { splitQuote, withQuote } from './quote';
+import { COPIED_TOAST_ID, QUOTABLE_ATTRIBUTE, SelectionToolbar } from './SelectionToolbar';
 import { useChatTurn, type Turn } from './useChatTurn';
 
 /** The backend limit for a message (API_CONTRACTS.md §3.1). */
@@ -122,22 +125,64 @@ function Disclaimer() {
   );
 }
 
-function UserBubble({ text }: { text: string }) {
+/** A quote above a question: in the composer and, once sent, in the question's bubble. */
+function QuoteBlock({ text, onRemove }: { text: string; onRemove?: () => void }) {
+  const { t } = useI18n();
   return (
-    <Box
-      alignSelf="flex-end"
-      maxW="85%"
-      bg="bg.userBubble"
-      px={4}
-      py={2.5}
-      borderRadius="2xl"
-      borderTopRightRadius="md"
-      data-testid="question"
+    <Flex
+      align="flex-start"
+      gap={2}
+      borderLeftWidth="3px"
+      borderColor="border.strong"
+      pl={3}
+      color="fg.muted"
+      fontSize="sm"
+      role="group"
+      aria-label={t('chat.quote.label')}
+      data-testid="quote"
     >
-      <Text whiteSpace="pre-wrap" wordBreak="break-word" lineHeight="tall">
+      <Text
+        flex="1"
+        minW={0}
+        whiteSpace="pre-wrap"
+        wordBreak="break-word"
+        {...(onRemove !== undefined && { noOfLines: 3 })}
+      >
         {text}
       </Text>
-    </Box>
+      {onRemove !== undefined && (
+        <IconButton
+          aria-label={t('chat.quote.remove')}
+          icon={<CloseIcon boxSize={3.5} />}
+          size="xs"
+          variant="ghost"
+          borderRadius="full"
+          onClick={onRemove}
+        />
+      )}
+    </Flex>
+  );
+}
+
+function UserBubble({ text }: { text: string }) {
+  // A quote sent with the question is shown apart from it (quote.ts).
+  const { quote, text: question } = splitQuote(text);
+  return (
+    <Stack alignSelf="flex-end" maxW="85%" spacing={1.5} align="flex-end" {...{ [QUOTABLE_ATTRIBUTE]: '' }}>
+      {quote !== null && <QuoteBlock text={quote} />}
+      <Box
+        bg="bg.userBubble"
+        px={4}
+        py={2.5}
+        borderRadius="2xl"
+        borderTopRightRadius="md"
+        data-testid="question"
+      >
+        <Text whiteSpace="pre-wrap" wordBreak="break-word" lineHeight="tall">
+          {question}
+        </Text>
+      </Box>
+    </Stack>
   );
 }
 
@@ -152,8 +197,8 @@ function CopyButton({ text }: { text: string }) {
       .writeText(text.replace(MARKER, ''))
       .then(() => {
         // One toast however often the button is pressed.
-        if (!toast.isActive('chat-copied')) {
-          toast({ id: 'chat-copied', title: t('chat.copied'), status: 'success', duration: 1500 });
+        if (!toast.isActive(COPIED_TOAST_ID)) {
+          toast({ id: COPIED_TOAST_ID, title: t('chat.copied'), status: 'success', duration: 1500 });
         }
       })
       .catch(() => toast({ title: t('chat.copyFailed'), status: 'error', duration: 3000 }));
@@ -185,6 +230,7 @@ function AnswerBlock({
     <Box
       alignSelf="stretch"
       data-testid="assistant-message"
+      {...{ [QUOTABLE_ATTRIBUTE]: '' }}
       sx={
         streaming
           ? {
@@ -349,6 +395,8 @@ function Composer({
   stopping,
   onSend,
   onStop,
+  quote = null,
+  onRemoveQuote,
   autoFocus = false,
 }: {
   disabled: boolean;
@@ -357,13 +405,17 @@ function Composer({
   stopping: boolean;
   onSend: (text: string) => void;
   onStop: () => void;
+  /** Text quoted from the chat, sent above the question (quote.ts). */
+  quote?: string | null;
+  onRemoveQuote?: () => void;
   autoFocus?: boolean;
 }) {
   const { t } = useI18n();
   const [text, setText] = useState('');
   const box = useRef<HTMLTextAreaElement>(null);
   const trimmed = text.trim();
-  const tooLong = text.length > MAX_LENGTH;
+  const length = withQuote(quote, trimmed).length;
+  const tooLong = length > MAX_LENGTH;
   const canSend = !disabled && !busy && trimmed !== '' && !tooLong;
 
   // Grows with the text up to a limit, then scrolls.
@@ -374,9 +426,14 @@ function Composer({
     element.style.height = `${Math.min(element.scrollHeight, 220)}px`;
   }, [text]);
 
+  // A new quote: the question about it is typed next.
+  useEffect(() => {
+    if (quote !== null) box.current?.focus();
+  }, [quote]);
+
   const submit = () => {
     if (!canSend) return;
-    onSend(trimmed);
+    onSend(withQuote(quote, trimmed));
     setText('');
   };
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -388,9 +445,7 @@ function Composer({
   };
   return (
     <Box>
-      <Flex
-        align="flex-end"
-        gap={2}
+      <Box
         borderWidth="1px"
         borderColor="border.strong"
         borderRadius="3xl"
@@ -403,49 +458,56 @@ function Composer({
         _focusWithin={{ borderColor: 'brand.400' }}
         opacity={disabled ? 0.6 : 1}
       >
-        <Textarea
-          ref={box}
-          aria-label={t('chat.message')}
-          placeholder={t('chat.placeholder')}
-          value={text}
-          onChange={(event) => {
-            setText(event.target.value);
-          }}
-          onKeyDown={onKeyDown}
-          isDisabled={disabled}
-          autoFocus={autoFocus}
-          rows={1}
-          resize="none"
-          variant="unstyled"
-          fontSize="md"
-          py={2}
-          minH="40px"
-          lineHeight="tall"
-        />
-        {busy ? (
-          <IconButton
-            aria-label={t('chat.stop')}
-            icon={<StopIcon boxSize={5} />}
-            borderRadius="full"
-            variant="primary"
-            onClick={onStop}
-            isDisabled={!canStop || stopping}
-            isLoading={stopping}
-          />
-        ) : (
-          <IconButton
-            aria-label={t('chat.send')}
-            icon={<ArrowUpIcon boxSize={5} />}
-            borderRadius="full"
-            variant="primary"
-            onClick={submit}
-            isDisabled={!canSend}
-          />
+        {quote !== null && (
+          <Box pt={2} pr={2} pb={1}>
+            <QuoteBlock text={quote} {...(onRemoveQuote !== undefined && { onRemove: onRemoveQuote })} />
+          </Box>
         )}
-      </Flex>
+        <Flex align="flex-end" gap={2}>
+          <Textarea
+            ref={box}
+            aria-label={t('chat.message')}
+            placeholder={t('chat.placeholder')}
+            value={text}
+            onChange={(event) => {
+              setText(event.target.value);
+            }}
+            onKeyDown={onKeyDown}
+            isDisabled={disabled}
+            autoFocus={autoFocus}
+            rows={1}
+            resize="none"
+            variant="unstyled"
+            fontSize="md"
+            py={2}
+            minH="40px"
+            lineHeight="tall"
+          />
+          {busy ? (
+            <IconButton
+              aria-label={t('chat.stop')}
+              icon={<StopIcon boxSize={5} />}
+              borderRadius="full"
+              variant="primary"
+              onClick={onStop}
+              isDisabled={!canStop || stopping}
+              isLoading={stopping}
+            />
+          ) : (
+            <IconButton
+              aria-label={t('chat.send')}
+              icon={<ArrowUpIcon boxSize={5} />}
+              borderRadius="full"
+              variant="primary"
+              onClick={submit}
+              isDisabled={!canSend}
+            />
+          )}
+        </Flex>
+      </Box>
       {tooLong && (
         <Text fontSize="xs" color="status.danger" mt={1} px={4}>
-          {t('chat.tooLong', { length: text.length, max: MAX_LENGTH })}
+          {t('chat.tooLong', { length, max: MAX_LENGTH })}
         </Text>
       )}
     </Box>
@@ -541,6 +603,7 @@ export function ChatPage() {
   const { conversationId } = useParams();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
+  const location = useLocation();
   const { turn, send, stop, clear, busy } = useChatTurn();
   const assistants = useListAssistantsQuery({}, { skip: conversationId !== undefined });
   const conversation = useGetConversationQuery(conversationId ?? '', { skip: conversationId === undefined });
@@ -553,7 +616,18 @@ export function ChatPage() {
     setSourceFor(conversationId);
     if (!(sourceFor === undefined && turn?.start?.conversation_id === conversationId)) setSource(null);
   }
+  // A quote waiting in the composer. «Start a new chat» from a selection brings one along in the history state;
+  // any other navigation starts without it.
+  const incoming = (location.state as { quote?: unknown } | null)?.quote;
+  const [quote, setQuote] = useState<string | null>(typeof incoming === 'string' ? incoming : null);
+  const [quoteFor, setQuoteFor] = useState(location.key);
+  if (quoteFor !== location.key) {
+    setQuoteFor(location.key);
+    setQuote(typeof incoming === 'string' ? incoming : null);
+    if (typeof incoming === 'string') setChosen(searchParams.get('assistant'));
+  }
   const bottom = useRef<HTMLDivElement>(null);
+  const transcript = useRef<HTMLDivElement>(null);
 
   // A new chat defaults to the requested or the first available assistant.
   const available = assistants.data?.items.filter((assistant) => assistant.availability.available) ?? [];
@@ -578,6 +652,7 @@ export function ChatPage() {
   }, [turn?.answer, turn?.status, conversationId]);
 
   const onSend = (question: string) => {
+    setQuote(null);
     void send({
       conversationId: conversationId ?? null,
       assistantId,
@@ -588,6 +663,20 @@ export function ChatPage() {
         }
       },
     });
+  };
+
+  // «Start a new chat» from a selection: the same assistant, when it can still be used.
+  const newChatAssistant =
+    conversationId === undefined
+      ? assistantId
+      : conversation.data?.assistant.available === true
+        ? conversation.data.assistant.id
+        : null;
+  const quoteProps = {
+    quote,
+    onRemoveQuote: () => {
+      setQuote(null);
+    },
   };
 
   const showTurn =
@@ -645,6 +734,7 @@ export function ChatPage() {
                 stopping={false}
                 onSend={onSend}
                 onStop={() => undefined}
+                {...quoteProps}
                 autoFocus
               />
               <Disclaimer />
@@ -684,7 +774,7 @@ export function ChatPage() {
           </Flex>
         )}
         <Box flex="1" overflowY="auto" minH={0}>
-          <Stack spacing={6} maxW={COLUMN} mx="auto" px={4} py={6} data-testid="transcript">
+          <Stack ref={transcript} spacing={6} maxW={COLUMN} mx="auto" px={4} py={6} data-testid="transcript">
             {conversationId !== undefined && (
               <History
                 conversationId={conversationId}
@@ -703,6 +793,19 @@ export function ChatPage() {
             )}
             <div ref={bottom} />
           </Stack>
+          <SelectionToolbar
+            container={transcript}
+            onQuote={setQuote}
+            onNewChat={
+              newChatAssistant === null
+                ? undefined
+                : (text) => {
+                    void navigate(`/chat?assistant=${encodeURIComponent(newChatAssistant)}`, {
+                      state: { quote: text },
+                    });
+                  }
+            }
+          />
         </Box>
         <Box px={4} pb={3} pt={2} flexShrink={0}>
           <Box maxW={COLUMN} mx="auto">
@@ -728,6 +831,7 @@ export function ChatPage() {
               onStop={() => {
                 void stop();
               }}
+              {...quoteProps}
             />
             <Disclaimer />
           </Box>

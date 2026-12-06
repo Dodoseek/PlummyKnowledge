@@ -29,6 +29,13 @@ separately.
   rebuild the ingestion image (`docker compose build worker-ingestion`, about 80 MB larger); recognition needs up
   to ~2 GB of memory within `INGESTION_MEMORY_LIMIT`. Scans that failed with `no_text` before can be retried on the
   Jobs page.
+- Quoting in the chat, as in Claude.ai and ChatGPT: selecting text inside one message (an answer or a question)
+  shows a small toolbar with "Start a new chat", "Quote" and "Copy". "Quote" puts the text above the message box
+  (removable with ×) and sends it with the question as a Markdown block quote (`> …`, API_CONTRACTS.md §3.1);
+  "Start a new chat" opens a new conversation with the same assistant and the quote ready; "Copy" copies the
+  text without citation markers. The toolbar goes away with the selection, on a click elsewhere, Esc or
+  scrolling; Tab moves into it and arrows between its buttons. A saved question shows its quote as a block above
+  it, and a title taken from the first question leaves the quote out. No API change.
 - External sources are set up in the interface (ADR-034): **Settings → External sources** (`/admin/connectors`,
   new permission `system.connectors.manage`, Administrator only) takes the OAuth client of Google Drive and the
   Entra ID application of Microsoft 365 with step-by-step instructions and the redirect URI to register; no server

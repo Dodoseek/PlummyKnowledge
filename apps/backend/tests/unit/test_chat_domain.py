@@ -46,6 +46,15 @@ def test_title_from_question() -> None:
     assert long.endswith("…")
 
 
+def test_title_from_question_leaves_out_a_quote() -> None:
+    quoted = "> Vacation is 28 days.\n>\n> Ask HR.\n\nDoes it include weekends?"
+    assert title_from_question(quoted) == "Does it include weekends?"
+    # Not a quote: no empty line after it, or nothing but the quote.
+    assert title_from_question("> a\nb") == "> a b"
+    assert title_from_question("> only a quote") == "> only a quote"
+    assert title_from_question("> a\n\n  ") == "> a"
+
+
 def test_integer_cursor_round_trip() -> None:
     cursor = decode_cursor(encode_cursor(BY_SEQUENCE, 42, ROW_ID), BY_SEQUENCE)
     assert cursor is not None

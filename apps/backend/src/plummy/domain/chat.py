@@ -163,9 +163,21 @@ def normalize_question(value: str) -> str:
     return question
 
 
+def _without_quote(question: str) -> str:
+    """A question without the block quote the chat puts above it (``> …`` lines, an empty line), if any."""
+    lines = question.split("\n")
+    end = 0
+    while end < len(lines) and lines[end].startswith(">"):
+        end += 1
+    rest = "\n".join(lines[end:])
+    if end == 0 or end == len(lines) or lines[end] != "" or not rest.strip():
+        return question
+    return rest
+
+
 def title_from_question(question: str) -> str:
-    """The start of the first question, on one line."""
-    text = " ".join(question.split())
+    """The start of the first question, on one line; a quote above it (API_CONTRACTS.md §3.1) is left out."""
+    text = " ".join(_without_quote(question).split())
     if len(text) <= TITLE_FROM_QUESTION_LENGTH:
         return text or DEFAULT_TITLE
     return text[: TITLE_FROM_QUESTION_LENGTH - 1].rstrip() + "…"
