@@ -10,6 +10,8 @@ separately.
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-07
+
 ### Upgrade notes
 
 - 1.1.0 has no upgrade script yet: check out the new release first (`git fetch --tags && git checkout v1.2.0`),
@@ -577,7 +579,8 @@ separately.
   citations and an in-app document viewer.
 - Retrieval evaluation (`plummy.cli eval run`), audit of security events, README and quick start.
 
-[Unreleased]: https://github.com/Dodoseek/PlummyKnowledge/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/Dodoseek/PlummyKnowledge/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/Dodoseek/PlummyKnowledge/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/Dodoseek/PlummyKnowledge/compare/v1.0.1...v1.1.0
 [1.0.1]: https://github.com/Dodoseek/PlummyKnowledge/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/Dodoseek/PlummyKnowledge/compare/v0.5.0...v1.0.0
