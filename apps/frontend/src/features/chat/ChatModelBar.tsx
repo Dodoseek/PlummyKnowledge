@@ -26,6 +26,27 @@ const SCOPE_LABELS: Record<ChatLimit['scope'], MessageKey> = {
   user: 'chat.limits.scope.user',
 };
 
+const PERIOD_LABELS: Record<ChatLimit['period'], MessageKey> = {
+  month: 'chat.limits.monthly',
+};
+
+/** The limits that are set, grouped by their period in the order they first come. */
+function byPeriod(
+  limits: readonly ChatLimit[],
+): { period: ChatLimit['period']; resetsAt: string; limits: ChatLimit[] }[] {
+  const groups = new Map<
+    ChatLimit['period'],
+    { period: ChatLimit['period']; resetsAt: string; limits: ChatLimit[] }
+  >();
+  for (const limit of limits) {
+    const group = groups.get(limit.period);
+    if (group === undefined)
+      groups.set(limit.period, { period: limit.period, resetsAt: limit.resets_at, limits: [limit] });
+    else group.limits.push(limit);
+  }
+  return [...groups.values()];
+}
+
 function color(limit: ChatLimit): string {
   if (limit.used_percent >= 100) return limit.hard ? 'red' : 'orange';
   if (limit.used_percent >= 80) return 'orange';
@@ -78,7 +99,8 @@ function LimitLine({ limit }: { limit: ChatLimit }) {
 
 /**
  * How much of the spending limits the next message counts against is used (ADR-038 §3): a ring with the
- * fullest one, and on click one line with a bar per limit that is set. Nothing without limits.
+ * fullest one, and on click the limits that are set: per period its title and reset time, then one line with a
+ * bar per limit. A period with no limit set is not shown; nothing at all without limits.
  */
 function LimitRing({
   assistantId,
@@ -87,7 +109,7 @@ function LimitRing({
   assistantId: string;
   modelConfigId: string | undefined;
 }) {
-  const { t } = useI18n();
+  const { t, formatDateTime } = useI18n();
   const limits = useGetChatLimitsQuery({
     assistantId,
     ...(modelConfigId !== undefined && { modelConfigId }),
@@ -126,9 +148,21 @@ function LimitRing({
       </PopoverTrigger>
       <PopoverContent aria-label={t('chat.limits.title')} w={{ base: 'calc(100vw - 32px)', sm: '340px' }}>
         <PopoverBody p={4}>
-          <Stack spacing={3}>
-            {items.map((limit) => (
-              <LimitLine key={limit.scope} limit={limit} />
+          <Stack spacing={5}>
+            {byPeriod(items).map(({ period, resetsAt, limits: group }) => (
+              <Stack key={period} spacing={3} data-testid={`chat-limit-period-${period}`}>
+                <Flex justify="space-between" align="baseline" gap={3}>
+                  <Text fontSize="sm" fontWeight={600}>
+                    {t(PERIOD_LABELS[period])}
+                  </Text>
+                  <Text fontSize="xs" color="fg.subtle" textAlign="right">
+                    {t('chat.limits.resets', { at: formatDateTime(resetsAt) })}
+                  </Text>
+                </Flex>
+                {group.map((limit) => (
+                  <LimitLine key={limit.scope} limit={limit} />
+                ))}
+              </Stack>
             ))}
           </Stack>
         </PopoverBody>

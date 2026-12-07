@@ -175,9 +175,10 @@ describe('chat model and limits (ADR-038)', () => {
     await user.click(ring);
     const dialog = await screen.findByRole('dialog');
     expect(dialog).toHaveAccessibleName('Spending limits');
-    // One line per limit that is set; no period title and no reset time.
-    expect(within(dialog).queryByText('Monthly')).not.toBeInTheDocument();
-    expect(within(dialog).queryByText(/Resets/)).not.toBeInTheDocument();
+    // The monthly limits are set: their period title and reset time, then one line per limit that is set.
+    const monthly = within(dialog).getByTestId('chat-limit-period-month');
+    expect(within(monthly).getByText('Monthly')).toBeInTheDocument();
+    expect(within(monthly).getByText(/^Resets /)).toBeInTheDocument();
     expect(within(dialog).queryByTestId('chat-limit-provider')).not.toBeInTheDocument();
     const own = within(dialog).getByTestId('chat-limit-user');
     expect(own).toHaveTextContent(/^Your limit \$17\.00 of \$20\.00 · 85%/);
