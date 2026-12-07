@@ -239,9 +239,11 @@ separately.
 - The interface uses one design-system drop-down instead of the browser's native lists everywhere (forms, filters,
   the chat's assistant picker, the language): it follows both themes, works with the keyboard (arrows, Home/End,
   typing the first letters, Enter, Esc) and with screen readers (an ARIA combobox with a listbox).
-- The account menu has a gear next to Settings; the language and the theme are drop-down lists with icons inside
-  the menu. Languages come from the translation catalogs and are named in themselves, so a new language appears in
-  the menu without changes.
+- The account menu has a gear next to Settings and a fixed width, so it no longer changes size. The theme is a row
+  of three icons (light, dark, system) chosen right in the menu, which stays open; "Language" shows the current
+  language and opens an "Interface language" dialog with a search and the list of languages, the current one
+  checked. Languages come from the translation catalogs and are named in themselves, so a new language appears
+  without changes.
 - Documents are uploaded through a drop area: drag files onto it or press "Choose files"; the chosen files are
   listed with their size and can be removed one by one.
 - A knowledge base's external sources are easier to read: each source is a card with its status, a list of

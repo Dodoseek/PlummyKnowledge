@@ -257,35 +257,84 @@ describe('account menu', () => {
     expect(router.state.location.pathname).toBe('/knowledge-bases');
   });
 
-  it('unfolds the language and the theme as lists inside the menu', async () => {
+  it('switches the theme with three icon choices in one row, keeping the menu open', async () => {
     const user = userEvent.setup();
-    const fetchMock = renderAt('/chat', {
-      'PATCH /auth/me': jsonResponse({ ...MEMBER_SESSION, user: { ...MEMBER_SESSION.user, locale: 'ru' } }),
-    }).fetchMock;
+    renderAt('/chat');
+    await user.click(await screen.findByTestId('current-user'));
+    const theme = await screen.findByRole('group', { name: 'Theme' });
+    const choices = within(theme).getAllByRole('menuitemradio');
+    expect(choices.map((choice) => choice.getAttribute('aria-label'))).toEqual(['Light', 'Dark', 'System']);
+    await user.click(within(theme).getByRole('menuitemradio', { name: 'Dark' }));
+    expect(within(theme).getByRole('menuitemradio', { name: 'Dark' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    expect(within(theme).getByRole('menuitemradio', { name: 'Light' })).toHaveAttribute(
+      'aria-checked',
+      'false',
+    );
+    expect(document.documentElement).toHaveAttribute('data-theme', 'dark');
+    // Nothing unfolds: the menu stays open with the same items.
+    expect(screen.getByRole('menuitem', { name: /^Language/ })).toBeVisible();
+  });
+
+  it('reaches the theme choices with the arrow keys like other menu items', async () => {
+    const user = userEvent.setup();
+    renderAt('/chat');
     await user.click(await screen.findByTestId('current-user'));
     const language = await screen.findByRole('menuitem', { name: /^Language/ });
-    // Folded: the current choice only, in its own language.
-    expect(language).toHaveAttribute('aria-expanded', 'false');
-    expect(within(language).getByText('English')).toHaveAttribute('lang', 'en');
-    expect(screen.queryByRole('menuitemradio', { name: 'Русский' })).toBeNull();
+    language.focus();
+    await user.keyboard('{ArrowDown}');
+    expect(screen.getByRole('menuitemradio', { name: 'Light' })).toHaveFocus();
+    await user.keyboard('{ArrowDown}{ArrowDown}{Enter}');
+    expect(screen.getByRole('menuitemradio', { name: 'System' })).toHaveAttribute('aria-checked', 'true');
+  });
 
-    await user.click(language);
-    expect(language).toHaveAttribute('aria-expanded', 'true');
-    // Every catalog is offered, named in itself (a new locales/<tag>.json appears here on its own).
-    const russian = screen.getByRole('menuitemradio', { name: 'Русский' });
-    expect(russian).toHaveAttribute('lang', 'ru');
-    expect(screen.getByRole('menuitemradio', { name: 'English' })).toHaveAttribute('aria-checked', 'true');
-
-    const theme = screen.getByRole('menuitem', { name: /^Theme/ });
-    await user.click(theme);
-    // One list at a time.
-    expect(screen.queryByRole('menuitemradio', { name: 'Русский' })).toBeNull();
-    expect(screen.getByRole('menuitemradio', { name: 'Dark' })).toBeInTheDocument();
-    await user.click(screen.getByRole('menuitem', { name: /^Language/ }));
-    await user.click(screen.getByRole('menuitemradio', { name: 'Русский' }));
-    await waitFor(() => {
-      expect(fetchMock.mock.calls.map(requestOf).some((request) => request.method === 'PATCH')).toBe(true);
+  it('chooses the language in a dialog with a search, not inside the menu', async () => {
+    const user = userEvent.setup();
+    const { fetchMock } = renderAt('/chat', {
+      'PATCH /auth/me': jsonResponse({ ...MEMBER_SESSION, user: { ...MEMBER_SESSION.user, locale: 'ru' } }),
     });
+    await user.click(await screen.findByTestId('current-user'));
+    const language = await screen.findByRole('menuitem', { name: /^Language/ });
+    // The current language, named in itself.
+    expect(within(language).getByText('English')).toHaveAttribute('lang', 'en');
+    expect(language).toHaveAttribute('aria-haspopup', 'dialog');
+    await user.click(language);
+
+    const dialog = await screen.findByRole('dialog', { name: 'Interface language' });
+    const search = within(dialog).getByRole('searchbox', { name: 'Find a language' });
+    expect(search).toHaveFocus();
+    const languages = within(dialog).getByRole('radiogroup', { name: 'Language' });
+    expect(within(languages).getByRole('radio', { name: 'English' })).toHaveAttribute('aria-checked', 'true');
+    expect(within(languages).getByRole('radio', { name: 'Русский' })).toHaveAttribute('lang', 'ru');
+
+    await user.type(search, 'xx');
+    expect(within(dialog).getByTestId('language-no-match')).toHaveTextContent('No language matches');
+    await user.clear(search);
+    await user.type(search, 'рус');
+    expect(within(dialog).queryByRole('radio', { name: 'English' })).toBeNull();
+    await user.click(within(dialog).getByRole('radio', { name: 'Русский' }));
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+    await waitFor(() => {
+      expect(requests(fetchMock, 'PATCH', '/auth/me')).toHaveLength(1);
+    });
+  });
+
+  it('closes the language dialog with Escape without a change', async () => {
+    const user = userEvent.setup();
+    const { fetchMock } = renderAt('/chat');
+    await user.click(await screen.findByTestId('current-user'));
+    await user.click(await screen.findByRole('menuitem', { name: /^Language/ }));
+    await screen.findByRole('dialog', { name: 'Interface language' });
+    await user.keyboard('{Escape}');
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+    expect(requests(fetchMock, 'PATCH', '/auth/me')).toHaveLength(0);
   });
 
   it('adds administration with an admin permission', async () => {

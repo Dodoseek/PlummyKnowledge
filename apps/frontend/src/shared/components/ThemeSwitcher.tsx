@@ -4,8 +4,8 @@ import {
   HStack,
   IconButton,
   MenuItemOption,
-  MenuOptionGroup,
   SimpleGrid,
+  Text,
   Tooltip,
   type StackProps,
 } from '@chakra-ui/react';
@@ -14,7 +14,6 @@ import type { ReactElement } from 'react';
 import { THEME_PREFERENCES, useThemePreference, type ThemePreference } from '../../app/themePreference';
 import { useI18n } from '../../i18n/context';
 import { DarkModeIcon, LightModeIcon, SystemModeIcon } from './icons';
-import { MenuDisclosure } from './MenuDisclosure';
 
 const ICONS: Record<ThemePreference, ReactElement> = {
   light: <LightModeIcon boxSize={4} />,
@@ -65,37 +64,57 @@ export function ThemeSegmented(props: StackProps) {
   );
 }
 
-/** The theme in the account menu: a row with the current theme that unfolds the three choices with icons. */
-export function ThemeMenuSection({ isOpen, onToggle }: { isOpen: boolean; onToggle: () => void }) {
+/**
+ * The theme row of the account menu: three icon choices in one line (light, dark, system). They are menu items
+ * (`menuitemradio`), so the arrows reach them like any other item; choosing one keeps the menu open and nothing
+ * in it moves.
+ */
+export function ThemeMenuRow() {
   const { t } = useI18n();
   const [preference, setPreference] = useThemePreference();
   return (
-    <MenuDisclosure
-      icon={ICONS[preference]}
-      label={t('theme.label')}
-      value={t(`theme.${preference}`)}
-      isOpen={isOpen}
-      onToggle={onToggle}
-    >
-      <MenuOptionGroup
-        type="radio"
-        value={preference}
-        onChange={(value) => {
-          if (value === 'light' || value === 'dark' || value === 'system') setPreference(value);
-        }}
-      >
-        {THEME_PREFERENCES.map((value) => (
-          <MenuItemOption key={value} value={value}>
-            <HStack as="span" spacing={2}>
-              <Flex as="span" aria-hidden color="fg.muted">
+    <Flex role="group" aria-label={t('theme.label')} align="center" gap={2} px={3} py={1}>
+      <Text as="span" flex="1" fontSize="sm" aria-hidden>
+        {t('theme.label')}
+      </Text>
+      <HStack spacing={0.5} p={0.5} borderRadius="lg" borderWidth="1px" borderColor="border.strong">
+        {THEME_PREFERENCES.map((value) => {
+          const checked = value === preference;
+          const label = t(`theme.${value}`);
+          return (
+            <MenuItemOption
+              key={value}
+              type="radio"
+              value={value}
+              isChecked={checked}
+              closeOnSelect={false}
+              aria-label={label}
+              title={label}
+              icon={null}
+              iconSpacing={0}
+              w={9}
+              minW={9}
+              minH={8}
+              h={8}
+              p={0}
+              justifyContent="center"
+              borderRadius="md"
+              bg={checked ? 'bg.active' : 'transparent'}
+              color={checked ? 'fg.accent' : 'fg.muted'}
+              _hover={{ bg: checked ? 'bg.active' : 'bg.hover' }}
+              _focus={{ bg: checked ? 'bg.active' : 'bg.hover', boxShadow: 'outline' }}
+              onClick={() => {
+                setPreference(value);
+              }}
+            >
+              <Flex as="span" aria-hidden justify="center">
                 {ICONS[value]}
               </Flex>
-              <span>{t(`theme.${value}`)}</span>
-            </HStack>
-          </MenuItemOption>
-        ))}
-      </MenuOptionGroup>
-    </MenuDisclosure>
+            </MenuItemOption>
+          );
+        })}
+      </HStack>
+    </Flex>
   );
 }
 

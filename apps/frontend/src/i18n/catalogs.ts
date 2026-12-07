@@ -41,3 +41,10 @@ export const LANGUAGES: readonly LanguageOption[] = Object.entries(CATALOGS)
   .sort((a, b) => a.name.localeCompare(b.name));
 
 export const AVAILABLE_LOCALES: readonly string[] = LANGUAGES.map((language) => language.tag);
+
+/** Whether a language matches the search: by its own name or its tag ("ru", "pt-BR"). */
+export function matchesLanguage(language: LanguageOption, query: string): boolean {
+  const text = query.trim().toLocaleLowerCase();
+  if (text === '') return true;
+  return language.name.toLocaleLowerCase().includes(text) || language.tag.toLowerCase().startsWith(text);
+}
