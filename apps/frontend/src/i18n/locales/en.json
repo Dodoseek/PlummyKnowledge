@@ -304,8 +304,6 @@
   "chat.model": "Model",
   "chat.limits.label": "Spending limits: {percent}% used",
   "chat.limits.title": "Spending limits",
-  "chat.limits.monthly": "Monthly",
-  "chat.limits.resets": "Resets {at}",
   "chat.limits.percent": "{percent}%",
   "chat.limits.spentOf": "{spent} of {amount} · {percent}%",
   "chat.limits.usedOf": "{name}: {percent}% used",

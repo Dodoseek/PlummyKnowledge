@@ -304,8 +304,6 @@
   "chat.model": "Модель",
   "chat.limits.label": "Лимиты расходов: израсходовано {percent} %",
   "chat.limits.title": "Лимиты расходов",
-  "chat.limits.monthly": "Ежемесячно",
-  "chat.limits.resets": "Сброс: {at}",
   "chat.limits.percent": "{percent} %",
   "chat.limits.spentOf": "{spent} из {amount} · {percent} %",
   "chat.limits.usedOf": "{name}: израсходовано {percent} %",

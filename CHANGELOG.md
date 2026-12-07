@@ -29,8 +29,9 @@ separately.
   assistant falls back to the main one. The backend accepts only the assistant's own enabled models: anything else is
   refused with `422 model_not_allowed` before the question is saved or a provider is called. Next to the model a ring
   shows how much of the monthly spending limits that apply to the next message is used (organization, the model's
-  provider, the assistant, one's own); a click opens each limit with its bar, percentage and reset time. Amounts are
-  shown only for one's own limit (or with `usage.read`); without limits there is no ring. API: assistants have new
+  provider, the assistant, one's own); a click lists only the limits that are set, one line each, such as "This
+  model's provider $0.10 of $2.00 · 5%", with a bar. Amounts are shown only for one's own limit (or with
+  `usage.read`), otherwise only the percentage; without limits there is no ring. API: assistants have new
   fields `extra_model_config_ids` and `models`; `POST /chat/stream` accepts `model_config_id`; conversations have
   `model_config_id`; new route `GET /me/usage/limits`. Migration `0032`.
 - Conversations get a short meaningful title after their first answer, like in ChatGPT and Claude (ADR-037): the

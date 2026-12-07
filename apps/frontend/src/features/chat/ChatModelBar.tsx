@@ -45,11 +45,9 @@ function LimitLine({ limit }: { limit: ChatLimit }) {
   const label = t(SCOPE_LABELS[limit.scope]);
   return (
     <Stack spacing={1.5} data-testid={`chat-limit-${limit.scope}`}>
-      <Flex justify="space-between" align="baseline" gap={3}>
-        <Text fontSize="sm" fontWeight={600} noOfLines={1}>
-          {label}
-        </Text>
-        <Text fontSize="sm" color="fg.muted" flexShrink={0} sx={{ fontVariantNumeric: 'tabular-nums' }}>
+      <Text fontSize="sm" sx={{ fontVariantNumeric: 'tabular-nums' }}>
+        <chakra.span fontWeight={600}>{label}</chakra.span>{' '}
+        <chakra.span color="fg.muted">
           {limit.amount !== null && limit.spent !== null
             ? t('chat.limits.spentOf', {
                 spent: formatMoney(limit.spent, locale),
@@ -57,8 +55,8 @@ function LimitLine({ limit }: { limit: ChatLimit }) {
                 percent: limit.used_percent,
               })
             : t('chat.limits.percent', { percent: limit.used_percent })}
-        </Text>
-      </Flex>
+        </chakra.span>
+      </Text>
       <Progress
         value={Math.min(limit.used_percent, 100)}
         colorScheme={color(limit)}
@@ -79,9 +77,8 @@ function LimitLine({ limit }: { limit: ChatLimit }) {
 }
 
 /**
- * How much of the monthly spending limits the next message counts against is used (ADR-038 §3): a ring with
- * the fullest one, and on click every limit with its bar and when the month starts again. Nothing without
- * limits.
+ * How much of the spending limits the next message counts against is used (ADR-038 §3): a ring with the
+ * fullest one, and on click one line with a bar per limit that is set. Nothing without limits.
  */
 function LimitRing({
   assistantId,
@@ -90,7 +87,7 @@ function LimitRing({
   assistantId: string;
   modelConfigId: string | undefined;
 }) {
-  const { t, formatDateTime } = useI18n();
+  const { t } = useI18n();
   const limits = useGetChatLimitsQuery({
     assistantId,
     ...(modelConfigId !== undefined && { modelConfigId }),
@@ -98,7 +95,6 @@ function LimitRing({
   const items = limits.data?.items ?? [];
   const top = fullest(items);
   if (top === undefined) return null;
-  const resetsAt = items[0]?.resets_at ?? top.resets_at;
   return (
     <Popover placement="top-end" isLazy>
       <PopoverTrigger>
@@ -128,20 +124,9 @@ function LimitRing({
           />
         </chakra.button>
       </PopoverTrigger>
-      <PopoverContent w={{ base: 'calc(100vw - 32px)', sm: '340px' }}>
+      <PopoverContent aria-label={t('chat.limits.title')} w={{ base: 'calc(100vw - 32px)', sm: '340px' }}>
         <PopoverBody p={4}>
-          <Stack spacing={4}>
-            <Flex justify="space-between" align="baseline" gap={3}>
-              <Text fontSize="sm" color="fg.muted">
-                {t('chat.limits.title')}
-              </Text>
-              <Text fontSize="xs" color="fg.subtle" textAlign="right">
-                {t('chat.limits.resets', { at: formatDateTime(resetsAt) })}
-              </Text>
-            </Flex>
-            <Text fontWeight={600} fontSize="sm" mt={-2}>
-              {t('chat.limits.monthly')}
-            </Text>
+          <Stack spacing={3}>
             {items.map((limit) => (
               <LimitLine key={limit.scope} limit={limit} />
             ))}
