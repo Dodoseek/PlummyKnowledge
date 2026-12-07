@@ -189,12 +189,73 @@ async def grant_runtime_privileges(owner_url: str) -> None:
         await engine.dispose()
 
 
+# One migrated database per test session, copied for each test: running every migration for each of the
+# hundreds of tests that need a migrated database took most of the suite's time. The name is unique per
+# process, so parallel runs against one server never share it.
+_MIGRATED_TEMPLATE = f"plummy_test_template_{uuid.uuid4().hex[:12]}"
+_template_ready = False
+
+
+async def _ensure_migrated_template(monkeypatch: pytest.MonkeyPatch) -> str:
+    """The first test that needs it migrates the template; tests run one at a time."""
+    global _template_ready
+    if _template_ready:
+        return _MIGRATED_TEMPLATE
+    name = _MIGRATED_TEMPLATE
+    base_url = make_url(_base_url())
+    admin = create_async_engine(base_url, isolation_level="AUTOCOMMIT")
+    try:
+        async with admin.connect() as connection:
+            await connection.execute(text(f'CREATE DATABASE "{name}" TEMPLATE "template1"'))
+        url = base_url.set(database=name).render_as_string(hide_password=False)
+        await Migrator(url, monkeypatch).upgrade()
+        # Nobody may connect any more (autovacuum included): CREATE DATABASE … TEMPLATE needs an idle source.
+        async with admin.connect() as connection:
+            await connection.execute(text(f'ALTER DATABASE "{name}" ALLOW_CONNECTIONS false'))
+    except BaseException:
+        async with admin.connect() as connection:
+            await connection.execute(text(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'))
+        raise
+    finally:
+        await admin.dispose()
+    _template_ready = True
+    return name
+
+
+def drop_migrated_template() -> None:
+    """Called once at the end of the session (``pytest_sessionfinish``)."""
+    if not _template_ready:
+        return
+
+    async def drop() -> None:
+        admin = create_async_engine(make_url(_base_url()), isolation_level="AUTOCOMMIT")
+        try:
+            async with admin.connect() as connection:
+                await connection.execute(
+                    text(f'ALTER DATABASE "{_MIGRATED_TEMPLATE}" ALLOW_CONNECTIONS true')
+                )
+            await _drop_database(admin, _MIGRATED_TEMPLATE)
+        finally:
+            await admin.dispose()
+
+    asyncio.run(drop())
+
+
+def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
+    drop_migrated_template()
+
+
 @pytest.fixture
-async def migrated_database_url(migrator: Migrator, database_url: str) -> str:
-    """Migrated by the owner, privileges granted to the runtime role; the URL is the owner's."""
-    await migrator.upgrade()
-    await grant_runtime_privileges(database_url)
-    return database_url
+async def migrated_database_url(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[str]:
+    """Migrated by the owner, privileges granted to the runtime role; the URL is the owner's.
+
+    A copy of the session's migrated template. The grants run on the copy: database-level privileges
+    (``CONNECT``, revoked from ``PUBLIC``) belong to the database, not to its contents, and are not copied.
+    """
+    template = await _ensure_migrated_template(monkeypatch)
+    async with _temporary_database(template) as url:
+        await grant_runtime_privileges(url)
+        yield url
 
 
 @pytest.fixture

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import tempfile
 from collections.abc import AsyncIterator, Iterator
 from pathlib import Path
@@ -130,3 +131,46 @@ def make_client(app: FastAPI) -> httpx.AsyncClient:
     # raise_app_exceptions=False: the server-error handler response is returned like in production.
     transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
     return httpx.AsyncClient(transport=transport, base_url="http://testserver")
+
+
+# --- shards (CI) -------------------------------------------------------------------------------------------
+
+# Integration tests run against PostgreSQL and the app; they take several times longer than a unit test.
+_SHARD_WEIGHTS = {"integration": 5, "api": 2}
+
+
+def shard_files(weights: dict[str, int], total: int) -> dict[str, int]:
+    """Assign test files to ``total`` shards (0-based), heaviest first onto the lightest shard.
+
+    Deterministic, so every CI job computes the same split; a file never spans shards (module fixtures).
+    """
+    loads = [0] * total
+    assignment: dict[str, int] = {}
+    for name, weight in sorted(weights.items(), key=lambda item: (-item[1], item[0])):
+        shard = loads.index(min(loads))
+        assignment[name] = shard
+        loads[shard] += weight
+    return assignment
+
+
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    """``PYTEST_SHARD=i/n`` keeps the tests of shard ``i`` (1-based) of ``n``; CI runs shards in parallel."""
+    value = os.environ.get("PYTEST_SHARD")
+    if not value:
+        return
+    try:
+        index, total = (int(part) for part in value.split("/"))
+    except ValueError:
+        raise pytest.UsageError(f"PYTEST_SHARD must look like 1/3, not {value!r}") from None
+    if not 1 <= index <= total:
+        raise pytest.UsageError(f"PYTEST_SHARD {value!r}: the shard must be between 1 and {total}")
+    weights: dict[str, int] = {}
+    for item in items:
+        name = item.nodeid.split("::", 1)[0]
+        kind = name.split("/")[1] if name.count("/") >= 2 else ""
+        weights[name] = weights.get(name, 0) + _SHARD_WEIGHTS.get(kind, 1)
+    assignment = shard_files(weights, total)
+    selected = [item for item in items if assignment[item.nodeid.split("::", 1)[0]] == index - 1]
+    deselected = [item for item in items if assignment[item.nodeid.split("::", 1)[0]] != index - 1]
+    config.hook.pytest_deselected(items=deselected)
+    items[:] = selected

@@ -12,7 +12,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  # Pull requests: a new push cancels the run of the previous one. Pushes to main each get their own group, so
+  # a run never waits for the previous commit's run (several sessions push to main in a row).
+  group: ci-${{ github.ref }}-${{ github.event_name == 'push' && github.sha || 'run' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -45,26 +47,38 @@ jobs:
           python3 scripts/version.py check --against "$against"
 
   backend:
-    name: Backend (tests on PostgreSQL + Redis, ruff, mypy, worker)
+    # The tests are split between parallel jobs by file (PYTEST_SHARD, tests/conftest.py); each job has its own
+    # stack. Ruff, mypy and the worker checks run in the first one.
+    name: Backend ${{ matrix.shard }}/3 (tests on PostgreSQL + Redis${{ matrix.shard == 1 && ', ruff, mypy, worker' || '' }})
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    env:
+      PYTEST_SHARD: ${{ matrix.shard }}/3
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Start the dev stack (postgres, redis, migrate, backend, worker, scheduler)
         run: docker compose up --detach --build --wait --wait-timeout 300 backend worker scheduler s3
-      - name: Tests (unit + API + integration)
-        run: docker compose exec -T backend pytest -p no:cacheprovider
+      - name: Tests (unit + API + integration, this shard)
+        run: docker compose exec -T -e PYTEST_SHARD backend pytest -p no:cacheprovider
       - name: Ruff
+        if: matrix.shard == 1
         run: |
           docker compose exec -T backend ruff check --no-cache src tests alembic
           docker compose exec -T backend ruff format --no-cache --check src tests alembic
       - name: Mypy (strict)
+        if: matrix.shard == 1
         run: docker compose exec -T backend mypy --cache-dir=/dev/null
       - name: Worker round trip with retries
+        if: matrix.shard == 1
         run: docker compose exec -T worker python -m plummy.cli worker check --simulate-failures 1
       - name: Readiness
+        if: matrix.shard == 1
         run: >-
           docker compose exec -T backend python -c "import urllib.request;
           urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health/ready', timeout=5)"
