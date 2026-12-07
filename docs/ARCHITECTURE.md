@@ -153,7 +153,7 @@ API и worker запускаются независимо (§11). Healthcheck и
 | `conversations` | Диалоги, сообщения, генерация, SSE, остановка генерации |
 | `knowledge_bases` | KB, привязка источников, KB-level access, статусы индексации |
 | `documents` | Documents, versions, удаление, source viewer |
-| `data_sources` | Document Sources (`upload`, `google_drive`, `microsoft_365`), credentials, OAuth flow, picker ([ADR-008](adr/0008-unified-document-ingestion.md)) |
+| `data_sources` | Document Sources (`upload`, `google_drive`, `microsoft_365`, `yandex_disk`), credentials, OAuth flow, picker ([ADR-008](adr/0008-unified-document-ingestion.md)) |
 | `ingestion` | Единый pipeline из 12 стадий для всех источников ([ADR-008](adr/0008-unified-document-ingestion.md)), chunking |
 | `retrieval` | Vector + FTS, hybrid fusion, фильтры, context assembly, citations |
 | `synchronization` | Sync jobs, cursor/checkpoint, locks, reconciliation |
@@ -163,7 +163,7 @@ API и worker запускаются независимо (§11). Healthcheck и
 | `integrations/ai` | Адаптеры `LLMProvider`: OpenAI, Anthropic, Ollama, OpenAI-compatible |
 | `integrations/embeddings` | Адаптеры `EmbeddingProvider` |
 | `integrations/storage` | `StorageProvider`: local FS, S3/MinIO |
-| `integrations/sources` | `DataSourceConnector`: Google Drive, Microsoft 365 |
+| `integrations/sources` | `DataSourceConnector`: Google Drive, Microsoft 365, Yandex Disk ([ADR-040](adr/0040-yandex-disk-connector.md)) |
 | `integrations/billing` | Чтение начисленных сумм: OpenAI Costs API, Anthropic Cost API (за `BillingClient`) |
 | `workers` | Celery tasks и orchestration |
 
@@ -431,7 +431,7 @@ capabilities. Для источника типа `upload` коннектор н�
 ### 9.2 Ingestion pipeline (§6, [ADR-008](adr/0008-unified-document-ingestion.md))
 
 Один pipeline для локальных файлов и внешних коннекторов (§22 п.3). Источник документа — **Document Source**
-(`DataSource`): `upload`, `google_drive`, `microsoft_365`.
+(`DataSource`): `upload`, `google_drive`, `microsoft_365`, `yandex_disk`.
 
 ```mermaid
 flowchart LR

@@ -2,7 +2,8 @@
 variables. Like all Instance Settings it is read at startup and never changed through the API (ADR-006).
 
 The outbound network allowlist (ADR-007) and, outside production only, the endpoints of the Google Drive and
-Microsoft 365 connectors (ADR-020 §2, ADR-021 §2, for end-to-end tests with fake servers)::
+Microsoft 365 and Yandex Disk connectors (ADR-020 §2, ADR-021 §2, ADR-040 §3, for end-to-end tests with fake
+servers)::
 
     [[network.allowlist]]
     name           = "local-ollama"
@@ -28,6 +29,13 @@ Microsoft 365 connectors (ADR-020 §2, ADR-021 §2, for end-to-end tests with fa
     auth_url       = "http://fake-microsoft:8080/tenant/oauth2/v2.0/authorize"
     token_url      = "http://fake-microsoft:8080/tenant/oauth2/v2.0/token"
     api_url        = "http://fake-microsoft:8080/v1.0"
+    download_hosts = []
+
+    [connectors.yandex_disk]                    # the keys of google_drive (ADR-040 §3); download links may
+    auth_url       = "http://fake-yandex:8080/authorize"     # also point at the origin of api_url
+    token_url      = "http://fake-yandex:8080/token"
+    revoke_url     = "http://fake-yandex:8080/revoke_token"
+    api_url        = "http://fake-yandex:8080/v1/disk"
     download_hosts = []
 """
 
@@ -76,10 +84,23 @@ class Microsoft365Endpoints:
 
 
 @dataclass(frozen=True, slots=True)
+class YandexDiskEndpoints:
+    """Replacement Yandex endpoints (test environments only, ADR-040 §3). Download links may then point at the
+    origin of ``api_url`` too."""
+
+    auth_url: str
+    token_url: str
+    revoke_url: str
+    api_url: str
+    download_hosts: frozenset[str]
+
+
+@dataclass(frozen=True, slots=True)
 class InstanceConfig:
     allowlist: tuple[AllowlistEntry, ...] = ()
     google_drive: GoogleDriveEndpoints | None = None
     microsoft_365: Microsoft365Endpoints | None = None
+    yandex_disk: YandexDiskEndpoints | None = None
 
 
 def _fail(message: str) -> ConfigurationError:
@@ -165,6 +186,8 @@ def _parse_entry(raw: Any, index: int) -> AllowlistEntry:
 
 _GOOGLE_KEYS: Final = ("auth_url", "token_url", "revoke_url", "api_url", "download_hosts")
 _MICROSOFT_KEYS: Final = ("auth_url", "token_url", "api_url", "download_hosts")
+_YANDEX_KEYS: Final = _GOOGLE_KEYS
+_CONNECTOR_SECTIONS: Final = ("google_drive", "microsoft_365", "yandex_disk")
 
 
 def _parse_endpoints(raw: Any, where: str, keys: tuple[str, ...]) -> tuple[dict[str, str], frozenset[str]]:
@@ -199,6 +222,11 @@ def _parse_microsoft_365(raw: Any) -> Microsoft365Endpoints:
     return Microsoft365Endpoints(download_hosts=hosts, **urls)
 
 
+def _parse_yandex_disk(raw: Any) -> YandexDiskEndpoints:
+    urls, hosts = _parse_endpoints(raw, "connectors.yandex_disk", _YANDEX_KEYS)
+    return YandexDiskEndpoints(download_hosts=hosts, **urls)
+
+
 def parse_instance_config(data: bytes) -> InstanceConfig:
     try:
         document = tomllib.loads(data.decode("utf-8"))
@@ -218,11 +246,14 @@ def parse_instance_config(data: bytes) -> InstanceConfig:
     if len(set(names)) != len(names):
         raise _fail("network.allowlist names must be unique")
     connectors = document.get("connectors", {})
-    if not isinstance(connectors, dict) or set(connectors) - {"google_drive", "microsoft_365"}:
-        raise _fail("[connectors] may contain only 'google_drive' and 'microsoft_365'")
+    if not isinstance(connectors, dict) or set(connectors) - set(_CONNECTOR_SECTIONS):
+        raise _fail("[connectors] may contain only 'google_drive', 'microsoft_365' and 'yandex_disk'")
     google_drive = _parse_google_drive(connectors["google_drive"]) if "google_drive" in connectors else None
     microsoft = _parse_microsoft_365(connectors["microsoft_365"]) if "microsoft_365" in connectors else None
-    return InstanceConfig(allowlist=entries, google_drive=google_drive, microsoft_365=microsoft)
+    yandex = _parse_yandex_disk(connectors["yandex_disk"]) if "yandex_disk" in connectors else None
+    return InstanceConfig(
+        allowlist=entries, google_drive=google_drive, microsoft_365=microsoft, yandex_disk=yandex
+    )
 
 
 def load_instance_config(path: Path | None) -> InstanceConfig:

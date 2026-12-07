@@ -357,7 +357,8 @@ review как изменения кода.
   иначе сессия администратора могла бы отправить сохранённый пароль на чужой сервер. Аудит `mail.settings_updated`
   (host, port, security, есть ли аутентификация — без учётной записи и адреса отправителя), `mail.tested`.
 - **OAuth-клиенты коннекторов в БД** ([ADR-034](adr/0034-connector-oauth-clients-in-database.md)): действуют для
-  типа, только если нет `GOOGLE_OAUTH_*` / `MICROSOFT_OAUTH_*`. Изменение — право `system.connectors.manage` (только
+  типа, только если нет `GOOGLE_OAUTH_*` / `MICROSOFT_OAUTH_*` (клиент Яндекс Диска — только здесь,
+  [ADR-040](adr/0040-yandex-disk-connector.md)). Изменение — право `system.connectors.manage` (только
   Administrator) **и** текущий пароль администратора (лимиты входа); секрет клиента шифруется (ADR-016), write-only,
   не попадает в лог и audit. Новый client ID или tenant и удаление клиента отзывают подключения источников этого
   типа (старые refresh token новому клиенту не достаются): подменивший клиента не получает доступ к уже подключённым
@@ -518,7 +519,7 @@ OpenAI/Anthropic). Полный алгоритм — в ADR-007; здесь — 
 
 ## 9. Uploads, parsing и storage (§8 п.6, п.8)
 
-Все источники ([ADR-008](adr/0008-unified-document-ingestion.md)) — upload, Google Drive, Microsoft 365 — проходят одни и
+Все источники ([ADR-008](adr/0008-unified-document-ingestion.md)) — upload, Google Drive, Microsoft 365, Яндекс Диск — проходят одни и
 те же стадии 2–4 ingestion pipeline: проверка прав и состояния ресурсов, типа и размера, безопасности файла. Worker повторно
 проверяет состояние ресурсов, не доверяя payload задачи.
 
@@ -688,6 +689,12 @@ append-only обеспечивает runtime-роль без `UPDATE`/`DELETE` �
   authority одного tenant организации, PKCE; app-only `Sites.Selected` рассмотрен и отложен (отдельный ADR при
   потребности в изоляции на уровне OAuth). Отзыва отдельного токена у Microsoft нет: disconnect удаляет секрет
   локально, UI предлагает отозвать согласие в Microsoft. Адреса следующих страниц Graph не берутся из ответа.
+- Яндекс Диск ([ADR-040](adr/0040-yandex-disk-connector.md)): `cloud_api:disk.read` (весь Диск учётной записи) и
+  `cloud_api:disk.info`, PKCE. Каждое подключение — своё устройство (`device_id` из `code_verifier`): disconnect,
+  удаление и переподключение отзывают у Яндекса токены этого устройства и только его. Токен уходит только на
+  фиксированные хосты Яндекса: API и downloader из ссылки загрузки, которая проверяется **до** запроса (`https`, хост
+  `downloader.disk.yandex.ru`/`downloader.dst.yandex.ru`, порт 443, без userinfo); redirect на
+  `*.storage.yandex.net` — без `Authorization`. Пути, ссылки загрузки и текст ошибок Яндекса не логируются.
 - До production: изучить scopes, Google verification, Workspace delegated access, минимальные полномочия (§7).
 - Фактически выданные scopes сохраняются и **честно отображаются** в UI (§7).
 - Revoke/disconnect: отзыв токена у провайдера, где это поддерживается; удаление credentials; остановка sync;
@@ -709,6 +716,17 @@ append-only обеспечивает runtime-роль без `UPDATE`/`DELETE` �
   (`test_microsoft_graph.py`, `test_microsoft_sync.py`). E2E `microsoft.spec.ts` против `deploy/e2e/fake_microsoft.py`:
   OAuth в браузере → сайт → библиотека → папка → sync → поиск → удаление в SharePoint → sync → disconnect; файл
   вне папки не индексируется, ни один выданный токен не попадает в страницу и ответы API.
+- **Реализовано для Яндекс Диска ([ADR-040](adr/0040-yandex-disk-connector.md)):** клиент OAuth — только на странице
+  настроек (право `system.connectors.manage` и пароль администратора); подключение без `cloud_api:disk.read` или без
+  refresh token отклоняется, полученный токен отзывается (`test_yandex_sources.py`); замена refresh token при каждом
+  обновлении; `invalid_grant`/`unauthorized_client` помечают источник отозванным; disconnect и переподключение
+  отзывают у Яндекса прежнее устройство, не задевая новое; чужой источник — `404`. Ссылка загрузки на чужой хост,
+  `http`, другой порт или с userinfo отклоняется без запроса, токен на хранилище не уходит
+  (`test_yandex_oauth.py`, `test_yandex_disk.py`).
+  Повторная синхронизация без изменений Диска ничего не скачивает и не дублирует chunks; удалённый на Диске файл
+  после sync не находится поиском. E2E `yandex.spec.ts` против `deploy/e2e/fake_yandex.py`: клиент в интерфейсе →
+  OAuth в браузере → папка → sync → поиск → удаление на Диске → sync → disconnect с отзывом у Яндекса; файл вне
+  папки не индексируется, токены не попадают в страницу и ответы API.
 
 ## 16. Retention, удаление и backup (§8)
 

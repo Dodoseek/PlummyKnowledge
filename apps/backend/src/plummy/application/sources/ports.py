@@ -122,10 +122,20 @@ class OAuthClient(Protocol):
         granted scopes their own way)."""
         ...
 
-    def authorization_url(self, *, state: str, code_challenge: str, redirect_uri: str) -> str: ...
+    def authorization_url(
+        self, *, state: str, code_challenge: str, redirect_uri: str, device_id: str | None = None
+    ) -> str:
+        """``device_id`` names the connection at providers that revoke only device-bound tokens (Yandex,
+        ADR-040 §2); the others ignore it."""
+        ...
 
     async def exchange_code(
-        self, code: SecretValue, *, code_verifier: SecretValue, redirect_uri: str
+        self,
+        code: SecretValue,
+        *,
+        code_verifier: SecretValue,
+        redirect_uri: str,
+        device_id: str | None = None,
     ) -> OAuthGrant: ...
 
     async def refresh(self, refresh_token: SecretValue) -> OAuthGrant: ...
@@ -190,6 +200,8 @@ class RemoteItem:
     drive_id: str | None
     filename: str
     content_type: str
+    # How the provider addresses the item when ``id`` is not an address (a Yandex Disk path, ADR-040 §4).
+    locator: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

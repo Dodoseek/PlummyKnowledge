@@ -69,6 +69,7 @@ class InstanceSettingsView:
     network_allowlist: tuple[AllowlistEntryView, ...]
     google_drive_configured: bool = False
     microsoft_365_configured: bool = False
+    yandex_disk_configured: bool = False  # the settings page only (ADR-040)
     oauth_redirect_uri: str | None = None  # what to register as the redirect URI at the provider
     password_login_enabled: bool = True
     oidc: OidcSettingsView = OidcSettingsView()
@@ -88,4 +89,5 @@ class GetInstanceSettings:
             self._view,
             google_drive_configured=await self._providers.configured(DataSourceType.GOOGLE_DRIVE),
             microsoft_365_configured=await self._providers.configured(DataSourceType.MICROSOFT_365),
+            yandex_disk_configured=await self._providers.configured(DataSourceType.YANDEX_DISK),
         )

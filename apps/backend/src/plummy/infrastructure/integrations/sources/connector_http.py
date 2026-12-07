@@ -79,6 +79,7 @@ class ConnectorTransport:
         api_error: ErrorMapper,
         max_attempts: int = 5,
         sleep: Sleep = asyncio.sleep,
+        auth_scheme: str = "Bearer",
     ) -> None:
         if max_attempts < 1:
             raise ValueError("max_attempts must be at least 1")
@@ -87,6 +88,10 @@ class ConnectorTransport:
         self._api_error = api_error
         self._max_attempts = max_attempts
         self._sleep = sleep
+        self._auth_scheme = auth_scheme  # Yandex Disk wants ``OAuth <token>`` (ADR-040 §3)
+
+    def _headers(self, access_token: SecretValue) -> dict[str, str]:
+        return {"Authorization": f"{self._auth_scheme} {access_token.reveal()}"}
 
     @staticmethod
     def _delay(attempt: int, error: ConnectorError) -> float:
@@ -111,7 +116,7 @@ class ConnectorTransport:
                 url,
                 purpose=EgressPurpose.CONNECTOR,
                 provider_type=self._provider_type,
-                headers={"Authorization": f"Bearer {access_token.reveal()}", "Accept": "application/json"},
+                headers=self._headers(access_token) | {"Accept": "application/json"},
                 params=params,
                 timeout=TIMEOUT,
                 max_response_bytes=MAX_JSON_BYTES,
@@ -148,12 +153,13 @@ class ConnectorTransport:
         self,
         access_token: SecretValue,
         url: str,
-        params: Mapping[str, str],
+        params: Mapping[str, str] | None,
         *,
         max_bytes: int,
         redirects: RedirectPolicy,
     ) -> AsyncIterator[bytes]:
-        """The body of ``GET url``, at most ``max_bytes``; retried only before the first byte."""
+        """The body of ``GET url``, at most ``max_bytes``; retried only before the first byte. ``params``
+        ``None`` keeps the query of ``url`` as it is (a signed download link)."""
         attempt, started = 0, False
         while True:
             attempt += 1
@@ -163,7 +169,7 @@ class ConnectorTransport:
                     url,
                     purpose=EgressPurpose.CONNECTOR,
                     provider_type=self._provider_type,
-                    headers={"Authorization": f"Bearer {access_token.reveal()}"},
+                    headers=self._headers(access_token),
                     params=params,
                     timeout=DOWNLOAD_TIMEOUT,
                     max_response_bytes=max_bytes,

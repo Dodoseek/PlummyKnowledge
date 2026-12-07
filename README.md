@@ -27,7 +27,7 @@ connects document sources, indexes them, gives employees secure search and answe
 - AI providers: OpenAI, Anthropic, Ollama and OpenAI-compatible APIs, with connection tests. API keys are
   encrypted with a key ring kept outside the database and are never returned by the API.
 - Knowledge bases with access for users and groups. Upload PDF and DOCX, as well as TXT, Markdown, CSV and XLSX.
-- Sync folders from Google Drive and Microsoft 365 (SharePoint, OneDrive) on a schedule.
+- Sync folders from Google Drive, Microsoft 365 (SharePoint, OneDrive) and Yandex Disk on a schedule.
 - Hybrid search (vectors in pgvector and PostgreSQL full-text search, fused with RRF).
 - Assistants over one or more knowledge bases; chat with streamed answers, stop and history.
 - Administration: background jobs, audit log, outbound network allowlist, backups and restore.
@@ -61,7 +61,7 @@ flowchart LR
 
     api -. SafeHttpClient .-> llm[LLM and embedding<br/>providers]
     worker -. SafeHttpClient .-> llm
-    worker -. SafeHttpClient .-> sources[Google Drive<br/>Microsoft 365]
+    worker -. SafeHttpClient .-> sources[Google Drive<br/>Microsoft 365<br/>Yandex Disk]
     api -. OAuth .-> sources
 ```
 
@@ -77,7 +77,7 @@ indexed; the previous version is replaced atomically.
 ```mermaid
 flowchart LR
     upload[Upload] --> store[Original saved<br/>under a generated key]
-    sync[Google Drive /<br/>Microsoft 365 sync] --> store
+    sync[Google Drive /<br/>Microsoft 365 /<br/>Yandex Disk sync] --> store
     store --> check[Type by content,<br/>size and safety checks]
     check --> parse[Parse with Docling<br/>no network, no secrets]
     parse --> chunk[Chunks]

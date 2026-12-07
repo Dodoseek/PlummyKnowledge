@@ -112,7 +112,10 @@ class CreateDataSourceRequest(_Request):
     type: DataSourceType
     name: str = Field(min_length=1, max_length=MAX_NAME_INPUT_LENGTH)
     knowledge_base_id: UUID
-    sync_interval_minutes: int | None = 15
+    sync_interval_minutes: int | None = Field(
+        default=15,
+        description="Minutes between syncs, null for manual sync only. Not sent: 15, for yandex_disk 60.",
+    )
 
 
 class UpdateDataSourceRequest(_Request):

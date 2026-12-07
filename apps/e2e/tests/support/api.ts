@@ -8,6 +8,7 @@ export const BASE_URL = process.env.E2E_BASE_URL ?? 'http://localhost:5173';
 export const FAKE_LLM_URL = process.env.E2E_FAKE_LLM_URL ?? 'http://fake-llm:8080';
 export const FAKE_GOOGLE_URL = process.env.E2E_FAKE_GOOGLE_URL ?? 'http://fake-google:8080';
 export const FAKE_MICROSOFT_URL = process.env.E2E_FAKE_MICROSOFT_URL ?? 'http://fake-microsoft:8080';
+export const FAKE_YANDEX_URL = process.env.E2E_FAKE_YANDEX_URL ?? 'http://fake-yandex:8080';
 export const FAKE_OIDC_URL = process.env.E2E_FAKE_OIDC_URL ?? 'http://fake-oidc:8080';
 export const FAKE_SMTP_URL = process.env.E2E_FAKE_SMTP_URL ?? 'http://fake-smtp:8080';
 
@@ -69,6 +70,8 @@ export interface E2eState {
   driveKnowledgeBase: { id: string; name: string };
   /** An empty knowledge base for the Microsoft 365 source. */
   microsoftKnowledgeBase: { id: string; name: string };
+  /** An empty knowledge base for the Yandex Disk source. */
+  yandexKnowledgeBase: { id: string; name: string };
   financeChunk: { documentId: string; versionId: string; chunkId: string };
   /** Words that exist only in the Finance document: they must never reach the model for the member. */
   financeSecret: string;

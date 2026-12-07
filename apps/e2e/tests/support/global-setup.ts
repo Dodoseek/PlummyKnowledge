@@ -11,12 +11,14 @@ import {
   FAKE_SMTP_RELAY,
   FAKE_GOOGLE_URL,
   FAKE_MICROSOFT_URL,
+  FAKE_YANDEX_URL,
   FAKE_LLM_URL,
   MEMBER_PASSWORD,
   MEMBER_SESSION_FILE,
   saveState,
   waitForMail,
 } from './api';
+import { choose } from './fixtures';
 
 /**
  * Sets up a fresh instance in the browser with the setup wizard (ADR-028), then prepares it through the public
@@ -67,7 +69,7 @@ async function runSetupWizard(token: string): Promise<void> {
     await page.getByLabel('Organization name').fill('E2E Organization');
     await page.getByRole('button', { name: 'Next' }).click();
 
-    await page.getByLabel('Mail provider').selectOption('custom');
+    await choose(page, page.getByLabel('Mail provider'), 'custom');
     await page.getByLabel('SMTP server').fill(FAKE_SMTP_RELAY.host);
     await page.getByLabel('Port', { exact: true }).fill(FAKE_SMTP_RELAY.port);
     await page.getByLabel('From address').fill(FAKE_SMTP_RELAY.sender);
@@ -133,6 +135,8 @@ export default async function globalSetup(): Promise<void> {
   if (!fakeGoogle.ok) throw new Error('The fake Google is not reachable from the test runner.');
   const fakeMicrosoft = await fetch(`${FAKE_MICROSOFT_URL}/health`);
   if (!fakeMicrosoft.ok) throw new Error('The fake Microsoft is not reachable from the test runner.');
+  const fakeYandex = await fetch(`${FAKE_YANDEX_URL}/health`);
+  if (!fakeYandex.ok) throw new Error('The fake Yandex is not reachable from the test runner.');
 
   const runId = Date.now().toString(36);
   const api = await adminSession();
@@ -178,6 +182,11 @@ export default async function globalSetup(): Promise<void> {
     const microsoftName = `SharePoint ${runId}`;
     const microsoft = await api.send<Id>('POST', '/knowledge-bases', {
       name: microsoftName,
+      embedding_profile_id: profile.id,
+    });
+    const yandexName = `Yandex Disk ${runId}`;
+    const yandex = await api.send<Id>('POST', '/knowledge-bases', {
+      name: yandexName,
       embedding_profile_id: profile.id,
     });
     const handbook = await api.upload(hr.id, 'handbook.md', HANDBOOK);
@@ -234,6 +243,7 @@ export default async function globalSetup(): Promise<void> {
       financeKnowledgeBase: { id: finance.id, name: financeName },
       driveKnowledgeBase: { id: drive.id, name: driveName },
       microsoftKnowledgeBase: { id: microsoft.id, name: microsoftName },
+      yandexKnowledgeBase: { id: yandex.id, name: yandexName },
       financeChunk: {
         documentId: chunk.document_id,
         versionId: chunk.document_version_id,

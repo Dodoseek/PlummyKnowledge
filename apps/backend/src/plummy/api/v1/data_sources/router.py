@@ -34,7 +34,7 @@ from plummy.api.v1.data_sources.schemas import (
 from plummy.application.errors import AuthenticationRequiredError
 from plummy.application.pagination import SortSpec
 from plummy.application.security import SecurityContext
-from plummy.application.sources.use_cases import CallbackParams, DataSourceInput, DataSourcePatch
+from plummy.application.sources.use_cases import UNSET, CallbackParams, DataSourceInput, DataSourcePatch
 from plummy.domain.identity import Permission
 
 router = APIRouter(prefix="/data-sources", tags=["data-sources"], dependencies=[Depends(no_store)])
@@ -81,7 +81,9 @@ async def create_data_source(
             type=body.type,
             name=body.name,
             knowledge_base_id=body.knowledge_base_id,
-            sync_interval_minutes=body.sync_interval_minutes,
+            sync_interval_minutes=(
+                body.sync_interval_minutes if "sync_interval_minutes" in body.model_fields_set else UNSET
+            ),
         ),
     )
     return DataSourceResponse.build(view)

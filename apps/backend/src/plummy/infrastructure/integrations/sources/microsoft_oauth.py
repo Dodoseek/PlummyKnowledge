@@ -73,7 +73,10 @@ class MicrosoftOAuthClient:
         normalized = {normalize_scope(scope) for scope in granted}
         return all(scope in normalized for scope in REQUIRED_SCOPES)
 
-    def authorization_url(self, *, state: str, code_challenge: str, redirect_uri: str) -> str:
+    def authorization_url(
+        self, *, state: str, code_challenge: str, redirect_uri: str, device_id: str | None = None
+    ) -> str:
+        del device_id  # device-bound tokens are a Yandex notion (ADR-040 §2)
         query = urlencode(
             {
                 "client_id": self._client_id,
@@ -137,8 +140,14 @@ class MicrosoftOAuthClient:
         )
 
     async def exchange_code(
-        self, code: SecretValue, *, code_verifier: SecretValue, redirect_uri: str
+        self,
+        code: SecretValue,
+        *,
+        code_verifier: SecretValue,
+        redirect_uri: str,
+        device_id: str | None = None,
     ) -> OAuthGrant:
+        del device_id
         response = await self._post_form(
             self._endpoints.token_url,
             {

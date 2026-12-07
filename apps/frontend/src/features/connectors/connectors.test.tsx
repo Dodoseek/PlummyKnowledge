@@ -26,7 +26,7 @@ const ADMIN_PASSWORD = 'administrator passphrase';
 const CLIENT_SECRET = 'GOCSPX-client-secret-value';
 const REDIRECT = 'https://kb.example.test/api/v1/data-sources/oauth/callback';
 
-const empty = (type: 'google_drive' | 'microsoft_365') => ({
+const empty = (type: 'google_drive' | 'microsoft_365' | 'yandex_disk') => ({
   type,
   source: null,
   configured: false,
@@ -94,6 +94,54 @@ describe('external sources settings page', () => {
     const microsoft = screen.getByTestId('connector-microsoft_365');
     expect(within(microsoft).getByRole('textbox', { name: /Directory \(tenant\) ID/ })).toBeInTheDocument();
     expect(within(microsoft).getByText(/Files\.Read\.All, Sites\.Read\.All/)).toBeInTheDocument();
+  });
+
+  it('shows the Yandex Disk card with its steps and without a tenant field', async () => {
+    renderAt('/admin/connectors', CONNECTORS_ADMIN, {
+      'GET /connectors': jsonResponse({
+        items: [empty('google_drive'), empty('microsoft_365'), empty('yandex_disk')],
+      }),
+    });
+    const yandex = await screen.findByTestId('connector-yandex_disk');
+    expect(within(yandex).getByText('Not configured')).toBeInTheDocument();
+    expect(within(yandex).getByTestId('redirect-uri')).toHaveTextContent(REDIRECT);
+    expect(within(yandex).getByText(/oauth\.yandex\.ru/)).toBeInTheDocument();
+    expect(within(yandex).getByText(/cloud_api:disk\.read/)).toBeInTheDocument();
+    expect(within(yandex).queryByRole('textbox', { name: /tenant/i })).toBeNull();
+  });
+
+  it('saves a Yandex Disk client without a tenant', async () => {
+    const user = userEvent.setup();
+    const stored = {
+      ...empty('yandex_disk'),
+      source: 'database',
+      configured: true,
+      client_id: '0123456789abcdef0123456789abcdef',
+      client_secret_configured: true,
+      updated_at: '2026-12-07T10:00:00Z',
+    };
+    const fetchMock = renderAt('/admin/connectors', CONNECTORS_ADMIN, {
+      'GET /connectors': jsonResponse({
+        items: [empty('google_drive'), empty('microsoft_365'), empty('yandex_disk')],
+      }),
+      'PUT /connectors/yandex_disk': jsonResponse(stored),
+    });
+    const yandex = await screen.findByTestId('connector-yandex_disk');
+    await user.type(
+      within(yandex).getByRole('textbox', { name: /Client ID/ }),
+      '0123456789abcdef0123456789abcdef',
+    );
+    await user.type(within(yandex).getByLabelText(/Client secret/), CLIENT_SECRET);
+    await user.type(within(yandex).getByLabelText(/Current password/), ADMIN_PASSWORD);
+    await user.click(within(yandex).getByRole('button', { name: 'Save' }));
+    await waitFor(() => {
+      expect(requests(fetchMock, 'PUT', '/connectors/yandex_disk')).toHaveLength(1);
+    });
+    expect(await requests(fetchMock, 'PUT', '/connectors/yandex_disk')[0]!.json()).toEqual({
+      client_id: '0123456789abcdef0123456789abcdef',
+      client_secret: CLIENT_SECRET,
+      current_password: ADMIN_PASSWORD,
+    });
   });
 
   it('saves a client with the administrator password and the CSRF token, without storing secrets', async () => {

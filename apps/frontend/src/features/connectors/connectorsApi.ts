@@ -1,6 +1,6 @@
 import { baseApi, CONNECTORS_TAG, DATA_SOURCES_TAG } from '../../shared/api/baseApi';
 
-export type ConnectorType = 'google_drive' | 'microsoft_365';
+export type ConnectorType = 'google_drive' | 'microsoft_365' | 'yandex_disk';
 
 /** One connector's OAuth client (API_CONTRACTS.md §2.19, ADR-034). Never the client secret. */
 export interface ConnectorSettings {

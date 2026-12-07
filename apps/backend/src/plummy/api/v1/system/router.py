@@ -50,6 +50,7 @@ class ConnectorSettings(BaseModel):
 class ConnectorsSettings(BaseModel):
     google_drive: ConnectorSettings
     microsoft_365: ConnectorSettings
+    yandex_disk: ConnectorSettings
 
 
 class ClientSecretState(BaseModel):
@@ -135,6 +136,9 @@ async def get_instance_settings(context: Reader, resources: ResourcesDep) -> Ins
             ),
             microsoft_365=ConnectorSettings(
                 configured=view.microsoft_365_configured, redirect_uri=view.oauth_redirect_uri
+            ),
+            yandex_disk=ConnectorSettings(
+                configured=view.yandex_disk_configured, redirect_uri=view.oauth_redirect_uri
             ),
         ),
         auth=_auth(view),

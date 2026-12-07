@@ -6,7 +6,8 @@ management system). Connectors are internal interfaces of this repository, not a
 
 **Start with an ADR.** A new source adds a source type to the public API, a new OAuth integration and new
 outbound traffic. Propose it as an ADR first, as [ADR-020](../adr/0020-google-drive-connector.md) (Google Drive)
-and [ADR-021](../adr/0021-microsoft-365-connector.md) (Microsoft 365) did: scopes and the least-privilege account,
+[ADR-021](../adr/0021-microsoft-365-connector.md) (Microsoft 365) and
+[ADR-040](../adr/0040-yandex-disk-connector.md) (Yandex Disk) did: scopes and the least-privilege account,
 token storage and revocation, change tracking, limits, and what happens to deleted or moved files.
 
 ## How connectors fit in
@@ -54,20 +55,26 @@ and removing documents that left the chosen folder.
 - **`revision` changes exactly when the content does** (a checksum, or a version for exported formats), so
   re-syncs do not create duplicate versions.
 - **Typed errors** with safe messages: never a response body, a file name or a token.
+- **No change feed?** Use a cheap fingerprint of the account as the cursor, as the Yandex Disk connector does
+  (`rev:<revision>`): an unchanged fingerprint gives an empty page, a changed one raises
+  `ConnectorCursorInvalidError`, and the engine reconciles the folder, downloading only files whose `revision`
+  changed.
 
 ## Steps
 
 1. **ADR** (above), accepted before code.
 2. **Domain and database:** a value in `DataSourceType` (`apps/backend/src/plummy/domain/knowledge.py`) and a
    migration that extends the `data_sources.type` check constraint.
-3. **Settings:** client ID and secret (`*_FILE`) in `core/config.py`, a `*_configured` property, the redirect URI
-   `<PUBLIC_URL>/api/v1/data-sources/oauth/callback`, and the section in `GET /system/settings`.
+3. **Settings:** the client is entered on **Settings → External sources** (`connector_settings`,
+   [ADR-034](../adr/0034-connector-oauth-clients-in-database.md)); add the type to its check constraint, to
+   `ConnectorType` of the `connectors` API and to `GET /system/settings`. Environment variables are optional
+   (Yandex Disk has none).
 4. **Adapters** in `apps/backend/src/plummy/infrastructure/integrations/sources/`: an `OAuthClient` and a
-   `DataSourceConnector` (see `google_drive.py`, `microsoft_graph.py` and their `*_common.py`).
-5. **Composition:** register both in `oauth_clients` and `source_connectors` in `composition.py`; an unconfigured
-   type is simply absent.
-6. **Frontend:** the provider in `apps/frontend/src/features/sources/format.ts` and the connect option in
-   `SourcesCard.tsx`.
+   `DataSourceConnector` (see `google_drive.py`, `microsoft_graph.py`, `yandex_disk.py` and their `*_common.py`).
+5. **Composition:** build both in `HttpSourceProviderFactory` (`infrastructure/integrations/sources/factory.py`),
+   which creates them per request from the stored client; an unconfigured type answers `connector_not_configured`.
+6. **Frontend:** the provider in `apps/frontend/src/features/sources/format.ts` with its `provider.<type>.*` texts
+   in `src/i18n/locales/`, and its card in `features/connectors/ConnectorsPage.tsx`.
 7. **Contract and docs:** OpenAPI snapshot, `docs/API_CONTRACTS.md`, `docs/DEPLOYMENT.md` (§7), the
    [connectors guide](connectors.md), `CHANGELOG.md`, and the route inventory in
    `apps/backend/tests/route_inventory.py` if routes change.
@@ -78,10 +85,10 @@ and removing documents that left the chosen folder.
   `tests/unit/test_google_drive.py` and `tests/unit/test_microsoft_graph.py`: pagination, change feeds, exports,
   every error mapping, size limits, and that no token or name appears in errors.
 - **Integration tests of sync** on real PostgreSQL and Redis with a fake provider (`tests/fake_google.py`,
-  `tests/fake_microsoft.py`), like `tests/integration/test_source_sync.py`: initial and incremental sync,
+  `tests/fake_microsoft.py`, `tests/fake_yandex.py`), like `tests/integration/test_source_sync.py`: initial and incremental sync,
   reconciliation, moves out of the folder, deletions, revoked access, repeated jobs that create no duplicates, and
   that users without access to the knowledge base see nothing.
-- **E2E** with a stdlib fake of the provider in `deploy/e2e/` (see `fake_google.py`, `fake_microsoft.py`) for the
+- **E2E** with a stdlib fake of the provider in `deploy/e2e/` (see `fake_google.py`, `fake_microsoft.py`, `fake_yandex.py`) for the
   OAuth flow in the browser.
 
 Then run the full checks listed in [CONTRIBUTING.md](../../CONTRIBUTING.md).

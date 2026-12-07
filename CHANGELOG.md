@@ -12,6 +12,16 @@ separately.
 
 ### Added
 
+- Yandex Disk as a third external source (ADR-040). An administrator registers an app at oauth.yandex.ru and enters
+  its ClientID and secret in **Settings → External sources** (there are no environment variables for Yandex); then a
+  knowledge base takes a Yandex Disk folder like a Google Drive one: connect a Yandex account, choose a folder, and
+  its files are indexed, kept in sync and searchable. The app asks for `cloud_api:disk.read` (the whole Disk of the
+  account: use a dedicated account) and `cloud_api:disk.info`. Every connection is its own Yandex device, so
+  Disconnect, deleting the source and reconnecting revoke its tokens at Yandex. Yandex Disk has no change feed: a
+  source checks the Disk every 60 minutes by default and, when something changed, lists the folder again,
+  downloading only changed files. API: source type `yandex_disk` in `POST /data-sources` (without
+  `sync_interval_minutes` the interval is 60 minutes for it, 15 for the others), `PUT /connectors/yandex_disk`,
+  `connectors.yandex_disk` in `GET /system/settings`. Migration `0033`.
 - Attribution in the interface: a GitHub link to the project's source code next to the version (in the account
   menu and at the bottom of the sign-in and setup pages), and a link to the author's site next to the disclaimer
   under the chat input. Both open in a new tab without sending a referrer. An installation can hide the author's

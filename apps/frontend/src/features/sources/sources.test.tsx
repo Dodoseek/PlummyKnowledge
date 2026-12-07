@@ -607,3 +607,86 @@ describe('a Microsoft 365 source', () => {
     );
   });
 });
+
+function yandex(overrides: Record<string, unknown> = {}) {
+  return drive({
+    type: 'yandex_disk',
+    name: 'Team Disk',
+    folder: { id: 'path:ZGlzazovVGVhbQ', name: 'Team' },
+    credentials: {
+      ...drive().credentials,
+      account_label: 'Team Bot <team-bot>',
+      granted_scopes: ['cloud_api:disk.read', 'cloud_api:disk.info'],
+    },
+    ...overrides,
+  });
+}
+
+describe('a Yandex Disk source', () => {
+  it('is added with its provider and connected to a Yandex account', async () => {
+    const user = userEvent.setup();
+    const assign = vi.spyOn(browser, 'assign').mockImplementation(() => undefined);
+    const fresh = yandex({ status: 'paused', folder: null, credentials: null });
+    const authorize = 'https://oauth.yandex.ru/authorize?state=s';
+    const { fetchMock } = renderKb(MANAGER, {
+      'GET /data-sources': page([fresh]),
+      'POST /data-sources': jsonResponse(fresh, 201),
+      [`POST /data-sources/${SOURCE_ID}/oauth/start`]: jsonResponse({ authorization_url: authorize }),
+      'GET /jobs': page([]),
+    });
+    await chooseOption(user, await screen.findByRole('combobox', { name: 'Provider' }), 'Yandex Disk');
+    await user.type(screen.getByRole('textbox', { name: 'Source name' }), 'Team Disk');
+    await user.click(screen.getByRole('button', { name: 'Add source' }));
+    await waitFor(() => {
+      expect(requests(fetchMock, 'POST', '/data-sources')).toHaveLength(1);
+    });
+    const [created] = requests(fetchMock, 'POST', '/data-sources');
+    expect(await created?.json()).toEqual({
+      type: 'yandex_disk',
+      name: 'Team Disk',
+      knowledge_base_id: KB_ID,
+    });
+    const card = await sourceCard();
+    expect(card.getByText('Not connected to a Yandex account.')).toBeInTheDocument();
+    await user.click(card.getByRole('button', { name: 'Connect Yandex account' }));
+    await waitFor(() => {
+      expect(assign).toHaveBeenCalledWith(authorize);
+    });
+  });
+
+  it('shows the granted Disk rights and opens the Disk root in the picker', async () => {
+    const user = userEvent.setup();
+    renderKb(MANAGER, {
+      'GET /data-sources': page([yandex()]),
+      [`GET /data-sources/${SOURCE_ID}/browse`]: (_init, request) => {
+        const parent = new URL(request.url).searchParams.get('parent_id');
+        if (parent === 'path:ZGlzazov') {
+          return page([
+            { id: 'path:ZGlzazovVGVhbQ', name: 'Team', kind: 'folder' },
+            { id: 'path:ZGlzazovTGVnYWw', name: 'Legal', kind: 'folder' },
+          ]);
+        }
+        return page([{ id: 'path:ZGlzazov', name: 'Yandex Disk', kind: 'drive' }]);
+      },
+    });
+    const card = await sourceCard();
+    expect(card.getByText('Yandex Disk')).toBeInTheDocument();
+    expect(card.getByText('Access granted by Yandex')).toBeInTheDocument();
+    expect(within(card.getByTestId('granted-scopes')).getByText('cloud_api:disk.read')).toBeInTheDocument();
+    expect(card.getByText(/the whole Yandex Disk of this account/)).toBeInTheDocument();
+    await user.click(card.getByRole('button', { name: 'Change folder' }));
+    const picker = within(await card.findByTestId('folder-picker'));
+    await user.click(await picker.findByRole('button', { name: 'Library: Yandex Disk' }));
+    expect(await picker.findByRole('button', { name: 'Choose Legal' })).toBeInTheDocument();
+    expect(picker.getByText('In use')).toBeInTheDocument();
+  });
+
+  it('explains a missing Disk permission in the OAuth redirect', async () => {
+    renderKb(
+      MANAGER,
+      { 'GET /data-sources': page([yandex()]) },
+      `?source=${SOURCE_ID}&oauth=failed&reason=oauth_scope_missing`,
+    );
+    expect(await screen.findByTestId('oauth-notice')).toHaveTextContent('cloud_api:disk.read');
+  });
+});

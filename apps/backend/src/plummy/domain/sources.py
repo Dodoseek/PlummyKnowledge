@@ -16,6 +16,8 @@ from plummy.domain.documents import JobStatus
 from plummy.domain.knowledge import DataSourceType
 
 DEFAULT_SYNC_INTERVAL_MINUTES: Final = 15
+# Yandex Disk has no change feed: every sync whose fingerprint changed lists the whole folder (ADR-040 §5).
+YANDEX_DISK_SYNC_INTERVAL_MINUTES: Final = 60
 MIN_SYNC_INTERVAL_MINUTES: Final = 5
 MAX_SYNC_INTERVAL_MINUTES: Final = 24 * 60
 RECONCILIATION_INTERVAL: Final = timedelta(days=1)
@@ -118,6 +120,13 @@ class InvalidSyncIntervalError(ValueError):
     pass
 
 
+def default_sync_interval(source_type: DataSourceType) -> int:
+    """The interval of a new source when the client sends none."""
+    if source_type is DataSourceType.YANDEX_DISK:
+        return YANDEX_DISK_SYNC_INTERVAL_MINUTES
+    return DEFAULT_SYNC_INTERVAL_MINUTES
+
+
 def check_sync_interval(minutes: int | None) -> int | None:
     """``None`` means manual sync only; otherwise 5 minutes to 24 hours."""
     if minutes is None:
@@ -173,4 +182,8 @@ class ConnectorSettings:
 
 # Source types whose OAuth client can be configured; each has its adapters behind OAuthClient and
 # DataSourceConnector (ADR-034 §3).
-OAUTH_SOURCE_TYPES: Final = (DataSourceType.GOOGLE_DRIVE, DataSourceType.MICROSOFT_365)
+OAUTH_SOURCE_TYPES: Final = (
+    DataSourceType.GOOGLE_DRIVE,
+    DataSourceType.MICROSOFT_365,
+    DataSourceType.YANDEX_DISK,
+)

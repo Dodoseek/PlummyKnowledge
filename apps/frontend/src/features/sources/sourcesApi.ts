@@ -2,10 +2,10 @@ import { baseApi, DATA_SOURCES_TAG, DOCUMENTS_TAG, KNOWLEDGE_BASES_TAG } from '.
 import type { Page } from '../admin/adminApi';
 
 /**
- * DTOs of API_CONTRACTS.md §2.9 and §2.15 (ADR-020, ADR-021). Tokens and secret references are never part of
+ * DTOs of API_CONTRACTS.md §2.9 and §2.15 (ADR-020, ADR-021, ADR-040). Tokens and secret references are never part of
  * them.
  */
-export type SourceType = 'upload' | 'google_drive' | 'microsoft_365';
+export type SourceType = 'upload' | 'google_drive' | 'microsoft_365' | 'yandex_disk';
 export type SourceStatus = 'active' | 'paused' | 'error' | 'disconnected';
 export type CredentialStatus = 'valid' | 'expired' | 'revoked';
 export type JobStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled' | 'dead';

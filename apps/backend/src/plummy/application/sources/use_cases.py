@@ -62,6 +62,7 @@ from plummy.application.sources.jobs import (
 from plummy.application.sources.oauth import (
     STATE_TTL_SECONDS,
     code_challenge,
+    device_id,
     new_code_verifier,
     new_state,
     plausible_state,
@@ -93,7 +94,6 @@ from plummy.domain.knowledge import (
 )
 from plummy.domain.secrets import SecretKind, SecretValue
 from plummy.domain.sources import (
-    DEFAULT_SYNC_INTERVAL_MINUTES,
     MANUAL_SYNCS_PER_HOUR,
     CredentialStatus,
     InvalidSyncIntervalError,
@@ -102,6 +102,7 @@ from plummy.domain.sources import (
     SyncMode,
     SyncTrigger,
     check_sync_interval,
+    default_sync_interval,
     next_sync_after,
     normalize_account_label,
 )
@@ -144,7 +145,8 @@ class DataSourceInput:
     type: DataSourceType
     name: str
     knowledge_base_id: UUID
-    sync_interval_minutes: int | None = DEFAULT_SYNC_INTERVAL_MINUTES
+    # Not sent: the default of the type (Yandex Disk syncs hourly, ADR-040 §5); ``None`` = manual sync only.
+    sync_interval_minutes: int | _Unset | None = UNSET
 
 
 @dataclass(frozen=True, slots=True)
@@ -253,7 +255,11 @@ class CreateDataSource:
                 "type", "source_type_not_allowed", "Upload sources are created with their knowledge base."
             )
         name = _name(data.name)
-        interval = _interval(data.sync_interval_minutes)
+        interval = _interval(
+            default_sync_interval(data.type)
+            if isinstance(data.sync_interval_minutes, _Unset)
+            else data.sync_interval_minutes
+        )
         if not await self._providers.configured(data.type):
             raise ConnectorNotConfiguredError()
         now = self._clock.now()
@@ -625,7 +631,10 @@ class StartOAuth:
             )
             await uow.commit()
         return oauth.authorization_url(
-            state=state, code_challenge=code_challenge(verifier), redirect_uri=self._redirect_uri
+            state=state,
+            code_challenge=code_challenge(verifier),
+            redirect_uri=self._redirect_uri,
+            device_id=device_id(verifier),
         )
 
 
@@ -726,7 +735,10 @@ class CompleteOAuth:
             raise _OAuthFailedError("oauth_not_configured")
         try:
             grant = await oauth.exchange_code(
-                code, code_verifier=SecretValue(pending.code_verifier), redirect_uri=self._redirect_uri
+                code,
+                code_verifier=SecretValue(pending.code_verifier),
+                redirect_uri=self._redirect_uri,
+                device_id=device_id(pending.code_verifier),
             )
         except ConnectorError as exc:
             raise _OAuthFailedError("oauth_exchange_failed") from exc

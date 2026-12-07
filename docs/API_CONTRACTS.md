@@ -649,7 +649,7 @@ IdP ещё не связана, первый вход через IdP свяже�
 | Метод | Путь | Назначение | Permission | Scope | Idem | Audit | RL |
 |---|---|---|---|---|---|---|---|
 | GET | `/api/v1/data-sources` | Список, статусы sync (`?knowledge_base_id=` — источники одной KB) | `data_sources.read` | auth | — | — | — |
-| POST | `/api/v1/data-sources` | Создать внешний источник (`google_drive` \| `microsoft_365`); `upload` через API не создаётся | `data_sources.manage` | auth | — | `data_source.created` | — |
+| POST | `/api/v1/data-sources` | Создать внешний источник (`google_drive` \| `microsoft_365` \| `yandex_disk`); `upload` через API не создаётся | `data_sources.manage` | auth | — | `data_source.created` | — |
 | GET | `/api/v1/data-sources/{id}` | Карточка: статус, `granted_scopes`, последний sync | `data_sources.read` | auth | — | — | — |
 | PATCH | `/api/v1/data-sources/{id}` | Выбранная папка/site/library, расписание | `data_sources.manage` | auth | — | `data_source.updated` | — |
 | DELETE | `/api/v1/data-sources/{id}` | Удалить источник и его документы по lifecycle | `data_sources.manage` | auth | — | `data_source.deleted` | — |
@@ -690,7 +690,7 @@ KB, иначе `404`; без OAuth client (конфигурация сервер
 }
 ```
 
-- `POST` — `{type, name, knowledge_base_id, sync_interval_minutes?}` (по умолчанию 15, `null` — только ручной
+- `POST` — `{type, name, knowledge_base_id, sync_interval_minutes?}` (по умолчанию 15, для `yandex_disk` — 60, `null` — только ручной
   sync, иначе 5–1440); `PATCH` — `name`, `sync_interval_minutes` (переданные поля; `null` отключает расписание).
   Для `upload` `PATCH`/`DELETE`/`oauth/start`/`disconnect` → `409 upload_source_managed_by_kb`.
 - `status` — `paused` без папки или без подключения, `active` при валидных credentials и выбранной папке,
@@ -743,6 +743,15 @@ KB, иначе `404`; без OAuth client (конфигурация сервер
 `folder` в карточке — `{id, name}` выбранной папки: для библиотеки это её корень `item:{drive}:{root}` с именем
 библиотеки, `config` хранит ещё `drive_id`. `disconnect` и `DELETE`
 не отзывают токен у Microsoft (такого endpoint нет): секрет удаляется локально.
+
+Уточнения [ADR-040](adr/0040-yandex-disk-connector.md) для `type = yandex_disk`: клиент задаётся только на
+странице настроек (§2.20), без него — `409 connector_not_configured`; без `sync_interval_minutes` интервал —
+60 минут. `browse` без `parent_id` возвращает одну запись корня Диска (`kind = drive`, выбирается как папка), ниже —
+вложенные папки (`folder`); ID непрозрачны (`path:…`, ≤ 512 символов). `granted_scopes` — `cloud_api:disk.read`
+(обязателен, иначе `oauth_scope_missing`) и `cloud_api:disk.info`. `disconnect`, `DELETE` и повторное подключение
+отзывают токены у Яндекса (каждое подключение — своё устройство `device_id`). Ленты изменений нет:
+инкрементальная синхронизация сравнивает `revision` Диска и при изменении обходит папку заново (скачиваются только
+изменённые файлы).
 
 UI обязан показывать **фактические** `granted_scopes` и предупреждение, что выбор папки не ограничивает OAuth token
 (§7). Реализовано на странице KB (карточка «External sources», шаг 9.5): список источников KB
@@ -1201,7 +1210,9 @@ Endpoints для **изменения** Instance Settings и allowlist **не с
     "google_drive": { "configured": true,
                       "redirect_uri": "https://kb.example.test/api/v1/data-sources/oauth/callback" },
     "microsoft_365": { "configured": false,
-                       "redirect_uri": "https://kb.example.test/api/v1/data-sources/oauth/callback" }
+                       "redirect_uri": "https://kb.example.test/api/v1/data-sources/oauth/callback" },
+    "yandex_disk": { "configured": false,
+                     "redirect_uri": "https://kb.example.test/api/v1/data-sources/oauth/callback" }
   }
 }
 ```
@@ -1212,6 +1223,8 @@ Endpoints для **изменения** Instance Settings и allowlist **не с
 redirect URI для регистрации в Google Cloud ([ADR-020](adr/0020-google-drive-connector.md)); секрет не возвращается.
 `connectors.microsoft_365` — то же для приложения Entra ID (`MICROSOFT_OAUTH_TENANT_ID`, `MICROSOFT_OAUTH_CLIENT_ID`
 и секрет, [ADR-021](adr/0021-microsoft-365-connector.md)); redirect URI общий, ни секрет, ни tenant не возвращаются.
+`connectors.yandex_disk` — то же для приложения Yandex OAuth (только страница настроек §2.20,
+[ADR-040](adr/0040-yandex-disk-connector.md)).
 
 Раздел `auth` ([ADR-026](adr/0026-oidc-single-sign-on.md)) — настройки входа, без client secret:
 `{ "password_login_enabled": true, "oidc": { "enabled": true, "issuer": "https://id.example.test/realms/acme",
@@ -1439,7 +1452,7 @@ UTC) сравнивается с **оценкой** стоимости в реа
 | PUT | `/api/v1/connectors/{type}` | Сохранить клиента в БД, с паролем администратора | `system.connectors.manage` | auth | — | `connectors.settings_updated` | login |
 | POST | `/api/v1/connectors/{type}/delete` | Удалить клиента и его секрет, с паролем администратора | `system.connectors.manage` | auth | — | `connectors.settings_deleted` | login |
 
-`{type}` — `google_drive` | `microsoft_365` (иное — `422`). **`ConnectorSettings`** (элемент `items` списка и ответ
+`{type}` — `google_drive` | `microsoft_365` | `yandex_disk` (иное — `422`). **`ConnectorSettings`** (элемент `items` списка и ответ
 `PUT`/`delete`):
 
 ```json
@@ -1457,12 +1470,12 @@ UTC) сравнивается с **оценкой** стоимости в реа
 ```
 
 `source: "server"` — клиент задан переменными `GOOGLE_OAUTH_*` / `MICROSOFT_OAUTH_*` (главнее, изменения →
-`409 connector_managed_by_server`); `null` — не настроен. `configured` требует ещё `PUBLIC_URL`. Секрет клиента не
+`409 connector_managed_by_server`; у `yandex_disk` переменных нет, только `database`); `null` — не настроен. `configured` требует ещё `PUBLIC_URL`. Секрет клиента не
 возвращается никогда.
 
 - `PUT` — `{ "client_id", "tenant_id"?, "client_secret"?, "current_password" }`. `client_id` — 1–256 символов
   `[A-Za-z0-9._~:@+/=-]` (`422 invalid_client_id`); `tenant_id` обязателен для `microsoft_365` (`422 tenant_required`)
-  и проверяется как `MICROSOFT_OAUTH_TENANT_ID` (`422 invalid_tenant`), для `google_drive` запрещён
+  и проверяется как `MICROSOFT_OAUTH_TENANT_ID` (`422 invalid_tenant`), для `google_drive` и `yandex_disk` запрещён
   (`422 tenant_not_allowed`). Пустой или отсутствующий `client_secret` оставляет сохранённый, но для нового клиента или
   tenant обязателен (`422 client_secret_required`). Без key ring — `503 secrets_not_configured`.
 - `POST …/delete` — `{ "current_password" }`; без сохранённого клиента — `404`.

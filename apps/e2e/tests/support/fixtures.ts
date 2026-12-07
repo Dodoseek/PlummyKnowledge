@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 
 import { FAKE_LLM_URL } from './api';
 
@@ -15,6 +15,16 @@ export async function signIn(page: Page, email: string, password: string): Promi
 export async function openSignedIn(page: Page, path: string): Promise<void> {
   await page.goto(path);
   await expect(page.getByTestId('current-user')).toBeVisible();
+}
+
+/**
+ * Chooses an option of the app's own Select (a `combobox` button with a `listbox`, not a native `<select>`, so
+ * `selectOption` does not work on it) by its value.
+ */
+export async function choose(page: Page, combobox: Locator, value: string): Promise<void> {
+  await combobox.click();
+  await page.getByRole('listbox').locator(`[role="option"][data-value="${value}"]`).click();
+  await expect(combobox).toHaveAttribute('data-value', value);
 }
 
 /** Opens a new chat with an assistant and sends a question with Enter. */

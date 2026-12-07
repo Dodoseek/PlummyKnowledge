@@ -143,7 +143,10 @@ redirect URI и PKCE и Drive v3 с фиксированным деревом; b
 `[connectors.google_drive]` тестового `CONFIG_FILE`, браузер открывает страницу согласия фейка по имени сервиса. С
 Фазы 10 рядом работает `fake-microsoft` (`deploy/e2e/fake_microsoft.py`, только stdlib): Entra ID одного tenant
 (PKCE, client secret, ротация refresh token) и Microsoft Graph с сайтом, библиотекой и delta; backend и worker
-получают `MICROSOFT_OAUTH_*` фейка и адреса из секции `[connectors.microsoft_365]`. С Фазы 14 там же работает
+получают `MICROSOFT_OAUTH_*` фейка и адреса из секции `[connectors.microsoft_365]`. Рядом работает `fake-yandex`
+(`deploy/e2e/fake_yandex.py`, только stdlib, [ADR-040](adr/0040-yandex-disk-connector.md)): Yandex ID с PKCE, `device_id` и
+отзывом устройства и Disk REST API с фиксированной папкой; клиента фейка тест вводит на `/admin/connectors`, адреса —
+из секции `[connectors.yandex_disk]`. С Фазы 14 там же работает
 `fake-oidc` (`deploy/e2e/fake_oidc.py`, только stdlib): OpenID Connect provider входа с discovery, JWKS и ID token
 `RS256` (ключ генерируется при старте), PKCE и client secret; backend получает `OIDC_*` фейка (`link_only`), запись
 allowlist с назначением `identity`, а тест выбирает на странице фейка email, его подтверждение или отказ. С Фазы 15
@@ -155,7 +158,7 @@ HTTP-порт фейка. Всё это —
 
 ```bash
 export COMPOSE_PROJECT_NAME=plummy-e2e COMPOSE_FILE=compose.yaml:compose.e2e.yaml COMPOSE_PROFILES=e2e
-docker compose up --build --detach --wait backend worker worker-mail worker-ingestion scheduler frontend fake-llm fake-google fake-microsoft fake-oidc fake-smtp
+docker compose up --build --detach --wait backend worker worker-mail worker-ingestion scheduler frontend fake-llm fake-google fake-microsoft fake-yandex fake-oidc fake-smtp
 docker compose run --rm -T e2e
 docker compose down --volumes
 ```
@@ -549,6 +552,24 @@ Allowlist по умолчанию пуст; примеры выше не явл�
    (администратор).
 
 Client secret Entra имеет срок действия: продлите его до истечения, иначе обновление токенов перестанет работать.
+
+### 7.5a Яндекс Диск ([ADR-040](adr/0040-yandex-disk-connector.md))
+
+1. На <https://oauth.yandex.ru> под учётной записью организации создать приложение типа **«Для доступа к API»**,
+   платформа **«Веб-сервисы»**, Redirect URI ровно `<PUBLIC_URL>/api/v1/data-sources/oauth/callback`.
+2. В доступах к данным выбрать Яндекс Диск REST API: **«Чтение всего Диска»** (`cloud_api:disk.read`) и **«Доступ к
+   информации о Диске»** (`cloud_api:disk.info`).
+3. Ввести ClientID и Client secret в «Настройки → Внешние источники» (`/admin/connectors`, право
+   `system.connectors.manage`, пароль администратора; нужен key ring). Переменных окружения для Яндекса нет.
+4. Подключать **отдельную учётную запись Яндекса** только с нужными папками: выбор папки не ограничивает токен —
+   он читает весь Диск учётной записи.
+5. Отзыв: «Disconnect» отзывает токены подключения у Яндекса (у каждого подключения своё устройство). Все доступы
+   приложения учётная запись может отозвать на <https://id.yandex.ru/security> («Устройства, сервисы и пароли»).
+
+Ленты изменений у Диска нет: источник по умолчанию проверяет Диск раз в час и при изменении заново обходит папку
+(скачиваются только изменённые файлы). Записи allowlist не нужны: адреса публичные и зафиксированы в коде (API,
+`downloader.disk.yandex.ru`/`downloader.dst.yandex.ru`, хранилище `*.storage.yandex.net`). Секция
+`[connectors.yandex_disk]` в `CONFIG_FILE` допустима только вне production — для E2E с фейковым сервером.
 
 ### 7.6 Вход через корпоративный IdP — OIDC ([ADR-026](adr/0026-oidc-single-sign-on.md))
 

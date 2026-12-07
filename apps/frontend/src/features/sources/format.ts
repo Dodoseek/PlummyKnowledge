@@ -6,12 +6,12 @@ import type { SourceType } from './sourcesApi';
 
 export type ExternalType = Exclude<SourceType, 'upload'>;
 
-export const EXTERNAL_TYPES: readonly ExternalType[] = ['google_drive', 'microsoft_365'];
+export const EXTERNAL_TYPES: readonly ExternalType[] = ['google_drive', 'microsoft_365', 'yandex_disk'];
 
-/** What the UI calls each provider (ADR-020, ADR-021). Display only. */
+/** What the UI calls each provider (ADR-020, ADR-021, ADR-040). Display only. */
 export interface Provider {
   type: ExternalType;
-  /** The service, e.g. in "not reachable". A product name: not translated. */
+  /** The service, e.g. in "not reachable". A product name (localized where the product is: Яндекс Диск). */
   service: string;
   /** Who grants and revokes the access. */
   company: string;
@@ -22,16 +22,12 @@ export interface Provider {
   reach: string;
 }
 
-const NAMES: Record<ExternalType, { service: string; company: string }> = {
-  google_drive: { service: 'Google Drive', company: 'Google' },
-  microsoft_365: { service: 'Microsoft 365', company: 'Microsoft' },
-};
-
 export function providerOf(type: SourceType, t: Translate): Provider {
-  const kind: ExternalType = type === 'microsoft_365' ? 'microsoft_365' : 'google_drive';
+  const kind: ExternalType = type === 'upload' ? 'google_drive' : type;
   return {
     type: kind,
-    ...NAMES[kind],
+    service: t(`provider.${kind}.service`),
+    company: t(`provider.${kind}.company`),
     account: t(`provider.${kind}.account`),
     root: t(`provider.${kind}.root`),
     reach: t(`provider.${kind}.reach`),

@@ -904,7 +904,12 @@ def _platform_addresses(settings: Settings) -> list[tuple[str, IPAddress]]:
 def load_config(settings: Settings) -> InstanceConfig:
     """CONFIG_FILE; replacement provider endpoints are refused in production (ADR-020 §2, ADR-021 §2)."""
     config = load_instance_config(settings.config_file)
-    for name, section in (("google_drive", config.google_drive), ("microsoft_365", config.microsoft_365)):
+    sections = (
+        ("google_drive", config.google_drive),
+        ("microsoft_365", config.microsoft_365),
+        ("yandex_disk", config.yandex_disk),
+    )
+    for name, section in sections:
         if settings.is_production and section is not None:
             raise ConfigurationError(
                 f"Invalid configuration: CONFIG_FILE: [connectors.{name}] "
@@ -949,7 +954,11 @@ def source_providers(
     ``max_attempts`` per provider request (few in the API process)."""
     config = load_config(settings)
     factory = HttpSourceProviderFactory(
-        http, google_drive=config.google_drive, microsoft_365=config.microsoft_365, max_attempts=max_attempts
+        http,
+        google_drive=config.google_drive,
+        microsoft_365=config.microsoft_365,
+        yandex_disk=config.yandex_disk,
+        max_attempts=max_attempts,
     )
     return SourceProviderRegistry(
         uow,

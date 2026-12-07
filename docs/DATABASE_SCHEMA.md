@@ -457,13 +457,13 @@ SELECT NOT EXISTS (
 
 | Колонка | Тип | Описание |
 |---|---|---|
-| `type` | `text` | `upload` \| `google_drive` \| `microsoft_365` ([ADR-008](adr/0008-unified-document-ingestion.md)); список расширяемый |
+| `type` | `text` | `upload` \| `google_drive` \| `microsoft_365` \| `yandex_disk` ([ADR-008](adr/0008-unified-document-ingestion.md); `yandex_disk` — ревизия `0033`, [ADR-040](adr/0040-yandex-disk-connector.md)); список расширяемый |
 | `owner_knowledge_base_id` | `uuid` | Только для `upload`: KB, которой принадлежит источник. `CHECK ((type = 'upload') = (owner_knowledge_base_id IS NOT NULL))`, `UNIQUE (owner_knowledge_base_id)` **[Proposed — имя колонки]** |
 | `name` | `text` | |
 | `status` | `text` | `active` \| `paused` \| `error` \| `disconnected` |
-| `config` | `jsonb` | Выбранная папка / site / drive / library (без секретов): Google — `{folder_id, folder_name, drive_id?}`, Microsoft 365 — `{drive_id, folder_id, folder_name, site_id?, site_name?, drive_name}` |
-| `sync_cursor` | `text` | Google page token / значение `token` Graph Delta Query (не URL, [ADR-021](adr/0021-microsoft-365-connector.md) §7), ≤ 2048 символов. Обновляется только после успешного checkpoint |
-| `sync_interval_minutes` | `integer` | Интервал инкрементальной синхронизации, 5–1440; NULL — только ручной запуск ([ADR-020](adr/0020-google-drive-connector.md) §8) |
+| `config` | `jsonb` | Выбранная папка / site / drive / library (без секретов): Google — `{folder_id, folder_name, drive_id?}`, Microsoft 365 — `{drive_id, folder_id, folder_name, site_id?, site_name?, drive_name}`, Яндекс Диск — `{folder_id, folder_name}` (`folder_id` — `path:<base64url пути>`) |
+| `sync_cursor` | `text` | Google page token / значение `token` Graph Delta Query (не URL, [ADR-021](adr/0021-microsoft-365-connector.md) §7) / отпечаток Яндекс Диска `rev:<revision>` или `none` ([ADR-040](adr/0040-yandex-disk-connector.md) §6), ≤ 2048 символов. Обновляется только после успешного checkpoint |
+| `sync_interval_minutes` | `integer` | Интервал инкрементальной синхронизации, 5–1440 (по умолчанию 15, у `yandex_disk` — 60); NULL — только ручной запуск ([ADR-020](adr/0020-google-drive-connector.md) §8) |
 | `next_sync_at` | `timestamptz` | Когда scheduler поставит следующую синхронизацию; частичный индекс по активным источникам |
 | `last_sync_at`, `last_reconciled_at` | `timestamptz` | |
 | `last_sync_status` | `text` | `succeeded` \| `failed` \| `cancelled` |
@@ -501,11 +501,11 @@ credentials удаляются немедленно; строки `knowledge_bas
 ### 5.5a `connector_settings` ([ADR-034](adr/0034-connector-oauth-clients-in-database.md)) — реализовано, `0029`
 
 OAuth-клиент коннектора, введённый на странице «Настройки → Внешние источники»; одна строка на тип источника.
-Переменные `GOOGLE_OAUTH_*` / `MICROSOFT_OAUTH_*` главнее строки своего типа.
+Переменные `GOOGLE_OAUTH_*` / `MICROSOFT_OAUTH_*` главнее строки своего типа; у `yandex_disk` переменных нет.
 
 | Колонка | Тип | Описание |
 |---|---|---|
-| `source_type` | `text` | PK; `google_drive` \| `microsoft_365` |
+| `source_type` | `text` | PK; `google_drive` \| `microsoft_365` \| `yandex_disk` (`0033`) |
 | `client_id` | `text` | 1–256 символов |
 | `tenant_id` | `text` | Только `microsoft_365` и для него обязателен: `(source_type = 'microsoft_365') = (tenant_id IS NOT NULL)` |
 | `client_secret_id` | `uuid` | FK `secret_references` (вид `oauth_client_secret`) `RESTRICT`, `UNIQUE` |
@@ -897,7 +897,8 @@ Blueprint требует **определить** lifecycle и сроки; ко�
   (`password_reset_tokens`, причина отзыва `password_reset`, ADR-027), `0020` (`users.locale`, ADR-029), `0021`
   (`mail_settings`, `application_settings`, колонки мастера в `instance_state`, вид секрета `smtp_password`, право
   `system.mail.manage` администратору, ADR-028), `0022` (`instance_state.setup_admin_locale`, ADR-029), `0029`
-  (`connector_settings`, право `system.connectors.manage` администратору, ADR-034).
+  (`connector_settings`, право `system.connectors.manage` администратору, ADR-034), `0033` (тип `yandex_disk` в
+  CHECK `data_sources` и `connector_settings`, ADR-040; downgrade отказывает, если такие строки есть).
 
 ## 10. Открытые вопросы
 

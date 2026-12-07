@@ -146,7 +146,9 @@ class ConnectorSettingsModel(Base):
 
     __tablename__ = "connector_settings"
     __table_args__ = (
-        CheckConstraint("source_type IN ('google_drive', 'microsoft_365')", name="source_type"),
+        CheckConstraint(
+            "source_type IN ('google_drive', 'microsoft_365', 'yandex_disk')", name="source_type"
+        ),
         CheckConstraint("(source_type = 'microsoft_365') = (tenant_id IS NOT NULL)", name="tenant"),
         CheckConstraint("char_length(client_id) BETWEEN 1 AND 256", name="client_id_length"),
         UniqueConstraint("client_secret_id"),
@@ -616,7 +618,7 @@ class DataSourceModel(Base):
 
     __tablename__ = "data_sources"
     __table_args__ = (
-        CheckConstraint("type IN ('upload', 'google_drive', 'microsoft_365')", name="type"),
+        CheckConstraint("type IN ('upload', 'google_drive', 'microsoft_365', 'yandex_disk')", name="type"),
         CheckConstraint("status IN ('active', 'paused', 'error', 'disconnected')", name="status"),
         CheckConstraint("char_length(name) BETWEEN 1 AND 200", name="name_length"),
         CheckConstraint("jsonb_typeof(config) = 'object'", name="config_object"),

@@ -27,6 +27,13 @@ def code_challenge(verifier: str) -> str:
     return base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
 
 
+def device_id(verifier: str) -> str:
+    """The device of one connection (ADR-040 §2): Yandex revokes every token of a device, so each OAuth start
+    gets its own and revoking the previous connection never kills the new one. Derived from the verifier
+    (known at the start and at the callback); 32 hex characters, a one-way hash: the verifier stays secret."""
+    return hashlib.sha256(b"plummy-device:" + verifier.encode("ascii")).hexdigest()[:32]
+
+
 def state_key(state: str) -> str:
     """The store key: the hash, so a leaked store dump does not hold usable ``state`` values."""
     return hashlib.sha256(state.encode("utf-8")).hexdigest()

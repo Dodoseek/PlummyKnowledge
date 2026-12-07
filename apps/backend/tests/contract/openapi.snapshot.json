@@ -1709,7 +1709,8 @@
           "type": {
             "enum": [
               "google_drive",
-              "microsoft_365"
+              "microsoft_365",
+              "yandex_disk"
             ],
             "title": "Type",
             "type": "string"
@@ -1748,11 +1749,15 @@
           },
           "microsoft_365": {
             "$ref": "#/components/schemas/ConnectorSettings"
+          },
+          "yandex_disk": {
+            "$ref": "#/components/schemas/ConnectorSettings"
           }
         },
         "required": [
           "google_drive",
-          "microsoft_365"
+          "microsoft_365",
+          "yandex_disk"
         ],
         "title": "ConnectorsSettings",
         "type": "object"
@@ -2049,6 +2054,7 @@
               }
             ],
             "default": 15,
+            "description": "Minutes between syncs, null for manual sync only. Not sent: 15, for yandex_disk 60.",
             "title": "Sync Interval Minutes"
           },
           "type": {
@@ -2748,7 +2754,8 @@
         "enum": [
           "upload",
           "google_drive",
-          "microsoft_365"
+          "microsoft_365",
+          "yandex_disk"
         ],
         "title": "DataSourceType",
         "type": "string"
@@ -10009,7 +10016,8 @@
             "schema": {
               "enum": [
                 "google_drive",
-                "microsoft_365"
+                "microsoft_365",
+                "yandex_disk"
               ],
               "title": "Connector Type",
               "type": "string"
@@ -10065,7 +10073,8 @@
             "schema": {
               "enum": [
                 "google_drive",
-                "microsoft_365"
+                "microsoft_365",
+                "yandex_disk"
               ],
               "title": "Connector Type",
               "type": "string"

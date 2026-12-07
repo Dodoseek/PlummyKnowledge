@@ -41,6 +41,7 @@ class DataSourceType(StrEnum):
     UPLOAD = "upload"  # created with and owned by exactly one knowledge base (ADR-008 §1)
     GOOGLE_DRIVE = "google_drive"
     MICROSOFT_365 = "microsoft_365"
+    YANDEX_DISK = "yandex_disk"  # ADR-040
 
 
 class DataSourceStatus(StrEnum):

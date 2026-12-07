@@ -13,7 +13,7 @@ from plummy.application.sources.providers import ConnectorSettingsInput, Connect
 
 MAX_SECRET_INPUT_LENGTH = 8192
 
-ConnectorType = Literal["google_drive", "microsoft_365"]
+ConnectorType = Literal["google_drive", "microsoft_365", "yandex_disk"]
 
 
 class ConnectorSettingsResponse(BaseModel):

@@ -1,5 +1,5 @@
 # Instance configuration of the end-to-end stack (compose.e2e.yaml): the fake OpenAI-compatible provider and the
-# fake Google, Microsoft, identity provider and mail relay are the only internal addresses the backend may reach (ADR-007). Test infrastructure only.
+# fake Google, Microsoft, Yandex, identity provider and mail relay are the only internal addresses the backend may reach (ADR-007). Test infrastructure only.
 
 [[network.allowlist]]
 name           = "e2e-fake-llm"
@@ -36,6 +36,22 @@ allowed_cidrs  = ["10.213.17.0/24"]
 auth_url       = "http://fake-microsoft:8080/e2e.onmicrosoft.com/oauth2/v2.0/authorize"
 token_url      = "http://fake-microsoft:8080/e2e.onmicrosoft.com/oauth2/v2.0/token"
 api_url        = "http://fake-microsoft:8080/v1.0"
+download_hosts = []
+
+# The fake Yandex ID and Disk REST API (deploy/e2e/fake_yandex.py), likewise (ADR-040 §3): download links point
+# at the origin of api_url, which is accepted only outside production.
+[[network.allowlist]]
+name           = "e2e-fake-yandex"
+url            = "http://fake-yandex:8080"
+purposes       = ["connector"]
+provider_types = ["yandex_disk"]
+allowed_cidrs  = ["10.213.17.0/24"]
+
+[connectors.yandex_disk]
+auth_url       = "http://fake-yandex:8080/authorize"
+token_url      = "http://fake-yandex:8080/token"
+revoke_url     = "http://fake-yandex:8080/revoke_token"
+api_url        = "http://fake-yandex:8080/v1/disk"
 download_hosts = []
 
 # The fake OpenID Connect provider of the sign-in (deploy/e2e/fake_oidc.py, ADR-026): OIDC_ISSUER over http is

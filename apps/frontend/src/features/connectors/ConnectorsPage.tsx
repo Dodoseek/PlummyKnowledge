@@ -77,6 +77,17 @@ const PROVIDERS: Record<ConnectorType, ProviderText> = {
     ],
     clientIdHint: 'connectors.microsoft_365.clientIdHint',
   },
+  yandex_disk: {
+    title: 'connectors.yandex_disk.title',
+    description: 'connectors.yandex_disk.description',
+    steps: [
+      'connectors.yandex_disk.step1',
+      'connectors.yandex_disk.step2',
+      'connectors.yandex_disk.step3',
+      'connectors.yandex_disk.step4',
+    ],
+    clientIdHint: 'connectors.yandex_disk.clientIdHint',
+  },
 };
 
 function StatusBadge({ connector }: { connector: ConnectorSettings }) {
@@ -355,7 +366,7 @@ function ConnectorsView() {
   );
 }
 
-/** Settings → External sources (ADR-034): OAuth clients of Google Drive and Microsoft 365. */
+/** Settings → External sources (ADR-034, ADR-040): OAuth clients of Google Drive, Microsoft 365, Yandex Disk. */
 export function ConnectorsPage() {
   return (
     <RequirePermission permission={PERMISSIONS.systemConnectorsManage}>
