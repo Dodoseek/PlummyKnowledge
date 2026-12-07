@@ -736,6 +736,7 @@ class Generation:
             model_id=plan.model_id,
             question=plan.question,
             answer=answer,
+            max_output_tokens=plan.max_output_tokens,
         )
         task = asyncio.ensure_future(self._owner.titler.run(self._owner._gateway, job))
         _NAMING.add(task)

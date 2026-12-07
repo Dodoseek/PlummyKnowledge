@@ -880,7 +880,9 @@ async def test_the_title_request_holds_only_the_question_and_the_answer(chat: Ch
     [request] = chat.llm.title_requests
     assert request.instructions == TITLE_INSTRUCTIONS
     assert request.context == ()  # no document text
-    assert request.max_output_tokens == 256
+    # The answer's own limit: a reasoning model must have room to write the title too.
+    [answer] = chat.llm.requests
+    assert request.max_output_tokens == answer.max_output_tokens
     [message] = request.messages
     assert message.role == "user"
     assert message.content == (f"<question>\n{QUESTION}\n</question>\n<answer>\n{ANSWER_TEXT}\n</answer>")

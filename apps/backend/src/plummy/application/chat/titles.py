@@ -41,7 +41,8 @@ from plummy.domain.usage import UsageOperation
 logger = logging.getLogger(__name__)
 
 TITLE_TIMEOUT_SECONDS: Final = 15.0
-TITLE_MAX_OUTPUT_TOKENS: Final = 256  # room for models that reason before they write
+# The answer's own limit: a model that reasons before it writes spent part of it on the answer too, and a
+# smaller fixed budget (256) went entirely to reasoning with gpt-5-nano, leaving no title.
 TITLE_QUESTION_MAX_CHARS: Final = 1000
 TITLE_ANSWER_MAX_CHARS: Final = 1500
 MAX_TITLE_REPLY_CHARS: Final = 2000  # stop reading a model that ignores the instructions
@@ -69,6 +70,7 @@ class TitleJob:
     model_id: str
     question: str
     answer: str
+    max_output_tokens: int  # the answer's limit (ADR-037 §2)
 
 
 def _quoted(text: str, limit: int) -> str:
@@ -79,7 +81,7 @@ def _quoted(text: str, limit: int) -> str:
     return text.replace("</question>", "</ question>").replace("</answer>", "</ answer>")
 
 
-def title_request(model_id: str, question: str, answer: str) -> ChatRequest:
+def title_request(model_id: str, question: str, answer: str, max_output_tokens: int) -> ChatRequest:
     content = (
         f"<question>\n{_quoted(question, TITLE_QUESTION_MAX_CHARS)}\n</question>\n"
         f"<answer>\n{_quoted(strip_citation_markers(answer), TITLE_ANSWER_MAX_CHARS)}\n</answer>"
@@ -88,7 +90,7 @@ def title_request(model_id: str, question: str, answer: str) -> ChatRequest:
         model_id=model_id,
         instructions=TITLE_INSTRUCTIONS,
         messages=(ChatMessage("user", content),),
-        max_output_tokens=TITLE_MAX_OUTPUT_TOKENS,
+        max_output_tokens=max_output_tokens,
     )
 
 
@@ -187,7 +189,7 @@ class ConversationTitler:
         parts: list[str] = []
         size = 0
         events = gateway.llm(job.connection).stream_chat(
-            title_request(job.model_id, job.question, job.answer),
+            title_request(job.model_id, job.question, job.answer, job.max_output_tokens),
             cancel=cancel,
             timeout=min(job.connection.timeout_seconds, self.timeout_seconds),
             usage=meter,
