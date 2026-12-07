@@ -34,6 +34,16 @@ function statusOf(scheme: string | undefined): string {
 const FOCUS_RING = '0 0 0 2px var(--chakra-colors-bg-canvas), 0 0 0 4px var(--chakra-colors-focus-ring)';
 
 /** Form fields: 44 px high, a strong border, the focus ring instead of the default glow. */
+/**
+ * A dialog is a flex column whose body takes the remaining height and scrolls. A form wrapping the body and the
+ * footer (to submit with Enter) continues that column, otherwise the body would never get a height to scroll in.
+ */
+const SCROLLING_DIALOG = {
+  display: 'flex',
+  flexDirection: 'column',
+  '& > form': { display: 'flex', flexDirection: 'column', flex: '1', minH: 0 },
+} as const;
+
 const fieldStyle = {
   bg: 'bg.surface',
   borderColor: 'border.strong',
@@ -482,27 +492,45 @@ export const theme = extendTheme({
           py: 2,
           bg: 'bg.raised',
           zIndex: 'dropdown',
+          // A long menu on a short screen scrolls instead of running off it.
+          maxH: 'calc(100dvh - 2rem)',
+          overflowY: 'auto',
         },
         item: { bg: 'bg.raised', minH: 10, _hover: { bg: 'bg.hover' }, _focus: { bg: 'bg.hover' } },
         groupTitle: { color: 'fg.subtle', fontSize: 'xs', fontWeight: 700, mx: 3 },
       },
     },
     Modal: {
-      // A dialog becomes a full-screen sheet on a phone (A8).
+      // A dialog becomes a full-screen sheet on a phone (A8). Every dialog fits the viewport whatever its
+      // scrollBehavior: the header and the footer stay in view and only the body scrolls, also when a form wraps
+      // the body and the footer.
       baseStyle: {
+        dialogContainer: { overflow: 'hidden' },
         dialog: {
           bg: 'bg.raised',
           borderRadius: { base: 0, md: '2xl' },
-          my: { base: 0, md: 16 },
+          my: { base: 0, md: 10 },
           mx: { base: 0, md: 4 },
           minH: { base: '100dvh', md: 'auto' },
+          maxH: { base: '100dvh', md: 'calc(100dvh - 5rem)' },
+          ...SCROLLING_DIALOG,
         },
-        header: { fontFamily: 'heading', fontWeight: 600, fontSize: '20px' },
-        footer: { gap: 3, flexWrap: 'wrap' },
+        header: { fontFamily: 'heading', fontWeight: 600, fontSize: '20px', flexShrink: 0 },
+        body: { flex: '1', minH: 0, overflowY: 'auto' },
+        footer: { gap: 3, flexWrap: 'wrap', flexShrink: 0 },
       },
     },
     Drawer: {
-      baseStyle: { dialog: { bg: 'bg.raised' } },
+      baseStyle: {
+        dialog: { bg: 'bg.raised', maxH: '100dvh', ...SCROLLING_DIALOG },
+        header: { flexShrink: 0 },
+        body: { flex: '1', minH: 0, overflowY: 'auto' },
+        footer: { flexShrink: 0 },
+      },
+    },
+    Popover: {
+      // A popover never runs off the screen: its content scrolls.
+      baseStyle: { content: { maxH: 'calc(100dvh - 2rem)', overflowY: 'auto' } },
     },
     Tooltip: {
       baseStyle: { borderRadius: 'md', bg: 'fg.default', color: 'bg.canvas', fontSize: 'sm', px: 2, py: 1 },

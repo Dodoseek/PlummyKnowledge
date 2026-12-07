@@ -313,6 +313,10 @@ separately.
 - Leaving the chat while an answer was written no longer stops it with "Stopped" and an empty answer, and the next
   question no longer stays at "Searching your documents…" with the Stop button after the answer is done (ADR-039).
 - The Back button of the source viewer shows one arrow instead of two.
+- Long dialogs fit the screen: the body scrolls while the title and the buttons stay in view ("Spending limit"
+  no longer pushes "Cancel" and "Save limit" off the bottom). This covers every dialog, the side panels and the
+  bottom filter panel; on a phone a dialog is a full-screen sheet with the buttons at the bottom. Long menus and
+  popovers scroll instead of running off the screen.
 - Text of PDFs read from the text layer (longer than 100 pages) is clean (ADR-036): paragraphs follow the page
   layout (indents, short last lines, spacing, font size) instead of one block per page; running headers, footers
   and page numbers are dropped, including a number printed on the same line as the last text of a page; a paragraph
