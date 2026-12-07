@@ -113,7 +113,9 @@ class UpgradeWiringTests(unittest.TestCase):
 
     def test_ci_upgrades_from_the_latest_release_with_a_rollback(self) -> None:
         workflow = CI.read_text(encoding="utf-8")
-        self.assertIn("git tag --list 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname", workflow)
+        # The base is the newest release before this commit, so the release commit itself is not "upgraded" to
+        # its own version.
+        self.assertIn("git tag --list 'v[0-9]*.[0-9]*.[0-9]*' --no-contains HEAD --sort=-v:refname", workflow)
         self.assertIn("PLUMMY_UPGRADE_FAULT=after-migrate", workflow)
         self.assertIn("smoke.py\" verify-upgrade", workflow)
         # The rollback test must reach the injected fault, not stop at an earlier refusal.
