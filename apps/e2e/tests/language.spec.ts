@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 
 import { ADMIN_SESSION_FILE, Api, loadState, type E2eState } from './support/api';
+import { choose } from './support/fixtures';
 
 /**
  * Interface language (ADR-029): before sign-in it follows the browser and the choice made in this browser;
@@ -36,6 +37,9 @@ async function activeMember(name: string): Promise<string> {
   return email;
 }
 
+/** The language list is named in the current language, so its name changes when the choice is made. */
+const LANGUAGE = { name: /^(Language|Язык)$/ };
+
 async function signIn(
   page: Page,
   email: string,
@@ -56,7 +60,7 @@ test('the sign-in page follows the browser language and remembers a switch', asy
   await expect(page.getByRole('heading', { name: 'Вход' })).toBeVisible();
   await expect(page.locator('html')).toHaveAttribute('lang', 'ru');
 
-  await page.getByRole('combobox', { name: 'Язык' }).selectOption('en');
+  await choose(page, page.getByRole('combobox', LANGUAGE), 'en');
   await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
 
   await page.reload();
@@ -74,7 +78,7 @@ test("a signed-in user's language is saved and follows them to another device", 
   await signIn(page, email, english);
   await page.goto('/account');
   await expect(page.getByRole('heading', { name: 'My account' })).toBeVisible();
-  await page.getByRole('combobox', { name: 'Language' }).selectOption('ru');
+  await choose(page, page.getByRole('combobox', LANGUAGE), 'ru');
   await expect(page.getByRole('heading', { name: 'Мой аккаунт' })).toBeVisible();
   await first.close();
 

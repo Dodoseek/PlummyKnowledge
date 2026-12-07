@@ -27,8 +27,12 @@ test('shows only the knowledge bases and assistants the member may use', async (
 
   await page.goto('/chat');
   // Wait for the list: the default is the first available assistant.
-  await expect(page.getByRole('combobox', { name: 'Assistant' })).toHaveValue(state.hrAssistant.id);
-  const options = await page.getByRole('combobox', { name: 'Assistant' }).locator('option').allInnerTexts();
+  const assistant = page.getByRole('combobox', { name: 'Assistant' });
+  await expect(assistant).toHaveAttribute('data-value', state.hrAssistant.id);
+  // The app's own Select lists its options only while it is open.
+  await assistant.click();
+  const options = await page.getByRole('listbox').getByRole('option').allInnerTexts();
+  await page.keyboard.press('Escape');
   expect(options).toContain(state.hrAssistant.name);
   expect(options).not.toContain(state.financeAssistant.name);
 });

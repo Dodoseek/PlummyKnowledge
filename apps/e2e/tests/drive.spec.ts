@@ -7,7 +7,7 @@ import {
   MEMBER_SESSION_FILE,
   type E2eState,
 } from './support/api';
-import { openSignedIn } from './support/fixtures';
+import { choose, openSignedIn } from './support/fixtures';
 
 /**
  * The Google Drive connector end to end (ADR-020) against the fake Google of compose.e2e.yaml: OAuth in the
@@ -24,7 +24,7 @@ test.beforeAll(() => {
 async function search(page: Page, query: string): Promise<void> {
   await page.getByRole('tab', { name: 'Search' }).click();
   await page.getByRole('textbox', { name: 'Query' }).fill(query);
-  await page.getByRole('combobox', { name: 'Mode' }).selectOption('keyword');
+  await choose(page, page.getByRole('combobox', { name: 'Mode' }), 'keyword');
   await page.getByRole('button', { name: 'Search' }).click();
 }
 
@@ -42,7 +42,7 @@ test.describe('administrator', () => {
     await openSignedIn(page, `/knowledge-bases/${kb.id}?tab=sources`);
     await expect(page.getByRole('heading', { name: kb.name })).toBeVisible();
 
-    await page.getByRole('combobox', { name: 'Provider' }).selectOption('google_drive');
+    await choose(page, page.getByRole('combobox', { name: 'Provider' }), 'google_drive');
     await page.getByRole('textbox', { name: 'Source name' }).fill('Sales drive');
     await page.getByRole('button', { name: 'Add source' }).click();
     await page.getByRole('button', { name: 'Connect Google account' }).click();
@@ -54,11 +54,11 @@ test.describe('administrator', () => {
       'https://www.googleapis.com/auth/drive.readonly',
     );
     await expect(page.getByText(/Choosing a folder does not limit this access/)).toBeVisible();
-    await expect(page.getByText('Account: E2E Drive Bot <e2e-drive@example.com>')).toBeVisible();
+    await expect(page.getByTestId('source-account')).toHaveText('E2E Drive Bot <e2e-drive@example.com>');
 
     await page.getByRole('button', { name: 'Choose folder' }).click();
     await page.getByTestId('folder-picker').getByRole('button', { name: 'Choose E2E Sales' }).click();
-    await expect(page.getByText('Folder: E2E Sales')).toBeVisible();
+    await expect(page.getByTestId('source-folder')).toHaveText('E2E Sales');
 
     // Choosing the folder queued the initial sync; its documents then go through the ingestion pipeline.
     await expect(page.getByTestId('latest-sync-job')).toContainText('succeeded', { timeout: 90_000 });
@@ -97,7 +97,7 @@ test.describe('administrator', () => {
     expect(removed.ok).toBe(true);
     await page.getByRole('tab', { name: 'External sources' }).click();
     await page.getByRole('button', { name: 'Sync now' }).click();
-    await expect(page.getByTestId('latest-sync-job')).toContainText('(incremental)');
+    await expect(page.getByTestId('latest-sync-job')).toContainText('incremental');
     await expect(page.getByTestId('latest-sync-job')).toContainText('1 deleted', { timeout: 90_000 });
     await page.getByRole('tab', { name: 'Documents' }).click();
     await expect(documents.getByText('pricing.md')).toHaveCount(0, { timeout: 30_000 });

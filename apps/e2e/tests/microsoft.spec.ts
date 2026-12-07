@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 
 import { ADMIN_SESSION_FILE, FAKE_MICROSOFT_URL, loadState, type E2eState } from './support/api';
-import { openSignedIn } from './support/fixtures';
+import { choose, openSignedIn } from './support/fixtures';
 
 /**
  * The Microsoft 365 connector end to end (ADR-021) against the fake Entra ID and Graph of compose.e2e.yaml:
@@ -19,7 +19,7 @@ test.beforeAll(() => {
 async function search(page: Page, query: string): Promise<void> {
   await page.getByRole('tab', { name: 'Search' }).click();
   await page.getByRole('textbox', { name: 'Query' }).fill(query);
-  await page.getByRole('combobox', { name: 'Mode' }).selectOption('keyword');
+  await choose(page, page.getByRole('combobox', { name: 'Mode' }), 'keyword');
   await page.getByRole('button', { name: 'Search' }).click();
 }
 
@@ -37,7 +37,7 @@ test.describe('administrator', () => {
     await openSignedIn(page, `/knowledge-bases/${kb.id}?tab=sources`);
     await expect(page.getByRole('heading', { name: kb.name })).toBeVisible();
 
-    await page.getByRole('combobox', { name: 'Provider' }).selectOption('microsoft_365');
+    await choose(page, page.getByRole('combobox', { name: 'Provider' }), 'microsoft_365');
     await page.getByRole('textbox', { name: 'Source name' }).fill('Legal SharePoint');
     await page.getByRole('button', { name: 'Add source' }).click();
     await page.getByRole('button', { name: 'Connect Microsoft account' }).click();
@@ -49,7 +49,7 @@ test.describe('administrator', () => {
     await expect(scopes).toContainText('https://graph.microsoft.com/Files.Read.All');
     await expect(scopes).toContainText('https://graph.microsoft.com/Sites.Read.All');
     await expect(page.getByText(/every file and SharePoint site this account can read/)).toBeVisible();
-    await expect(page.getByText('Account: E2E Graph Bot <e2e-graph@e2e.example>')).toBeVisible();
+    await expect(page.getByTestId('source-account')).toHaveText('E2E Graph Bot <e2e-graph@e2e.example>');
 
     await page.getByRole('button', { name: 'Choose folder' }).click();
     const picker = page.getByTestId('folder-picker');
@@ -57,7 +57,7 @@ test.describe('administrator', () => {
     await picker.getByRole('button', { name: 'Site: E2E Legal' }).click();
     await picker.getByRole('button', { name: 'Library: Documents' }).click();
     await picker.getByRole('button', { name: 'Choose Contracts' }).click();
-    await expect(page.getByText('Folder: Contracts')).toBeVisible();
+    await expect(page.getByTestId('source-folder')).toHaveText('Contracts');
 
     await expect(page.getByTestId('latest-sync-job')).toContainText('succeeded', { timeout: 90_000 });
     await expect(page.getByTestId('latest-sync-job')).toContainText('2 added');
@@ -92,7 +92,7 @@ test.describe('administrator', () => {
     expect(removed.ok).toBe(true);
     await page.getByRole('tab', { name: 'External sources' }).click();
     await page.getByRole('button', { name: 'Sync now' }).click();
-    await expect(page.getByTestId('latest-sync-job')).toContainText('(incremental)');
+    await expect(page.getByTestId('latest-sync-job')).toContainText('incremental');
     await expect(page.getByTestId('latest-sync-job')).toContainText('1 deleted', { timeout: 90_000 });
     await page.getByRole('tab', { name: 'Documents' }).click();
     await expect(documents.getByText('nda.md')).toHaveCount(0, { timeout: 30_000 });

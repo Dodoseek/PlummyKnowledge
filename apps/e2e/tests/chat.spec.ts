@@ -20,7 +20,10 @@ test.describe('signed out', () => {
     // The chat is the start page: no navigation after signing in.
     await expect(page).toHaveURL(/\/chat$/);
     await expect(page.getByRole('heading', { name: 'How can I help you today?' })).toBeVisible();
-    await expect(page.getByRole('combobox', { name: 'Assistant' })).toHaveValue(state.hrAssistant.id);
+    await expect(page.getByRole('combobox', { name: 'Assistant' })).toHaveAttribute(
+      'data-value',
+      state.hrAssistant.id,
+    );
     await ask(page, 'How early must vacation requests be filed?');
 
     const answer = page.getByTestId('answer');
