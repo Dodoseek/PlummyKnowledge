@@ -175,7 +175,7 @@ describe('chat', () => {
     });
     expect(await screen.findByRole('combobox')).toHaveAttribute('data-value', ASSISTANT_ID);
     // The author's link sits next to the disclaimer under the input.
-    const author = screen.getByRole('link', { name: 'Made by Andrey Glushnev' });
+    const author = screen.getByRole('link', { name: 'Made by PlummyCode' });
     expect(author).toHaveAttribute('href', 'https://plummycode.ru');
     expect(author).toHaveAttribute('rel', 'noopener noreferrer');
     const user = await ask('How early do I file a vacation?');

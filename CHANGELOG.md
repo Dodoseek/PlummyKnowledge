@@ -66,8 +66,8 @@ separately.
   new `POST /data-sources/{id}/oauth/code` takes `{state, code}` and answers `422 oauth_code_invalid` with
   `attempts_left` or `409 oauth_not_pending`. Migration `0033`.
 - Attribution in the interface: a GitHub link to the project's source code next to the version (in the account
-  menu and at the bottom of the sign-in and setup pages), and a link to the author's site next to the disclaimer
-  under the chat input. Both open in a new tab without sending a referrer. An installation can hide the author's
+  menu and at the bottom of the sign-in and setup pages), and a link to the author's site (“Made by PlummyCode”,
+  plummycode.ru) next to the disclaimer under the chat input. Both open in a new tab without sending a referrer. An installation can hide the author's
   link at build time with `VITE_SHOW_AUTHOR_LINK=false` (`PLUMMY_SHOW_AUTHOR_LINK` in `compose.prod.yaml`); the
   repository link always stays.
 - A chat answer is written to the end even when the user leaves the page, switches to another conversation or loses

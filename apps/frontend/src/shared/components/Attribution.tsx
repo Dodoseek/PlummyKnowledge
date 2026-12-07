@@ -39,7 +39,7 @@ export function VersionLine(props: FlexProps) {
   );
 }
 
-/** The author's site; an installation can turn it off at build time (`VITE_SHOW_AUTHOR_LINK=false`). */
+/** The author's site (PlummyCode); an installation can turn it off at build time (`VITE_SHOW_AUTHOR_LINK=false`). */
 export function AuthorLink() {
   const { t } = useI18n();
   if (!config.showAuthorLink) return null;

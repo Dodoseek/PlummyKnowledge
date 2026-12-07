@@ -299,7 +299,7 @@
   "chat.status.searching": "正在查閱您的文件…",
   "chat.disclaimer": "回答以貴公司的文件為依據。請核對來源。",
   "attribution.repository": "GitHub 上的原始碼",
-  "attribution.author": "製作者：Andrey Glushnev",
+  "attribution.author": "由 PlummyCode 製作",
   "chat.copied": "已複製",
   "chat.copyFailed": "無法複製回答",
   "chat.copy": "複製",

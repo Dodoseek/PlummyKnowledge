@@ -31,7 +31,7 @@ describe('VersionLine', () => {
 describe('AuthorLink', () => {
   it("links to the author's site in a new tab", () => {
     renderWithProviders(<AuthorLink />);
-    const link = screen.getByRole('link', { name: 'Made by Andrey Glushnev' });
+    const link = screen.getByRole('link', { name: 'Made by PlummyCode' });
     expect(link).toHaveAttribute('href', 'https://plummycode.ru');
     expect(link).toHaveAttribute('target', '_blank');
     expect(link).toHaveAttribute('rel', 'noopener noreferrer');
