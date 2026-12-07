@@ -16,6 +16,7 @@ separately.
   is for, screenshots of the chat with a cited source and of the Getting started card, features, the demo, server
   installation, first steps, connectors, upgrade and backup, and an FAQ. The architecture diagrams moved out of the
   README; [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) describes the internals.
+- The installation guide checks out the latest release, `v1.2.0`, instead of `v0.5.0`.
 
 ## [1.2.0] - 2026-12-07
 
