@@ -116,6 +116,11 @@ class UpgradeWiringTests(unittest.TestCase):
         self.assertIn("git tag --list 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname", workflow)
         self.assertIn("PLUMMY_UPGRADE_FAULT=after-migrate", workflow)
         self.assertIn("smoke.py\" verify-upgrade", workflow)
+        # The rollback test must reach the injected fault, not stop at an earlier refusal.
+        self.assertIn('grep -q "injected fault after the migrations"', workflow)
+
+    def test_preflight_does_not_need_the_roles_of_the_new_version(self) -> None:
+        self.assertIn("python -m plummy.check_config --no-database", SCRIPT.read_text(encoding="utf-8"))
 
     def test_release_publishes_signed_images_with_provenance(self) -> None:
         workflow = RELEASE.read_text(encoding="utf-8")

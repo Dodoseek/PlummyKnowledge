@@ -325,9 +325,13 @@ jobs:
           if sudo --preserve-env=COMPOSE_PROJECT_NAME,COMPOSE_FILE,COMPOSE_PROFILES,COMPOSE_ENV_FILES \
             PLUMMY_IMAGE_SOURCE=build PLUMMY_UPGRADE_FAULT=after-migrate \
             sh deploy/scripts/upgrade.sh --here --previous-ref "$UPGRADE_FROM" --allow-dev \
-            --backup-dir "$RUNNER_TEMP/backups" --yes; then
-            echo "the upgrade with an injected fault succeeded" >&2; exit 1
+            --backup-dir "$RUNNER_TEMP/backups" --yes > "$RUNNER_TEMP/fault.log" 2>&1; then
+            cat "$RUNNER_TEMP/fault.log"; echo "the upgrade with an injected fault succeeded" >&2; exit 1
           fi
+          cat "$RUNNER_TEMP/fault.log"
+          # It must fail at the injected fault (after the migrations) and restore the database, not earlier.
+          grep -q "injected fault after the migrations" "$RUNNER_TEMP/fault.log"
+          grep -q "rolled back; running ${UPGRADE_FROM#v}" "$RUNNER_TEMP/fault.log"
           test "$(git rev-parse HEAD)" = "$(git rev-parse "$UPGRADE_FROM^{commit}")"
           test "$(docker compose exec -T backend cat /VERSION)" = "${UPGRADE_FROM#v}"
           python3 "$RUNNER_TEMP/smoke.py" verify-upgrade --base-url https://localhost:8443 \

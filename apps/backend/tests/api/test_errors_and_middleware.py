@@ -251,6 +251,24 @@ def test_check_configuration_returns_zero_for_valid_configuration(clean_env: pyt
     assert check_configuration() == 0
 
 
+def test_check_configuration_without_the_database_never_connects(clean_env: pytest.MonkeyPatch) -> None:
+    """The upgrade preflight (ADR-041 §5) runs before the roles of the new version exist."""
+    import plummy.main
+    from plummy.main import check_configuration
+
+    clean_env.setenv("APP_ENV", "development")
+    clean_env.setenv("DATABASE_URL", f"postgresql+asyncpg://plummy:{DB_PASSWORD}@db/plummy")
+    clean_env.setenv("REDIS_URL", "redis://redis:6379/0")
+
+    async def refuse(_settings: object) -> None:
+        raise AssertionError("the database was contacted")
+
+    clean_env.setattr(plummy.main, "_check_database_role_once", refuse)
+    assert check_configuration(database=False) == 0
+    with pytest.raises(AssertionError, match="contacted"):
+        check_configuration()
+
+
 def test_check_configuration_returns_one_without_leaking_secrets(
     clean_env: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:

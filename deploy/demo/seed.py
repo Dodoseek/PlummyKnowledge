@@ -140,6 +140,8 @@ def answer_cites_a_document(api: Api, assistant_id: str) -> bool:
         fields = dict(line.split(": ", 1) for line in block.splitlines() if ": " in line)
         if "event" in fields and "data" in fields:
             events.append((fields["event"], json.loads(fields["data"])))
+    if events and events[-1][0] == "conversation_title":  # a generated title follows the first answer (ADR-037)
+        events.pop()
     if not events or events[-1][0] != "message_complete":
         return False
     issued = {data.get("citation_id") for name, data in events if name == "citation"}

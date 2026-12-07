@@ -256,7 +256,8 @@ docker compose run --rm --no-deps -T migrate python -m plummy.cli upgrade check-
 for service in $(docker compose config --services); do
   case $service in backend | worker | worker-mail | worker-ingestion | scheduler | migrate) ;; *) continue ;; esac
   say "preflight: configuration of $service"
-  docker compose run --rm --no-deps -T "$service" python -m plummy.check_config \
+  # Without the database: the roles the new version adds exist only after split-db-roles.sh (maintenance window).
+  docker compose run --rm --no-deps -T "$service" python -m plummy.check_config --no-database \
     || fail "$service does not start with this configuration (above; docs/guides/upgrade.md)"
 done
 say "release notes $CURRENT → $TARGET"

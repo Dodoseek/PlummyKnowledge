@@ -213,7 +213,9 @@ def answer_with_citation(client: Client, assistant_id: str) -> None:
         raise Failure(f"chat stream: {status}")
     events = sse_events(content)
     names = [name for name, _ in events]
-    if "token" not in names or "citation" not in names or names[-1] != "message_complete":
+    # A generated title (ADR-037) may follow message_complete of the first answer; nothing else may.
+    answer = names[:-1] if names and names[-1] == "conversation_title" else names
+    if "token" not in answer or "citation" not in answer or not answer or answer[-1] != "message_complete":
         raise Failure(f"chat stream events: {sorted(set(names))}")
     issued = {data["citation_id"] for name, data in events if name == "citation" and "citation_id" in data}
     completed = events[-1][1]["citation_ids"]

@@ -97,11 +97,13 @@ async def _check_database_role_once(settings: Settings) -> None:
         await engine.dispose()
 
 
-def check_configuration() -> int:
+def check_configuration(*, database: bool = True) -> int:
     """Validate configuration without starting the server: 0 if valid, 1 otherwise.
 
     Run as ``python -m plummy.check_config`` before ``uvicorn --reload``: the reloader process keeps running
     when the application fails to import, so a fatal configuration error would not stop the container.
+    ``database=False`` (``--no-database``) skips the connection with the role of the process: the preflight of
+    ``upgrade.sh`` (ADR-041 §5) runs before ``split-db-roles.sh`` creates the roles a new version adds.
     """
     try:
         settings = get_settings()
@@ -109,7 +111,8 @@ def check_configuration() -> int:
         load_egress_policy(settings)
         check_storage_configuration(settings)
         configure_logging(settings.log_level.value)
-        asyncio.run(_check_database_role_once(settings))
+        if database:
+            asyncio.run(_check_database_role_once(settings))
     except ConfigurationError as exc:
         report_configuration_error(exc)
         return 1
