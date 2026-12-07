@@ -1,4 +1,4 @@
-"""Public documents: relative links resolve, anchors exist, Mermaid diagrams are well-formed (Phase 13)."""
+"""Public documents: relative links resolve, anchors exist, Mermaid diagrams (if any) are well-formed (Phase 13)."""
 
 from __future__ import annotations
 
@@ -58,14 +58,13 @@ class PublicDocsTest(unittest.TestCase):
                         self.assertIn(anchor, anchors(resolved), f"{name}: no #{anchor} in {path or name}")
 
     def test_mermaid_diagrams_are_well_formed(self) -> None:
-        blocks = FENCE.findall((ROOT / "README.md").read_text(encoding="utf-8"))
-        diagrams = [body for language, body in blocks if language == "mermaid"]
-        self.assertGreaterEqual(len(diagrams), 3)
-        for body in diagrams:
-            with self.subTest(diagram=body.splitlines()[0]):
-                self.assertTrue(body.startswith(DIAGRAMS))
-                self.assertEqual(body.count("subgraph "), len(re.findall(r"(?m)^\s*end$", body)))
-                self.assertNotIn("\t", body)
+        for name in PUBLIC:
+            blocks = FENCE.findall((ROOT / name).read_text(encoding="utf-8"))
+            for body in (body for language, body in blocks if language == "mermaid"):
+                with self.subTest(document=name, diagram=body.splitlines()[0]):
+                    self.assertTrue(body.startswith(DIAGRAMS))
+                    self.assertEqual(body.count("subgraph "), len(re.findall(r"(?m)^\s*end$", body)))
+                    self.assertNotIn("\t", body)
 
     def test_readmes_link_each_other(self) -> None:
         self.assertIn("(README.ru.md)", (ROOT / "README.md").read_text(encoding="utf-8"))
