@@ -52,6 +52,7 @@ auth_url       = "http://fake-yandex:8080/authorize"
 token_url      = "http://fake-yandex:8080/token"
 revoke_url     = "http://fake-yandex:8080/revoke_token"
 api_url        = "http://fake-yandex:8080/v1/disk"
+code_url       = "http://fake-yandex:8080/verification_code"
 download_hosts = []
 
 # The fake OpenID Connect provider of the sign-in (deploy/e2e/fake_oidc.py, ADR-026): OIDC_ISSUER over http is

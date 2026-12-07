@@ -97,15 +97,22 @@ describe('external sources settings page', () => {
   });
 
   it('shows the Yandex Disk card with its steps and without a tenant field', async () => {
+    // Yandex API-access apps have a fixed redirect to Yandex's own code page (ADR-040 §1a).
+    const codePage = 'https://oauth.yandex.ru/verification_code';
     renderAt('/admin/connectors', CONNECTORS_ADMIN, {
       'GET /connectors': jsonResponse({
-        items: [empty('google_drive'), empty('microsoft_365'), empty('yandex_disk')],
+        items: [
+          empty('google_drive'),
+          empty('microsoft_365'),
+          { ...empty('yandex_disk'), redirect_uri: codePage },
+        ],
       }),
     });
     const yandex = await screen.findByTestId('connector-yandex_disk');
     expect(within(yandex).getByText('Not configured')).toBeInTheDocument();
-    expect(within(yandex).getByTestId('redirect-uri')).toHaveTextContent(REDIRECT);
-    expect(within(yandex).getByText(/oauth\.yandex\.ru/)).toBeInTheDocument();
+    expect(within(yandex).getByTestId('redirect-uri')).toHaveTextContent(codePage);
+    expect(within(yandex).getByText(/For API access or debugging/)).toBeInTheDocument();
+    expect(within(yandex).getByText(/leave it as it is/)).toBeInTheDocument();
     expect(within(yandex).getByText(/cloud_api:disk\.read/)).toBeInTheDocument();
     expect(within(yandex).queryByRole('textbox', { name: /tenant/i })).toBeNull();
   });

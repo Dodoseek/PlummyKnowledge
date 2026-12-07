@@ -31,11 +31,12 @@ servers)::
     api_url        = "http://fake-microsoft:8080/v1.0"
     download_hosts = []
 
-    [connectors.yandex_disk]                    # the keys of google_drive (ADR-040 §3); download links may
-    auth_url       = "http://fake-yandex:8080/authorize"     # also point at the origin of api_url
+    [connectors.yandex_disk]                    # ADR-040 §3; download links may also point at the origin
+    auth_url       = "http://fake-yandex:8080/authorize"     # of api_url
     token_url      = "http://fake-yandex:8080/token"
     revoke_url     = "http://fake-yandex:8080/revoke_token"
     api_url        = "http://fake-yandex:8080/v1/disk"
+    code_url       = "http://fake-yandex:8080/verification_code"  # the page with the code (§1a)
     download_hosts = []
 """
 
@@ -92,6 +93,7 @@ class YandexDiskEndpoints:
     token_url: str
     revoke_url: str
     api_url: str
+    code_url: str  # the page that shows the authorization code (ADR-040 §1a)
     download_hosts: frozenset[str]
 
 
@@ -186,7 +188,7 @@ def _parse_entry(raw: Any, index: int) -> AllowlistEntry:
 
 _GOOGLE_KEYS: Final = ("auth_url", "token_url", "revoke_url", "api_url", "download_hosts")
 _MICROSOFT_KEYS: Final = ("auth_url", "token_url", "api_url", "download_hosts")
-_YANDEX_KEYS: Final = _GOOGLE_KEYS
+_YANDEX_KEYS: Final = ("auth_url", "token_url", "revoke_url", "api_url", "code_url", "download_hosts")
 _CONNECTOR_SECTIONS: Final = ("google_drive", "microsoft_365", "yandex_disk")
 
 

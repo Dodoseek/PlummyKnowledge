@@ -245,6 +245,8 @@ describe('external sources of a knowledge base', () => {
       'POST /data-sources': jsonResponse(fresh, 201),
       [`POST /data-sources/${SOURCE_ID}/oauth/start`]: jsonResponse({
         authorization_url: 'https://accounts.google.com/o/oauth2/v2/auth?state=s',
+        completion: 'redirect',
+        state: null,
       }),
       'GET /jobs': page([]),
     });
@@ -623,15 +625,28 @@ function yandex(overrides: Record<string, unknown> = {}) {
 }
 
 describe('a Yandex Disk source', () => {
-  it('is added with its provider and connected to a Yandex account', async () => {
+  it('is added with its provider and connected with the code Yandex shows', async () => {
     const user = userEvent.setup();
     const assign = vi.spyOn(browser, 'assign').mockImplementation(() => undefined);
+    const open = vi.spyOn(browser, 'open').mockImplementation(() => undefined);
     const fresh = yandex({ status: 'paused', folder: null, credentials: null });
+    let listed = fresh;
     const authorize = 'https://oauth.yandex.ru/authorize?state=s';
+    let submitted = 0;
     const { fetchMock } = renderKb(MANAGER, {
-      'GET /data-sources': page([fresh]),
+      'GET /data-sources': () => page([listed]),
       'POST /data-sources': jsonResponse(fresh, 201),
-      [`POST /data-sources/${SOURCE_ID}/oauth/start`]: jsonResponse({ authorization_url: authorize }),
+      [`POST /data-sources/${SOURCE_ID}/oauth/start`]: jsonResponse({
+        authorization_url: authorize,
+        completion: 'code',
+        state: 'state-1',
+      }),
+      [`POST /data-sources/${SOURCE_ID}/oauth/code`]: () => {
+        submitted += 1;
+        if (submitted === 1) return problem(422, 'oauth_code_invalid', { attempts_left: '4' });
+        listed = yandex({ status: 'paused', folder: null });
+        return jsonResponse(listed);
+      },
       'GET /jobs': page([]),
     });
     await chooseOption(user, await screen.findByRole('combobox', { name: 'Provider' }), 'Yandex Disk');
@@ -649,9 +664,87 @@ describe('a Yandex Disk source', () => {
     const card = await sourceCard();
     expect(card.getByText('Not connected to a Yandex account.')).toBeInTheDocument();
     await user.click(card.getByRole('button', { name: 'Connect Yandex account' }));
+    // The consent page opens in a new tab; this page waits for the code and never leaves.
     await waitFor(() => {
-      expect(assign).toHaveBeenCalledWith(authorize);
+      expect(open).toHaveBeenCalledWith(authorize);
     });
+    expect(assign).not.toHaveBeenCalled();
+    const panel = within(await card.findByTestId('oauth-code'));
+    expect(panel.getByText(/The Yandex page opened in a new tab/)).toBeInTheDocument();
+    const again = panel.getByRole('link', { name: 'Open the Yandex page' });
+    expect(again).toHaveAttribute('href', authorize);
+    expect(again).toHaveAttribute('target', '_blank');
+    expect(again).toHaveAttribute('rel', 'noopener noreferrer');
+    const field = panel.getByRole('textbox', { name: 'Confirmation code' });
+    expect(panel.getByRole('button', { name: 'Connect' })).toBeDisabled();
+
+    await user.type(field, '1234560');
+    await user.click(panel.getByRole('button', { name: 'Connect' }));
+    expect(await panel.findByTestId('oauth-code-error')).toHaveTextContent('Wrong code. 4 attempts left.');
+    expect(field).toHaveValue('');
+
+    await user.type(field, ' 7654321 ');
+    await user.click(panel.getByRole('button', { name: 'Connect' }));
+    expect(await card.findByTestId('oauth-notice')).toHaveTextContent('“Team Disk” is connected.');
+    expect(card.queryByTestId('oauth-code')).not.toBeInTheDocument();
+    const bodies = await Promise.all(requests(fetchMock, 'POST', '/oauth/code').map((call) => call.json()));
+    expect(bodies).toEqual([
+      { state: 'state-1', code: '1234560' },
+      { state: 'state-1', code: '7654321' },
+    ]);
+    expect(await card.findByText('Team Bot <team-bot>')).toBeInTheDocument();
+  });
+
+  it('asks to start again when the code can no longer be accepted', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(browser, 'open').mockImplementation(() => undefined);
+    const fresh = yandex({ status: 'paused', folder: null, credentials: null });
+    let reply = problem(422, 'oauth_code_invalid', { attempts_left: '0' });
+    const { fetchMock } = renderKb(MANAGER, {
+      'GET /data-sources': page([fresh]),
+      [`POST /data-sources/${SOURCE_ID}/oauth/start`]: jsonResponse({
+        authorization_url: 'https://oauth.yandex.ru/authorize?state=s',
+        completion: 'code',
+        state: 'state-1',
+      }),
+      [`POST /data-sources/${SOURCE_ID}/oauth/code`]: () => reply,
+      'GET /jobs': page([]),
+    });
+    const card = await sourceCard();
+    await user.click(card.getByRole('button', { name: 'Connect Yandex account' }));
+    let panel = within(await card.findByTestId('oauth-code'));
+    await user.type(panel.getByRole('textbox', { name: 'Confirmation code' }), '1');
+    await user.click(panel.getByRole('button', { name: 'Connect' }));
+    expect(await panel.findByTestId('oauth-code-error')).toHaveTextContent(
+      'The code is wrong or has expired. Start connecting again.',
+    );
+    expect(panel.queryByRole('textbox', { name: 'Confirmation code' })).not.toBeInTheDocument();
+
+    // Starting again shows an empty form for the new start.
+    reply = problem(409, 'oauth_not_pending');
+    await user.click(card.getByRole('button', { name: 'Connect Yandex account' }));
+    await waitFor(() => {
+      expect(requests(fetchMock, 'POST', '/oauth/start')).toHaveLength(2);
+    });
+    panel = within(await card.findByTestId('oauth-code'));
+    await user.type(await panel.findByRole('textbox', { name: 'Confirmation code' }), '2');
+    await user.click(panel.getByRole('button', { name: 'Connect' }));
+    expect(await panel.findByTestId('oauth-code-error')).toHaveTextContent(
+      'Connecting has expired or was started in another session.',
+    );
+
+    reply = problem(409, 'oauth_scope_missing');
+    await user.click(card.getByRole('button', { name: 'Connect Yandex account' }));
+    await waitFor(() => {
+      expect(requests(fetchMock, 'POST', '/oauth/start')).toHaveLength(3);
+    });
+    panel = within(await card.findByTestId('oauth-code'));
+    await user.type(await panel.findByRole('textbox', { name: 'Confirmation code' }), '3');
+    await user.click(panel.getByRole('button', { name: 'Connect' }));
+    expect(await panel.findByTestId('oauth-code-error')).toHaveTextContent('cloud_api:disk.read');
+
+    await user.click(panel.getByRole('button', { name: 'Cancel' }));
+    expect(card.queryByTestId('oauth-code')).not.toBeInTheDocument();
   });
 
   it('shows the granted Disk rights and opens the Disk root in the picker', async () => {

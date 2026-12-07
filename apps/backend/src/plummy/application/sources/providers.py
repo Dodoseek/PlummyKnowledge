@@ -167,9 +167,22 @@ class ConnectorSettingsService:
     """The page's view of the connectors; shared by the use cases below."""
 
     def __init__(
-        self, uow: UnitOfWorkFactory, registry: SourceProviderRegistry, redirect_uri: str | None
+        self,
+        uow: UnitOfWorkFactory,
+        registry: SourceProviderRegistry,
+        redirect_uri: str | None,
+        code_redirect_uris: Mapping[DataSourceType, str] | None = None,
     ) -> None:
-        self._uow, self.registry, self.redirect_uri = uow, registry, redirect_uri
+        self._uow, self.registry, self._redirect_uri = uow, registry, redirect_uri
+        self._code_redirect_uris = dict(code_redirect_uris or {})
+
+    def redirect_uri_of(self, source_type: DataSourceType) -> str | None:
+        """What the provider's app shows as its redirect URI: our callback, or the provider's own code
+        page (Yandex apps for API access, ADR-040 §1a). ``None`` without ``PUBLIC_URL``, as the connector
+        then is."""
+        if self._redirect_uri is None:
+            return None
+        return self._code_redirect_uris.get(source_type, self._redirect_uri)
 
     async def view(self, source_type: DataSourceType) -> ConnectorSettingsView:
         server = self.registry.server.get(source_type)
@@ -180,20 +193,22 @@ class ConnectorSettingsService:
                 client_id=server.client_id,
                 tenant_id=server.tenant_id,
                 client_secret_configured=True,
-                redirect_uri=self.redirect_uri,
+                redirect_uri=self.redirect_uri_of(source_type),
                 updated_at=None,
             )
         async with self._uow() as uow:
             row = await uow.connector_settings.get(source_type)
         if row is None:
-            return ConnectorSettingsView(source_type, None, None, None, False, self.redirect_uri, None)
+            return ConnectorSettingsView(
+                source_type, None, None, None, False, self.redirect_uri_of(source_type), None
+            )
         return ConnectorSettingsView(
             source_type=source_type,
             source=ConnectorSettingsSource.DATABASE,
             client_id=row.client_id,
             tenant_id=row.tenant_id,
             client_secret_configured=True,
-            redirect_uri=self.redirect_uri,
+            redirect_uri=self.redirect_uri_of(source_type),
             updated_at=row.updated_at,
         )
 

@@ -653,7 +653,8 @@ IdP ещё не связана, первый вход через IdP свяже�
 | GET | `/api/v1/data-sources/{id}` | Карточка: статус, `granted_scopes`, последний sync | `data_sources.read` | auth | — | — | — |
 | PATCH | `/api/v1/data-sources/{id}` | Выбранная папка/site/library, расписание | `data_sources.manage` | auth | — | `data_source.updated` | — |
 | DELETE | `/api/v1/data-sources/{id}` | Удалить источник и его документы по lifecycle | `data_sources.manage` | auth | — | `data_source.deleted` | — |
-| POST | `/api/v1/data-sources/{id}/oauth/start` | Начать OAuth (state + PKCE), вернуть `authorization_url` | `data_sources.manage` | auth | — | `data_source.oauth.started` | — |
+| POST | `/api/v1/data-sources/{id}/oauth/start` | Начать OAuth (state + PKCE), вернуть `authorization_url` и способ завершения `completion` | `data_sources.manage` | auth | — | `data_source.oauth.started` | — |
+| POST | `/api/v1/data-sources/{id}/oauth/code` | Завершить OAuth кодом, который провайдер показал пользователю (`completion = code`, Яндекс) | `data_sources.manage` | auth | — | `data_source.connected` / `data_source.oauth.failed` | — |
 | GET | `/api/v1/data-sources/oauth/callback` | Callback провайдера: проверка `state`, обмен кода, шифрование refresh token, redirect в UI | state | pub* | — | `data_source.connected` / `data_source.oauth.failed` | — |
 | POST | `/api/v1/data-sources/{id}/validate` | `validate_connection` (§7) | `data_sources.manage` | auth | — | — | provider_test |
 | GET | `/api/v1/data-sources/{id}/browse` | Folder/site/drive/library picker (`?parent_id=`) | `data_sources.manage` | auth | — | — | general |
@@ -725,8 +726,22 @@ KB, иначе `404`; без OAuth client (конфигурация сервер
 - `credentials` — `null`, пока источник не подключён; токены и ссылка на секрет не возвращаются никогда.
 - `DELETE` → `200 {"documents_deleted": n}`: документы источника удаляются с purge, credentials удаляются,
   активные sync jobs отменяются, refresh token отзывается у провайдера после commit (best effort).
-- `oauth/start` → `200 {"authorization_url": "…"}`; `state` и `code_verifier` хранятся только в Redis (TTL 600 с,
-  одноразово), без Redis — `503`. Повторное подключение заменяет секрет и отзывает прежний token.
+- `oauth/start` → `200 {"authorization_url": "…", "completion": "redirect" | "code", "state": "…" | null}`;
+  `state` и `code_verifier` хранятся только в Redis (TTL 600 с, одноразово), без Redis — `503`. Повторное
+  подключение заменяет секрет и отзывает прежний token. `completion = redirect` (Google, Microsoft): провайдер
+  возвращает браузер на callback, `state` в ответе — `null`. `completion = code` (Яндекс,
+  [ADR-040 §1a](adr/0040-yandex-disk-connector.md)): провайдер показывает код подтверждения на своей странице, UI
+  открывает `authorization_url` в новой вкладке и отправляет код вместе с `state` в `oauth/code`.
+- `oauth/code` — `{"state": "1–128 символов", "code": "1–2048 символов"}` → `200` с карточкой источника
+  (`credentials` заполнены). Принимается только при старте с `completion = code` **этого** источника в **этой** сессии
+  того же пользователя, в течение 10 минут после старта; `code_verifier` и `device_id` не покидают сервер. Ошибки:
+  `422 oauth_code_invalid` с `attempts_left` (строка) — Яндекс отклонил код (опечатка, истёк, уже использован) или
+  код пустой; за один старт — 5 попыток, при `attempts_left = "0"` нужно начать заново; `409 oauth_not_pending` —
+  старта нет, он истёк, использован, начат в другой сессии или для другого источника (чужой `state` при этом
+  сгорает), либо это старт с `completion = redirect`; `409` с кодом причины callback (`oauth_scope_missing`,
+  `oauth_no_refresh_token`, `oauth_exchange_failed`, `oauth_not_configured`); `403 permission_denied` — нет права
+  или доступа к KB; `503 oauth_unavailable` — нет Redis. Callback старт с `completion = code` не завершает
+  (`oauth_state_invalid`).
 - `disconnect` → `200` с карточкой: удаление credentials, отмена активных sync jobs, статус `disconnected`, revoke у
   провайдера после commit (best effort).
 - Callback отвечает `303` с `Cache-Control: no-store` и `Referrer-Policy: no-referrer`; при неудаче
@@ -1213,7 +1228,7 @@ Endpoints для **изменения** Instance Settings и allowlist **не с
     "microsoft_365": { "configured": false,
                        "redirect_uri": "https://kb.example.test/api/v1/data-sources/oauth/callback" },
     "yandex_disk": { "configured": false,
-                     "redirect_uri": "https://kb.example.test/api/v1/data-sources/oauth/callback" }
+                     "redirect_uri": "https://oauth.yandex.ru/verification_code" }
   }
 }
 ```
@@ -1225,7 +1240,9 @@ redirect URI для регистрации в Google Cloud ([ADR-020](adr/0020-g
 `connectors.microsoft_365` — то же для приложения Entra ID (`MICROSOFT_OAUTH_TENANT_ID`, `MICROSOFT_OAUTH_CLIENT_ID`
 и секрет, [ADR-021](adr/0021-microsoft-365-connector.md)); redirect URI общий, ни секрет, ни tenant не возвращаются.
 `connectors.yandex_disk` — то же для приложения Yandex OAuth (только страница настроек §2.20,
-[ADR-040](adr/0040-yandex-disk-connector.md)).
+[ADR-040](adr/0040-yandex-disk-connector.md)); `redirect_uri` — страница кода Яндекса
+`https://oauth.yandex.ru/verification_code`: у приложений «Для доступа к API или отладки» его задаёт Яндекс
+(ADR-040 §1a), без `PUBLIC_URL` — `null`, как у остальных.
 
 Раздел `auth` ([ADR-026](adr/0026-oidc-single-sign-on.md)) — настройки входа, без client secret:
 `{ "password_login_enabled": true, "oidc": { "enabled": true, "issuer": "https://id.example.test/realms/acme",
@@ -1496,7 +1513,8 @@ UTC) сравнивается с **оценкой** стоимости в реа
 
 `source: "server"` — клиент задан переменными `GOOGLE_OAUTH_*` / `MICROSOFT_OAUTH_*` (главнее, изменения →
 `409 connector_managed_by_server`; у `yandex_disk` переменных нет, только `database`); `null` — не настроен. `configured` требует ещё `PUBLIC_URL`. Секрет клиента не
-возвращается никогда.
+возвращается никогда. `redirect_uri` у `yandex_disk` — страница кода Яндекса `https://oauth.yandex.ru/verification_code`
+(ADR-040 §1a), у остальных — callback приложения; без `PUBLIC_URL` — `null`.
 
 - `PUT` — `{ "client_id", "tenant_id"?, "client_secret"?, "current_password" }`. `client_id` — 1–256 символов
   `[A-Za-z0-9._~:@+/=-]` (`422 invalid_client_id`); `tenant_id` обязателен для `microsoft_365` (`422 tenant_required`)

@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import Final
 from uuid import UUID
@@ -20,6 +20,7 @@ from uuid import UUID
 from plummy.application.audit import by_user
 from plummy.application.auth.throttle import Limit
 from plummy.application.errors import (
+    ApplicationError,
     ConflictError,
     InvalidInputError,
     InvalidQueryParameterError,
@@ -60,6 +61,7 @@ from plummy.application.sources.jobs import (
     publish_sync,
 )
 from plummy.application.sources.oauth import (
+    CODE_ATTEMPTS,
     STATE_TTL_SECONDS,
     code_challenge,
     device_id,
@@ -74,6 +76,7 @@ from plummy.application.sources.ports import (
     ConnectorNotFoundError,
     ConnectorPermissionDeniedError,
     OAuthClient,
+    OAuthCodeRejectedError,
     OAuthStateStore,
     OAuthStateUnavailableError,
     PendingAuthorization,
@@ -131,6 +134,47 @@ class UploadSourceManagedByKnowledgeBaseError(ConflictError):
 
 class OAuthStoreUnavailableError(ServiceUnavailableError):
     """The OAuth state store (Redis) is unavailable."""
+
+
+class OAuthNotPendingError(ConflictError):
+    """No connection of this source waits for a code in this session: not started, expired, used up or
+    started elsewhere. Start connecting again."""
+
+    code = "oauth_not_pending"
+
+
+class OAuthCodeInvalidError(ApplicationError):
+    """The provider refused the pasted code (mistyped, expired or used); ``attempts_left`` 0: start again."""
+
+    code = "oauth_code_invalid"
+
+    def __init__(self, attempts_left: int) -> None:
+        super().__init__("The confirmation code is invalid or has expired.")
+        self.attempts_left = attempts_left
+
+    def extensions(self) -> dict[str, str]:
+        return {"attempts_left": str(self.attempts_left)}
+
+
+class OAuthConnectionFailedError(ConflictError):
+    """The code was accepted, the connection was not: ``code`` is the reason of the callback (for example
+    ``oauth_scope_missing`` or ``oauth_no_refresh_token``)."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__("The account was not connected.")
+        self.code = reason
+
+
+class OAuthCompletion(StrEnum):
+    REDIRECT = "redirect"  # the provider sends the browser to our callback
+    CODE = "code"  # the provider shows a code that the user pastes (ADR-040 §1a)
+
+
+@dataclass(frozen=True, slots=True)
+class OAuthStart:
+    authorization_url: str
+    completion: OAuthCompletion
+    state: str | None  # only for ``code``: sent back with the code; bound to this session server-side
 
 
 @dataclass(frozen=True, slots=True)
@@ -595,16 +639,20 @@ class StartOAuth:
         states: OAuthStateStore,
         providers: SourceProviders,
         redirect_uri: str | None,
+        clock: Clock,
     ) -> None:
         self._uow, self._states, self._providers, self._redirect_uri = uow, states, providers, redirect_uri
+        self._clock = clock
 
-    async def execute(self, context: SecurityContext, client: ClientInfo, source_id: UUID) -> str:
+    async def execute(self, context: SecurityContext, client: ClientInfo, source_id: UUID) -> OAuthStart:
         context.require(Permission.DATA_SOURCES_MANAGE)
         async with self._uow() as uow:
             source, _ = await _visible(uow, context, source_id, KbAccessLevel.MANAGE)
             _external(source)
             oauth = await _client(self._providers, source.type)
-            if self._redirect_uri is None:
+            by_code = oauth.code_redirect_uri is not None
+            redirect_uri = oauth.code_redirect_uri or self._redirect_uri
+            if redirect_uri is None:
                 raise ConnectorNotConfiguredError()
             state, verifier = new_state(), new_code_verifier()
             try:
@@ -615,6 +663,10 @@ class StartOAuth:
                         user_id=context.user_id,
                         session_id=context.session_id,
                         code_verifier=verifier,
+                        attempts_left=CODE_ATTEMPTS if by_code else 1,
+                        expires_at=(
+                            self._clock.now() + timedelta(seconds=STATE_TTL_SECONDS) if by_code else None
+                        ),
                     ),
                     ttl_seconds=STATE_TTL_SECONDS,
                 )
@@ -630,12 +682,15 @@ class StartOAuth:
                 )
             )
             await uow.commit()
-        return oauth.authorization_url(
+        url = oauth.authorization_url(
             state=state,
             code_challenge=code_challenge(verifier),
-            redirect_uri=self._redirect_uri,
+            redirect_uri=redirect_uri,
             device_id=device_id(verifier),
         )
+        if by_code:
+            return OAuthStart(url, OAuthCompletion.CODE, state)
+        return OAuthStart(url, OAuthCompletion.REDIRECT, None)
 
 
 @dataclass(frozen=True, slots=True)
@@ -688,7 +743,7 @@ class CompleteOAuth:
             pending = await self._states.take(state_key(params.state))
         except OAuthStateUnavailableError:
             return _ui_path(None, None, "failed", "oauth_unavailable")
-        if pending is None:
+        if pending is None or pending.expires_at is not None:  # a code start never ends here (ADR-040 §1a)
             return _ui_path(None, None, "failed", "oauth_state_invalid")
         kb_id: UUID | None = None
         try:
@@ -711,6 +766,71 @@ class CompleteOAuth:
             return _ui_path(kb_id, pending.data_source_id if kb_id else None, "failed", failure.reason)
         return _ui_path(kb_id, pending.data_source_id, "connected")
 
+    async def submit_code(
+        self, context: SecurityContext, client: ClientInfo, source_id: UUID, state: str, code: str
+    ) -> DataSourceView:
+        """``POST /data-sources/{id}/oauth/code`` (ADR-040 §1a): the code the provider showed to the user. The
+        pending start must be of this source, this session and this user; a refused code may be entered again
+        :data:`CODE_ATTEMPTS` times within the 10 minutes of the start."""
+        context.require(Permission.DATA_SOURCES_MANAGE)
+        if not plausible_state(state):
+            raise OAuthNotPendingError()
+        try:
+            pending = await self._states.take(state_key(state))
+        except OAuthStateUnavailableError:
+            raise OAuthStoreUnavailableError() from None
+        if pending is None or pending.expires_at is None:  # a redirect start waits for the callback
+            raise OAuthNotPendingError()
+        if (
+            pending.data_source_id != source_id
+            or pending.session_id != context.session_id
+            or pending.user_id != context.user_id
+        ):
+            await self._record_failure(context, client, pending, "oauth_session_mismatch")
+            raise OAuthNotPendingError()
+        typed = code.strip()
+        try:
+            await self._authorize(context, source_id)
+            if not typed or len(typed) > MAX_CODE_LENGTH:
+                raise _OAuthFailedError("oauth_code_invalid")
+            await self._connect(context, client, pending, SecretValue(typed))
+        except _OAuthFailedError as failure:
+            await self._record_failure(context, client, pending, failure.reason)
+            if failure.reason == "oauth_code_invalid":
+                raise OAuthCodeInvalidError(await self._keep_for_retry(state, pending)) from None
+            if failure.reason == "oauth_forbidden":
+                raise PermissionDeniedError(
+                    "You do not have permission to manage this data source."
+                ) from None
+            raise OAuthConnectionFailedError(failure.reason) from None
+        async with self._uow() as uow:
+            source, kb_id = await _visible(uow, context, source_id, KbAccessLevel.READ)
+            return DataSourceView(source, kb_id, await uow.source_credentials.get(source.id))
+
+    async def _keep_for_retry(self, state: str, pending: PendingAuthorization) -> int:
+        """Puts the start back with one try less, until its original end; returns the tries left."""
+        assert pending.expires_at is not None  # noqa: S101 - a code start
+        left = pending.attempts_left - 1
+        remaining = int((pending.expires_at - self._clock.now()).total_seconds())
+        if left <= 0 or remaining <= 0:
+            return 0
+        try:
+            await self._states.put(
+                state_key(state),
+                PendingAuthorization(
+                    data_source_id=pending.data_source_id,
+                    user_id=pending.user_id,
+                    session_id=pending.session_id,
+                    code_verifier=pending.code_verifier,
+                    attempts_left=left,
+                    expires_at=pending.expires_at,
+                ),
+                ttl_seconds=remaining,
+            )
+        except OAuthStateUnavailableError:
+            return 0
+        return left
+
     async def _authorize(self, context: SecurityContext, source_id: UUID) -> UUID:
         """The user must still be allowed to manage the source: rights may have changed since the start."""
         if not context.has_permission(Permission.DATA_SOURCES_MANAGE):
@@ -731,15 +851,18 @@ class CompleteOAuth:
             source = await uow.data_sources.get(pending.data_source_id)
         assert source is not None  # noqa: S101 - checked by _authorize
         oauth = await self._providers.oauth(source.type)
-        if oauth is None or self._redirect_uri is None:
+        redirect_uri = oauth.code_redirect_uri or self._redirect_uri if oauth is not None else None
+        if oauth is None or redirect_uri is None:
             raise _OAuthFailedError("oauth_not_configured")
         try:
             grant = await oauth.exchange_code(
                 code,
                 code_verifier=SecretValue(pending.code_verifier),
-                redirect_uri=self._redirect_uri,
+                redirect_uri=redirect_uri,
                 device_id=device_id(pending.code_verifier),
             )
+        except OAuthCodeRejectedError as exc:
+            raise _OAuthFailedError("oauth_code_invalid") from exc
         except ConnectorError as exc:
             raise _OAuthFailedError("oauth_exchange_failed") from exc
         if grant.refresh_token is None:

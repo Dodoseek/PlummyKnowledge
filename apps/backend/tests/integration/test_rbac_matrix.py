@@ -76,6 +76,7 @@ BODIES: dict[tuple[str, str], dict[str, Any]] = {
     ("POST", "/data-sources"): {"type": "google_drive", "name": "Matrix", "knowledge_base_id": MISSING},
     ("PATCH", "/data-sources/{source_id}"): {"name": "Matrix"},
     ("POST", "/data-sources/{source_id}/sync"): {},
+    ("POST", "/data-sources/{source_id}/oauth/code"): {"state": "s" * 43, "code": "1234567"},
     ("PUT", "/mail/settings"): {
         "host": "smtp.example.com",
         "security": "starttls",

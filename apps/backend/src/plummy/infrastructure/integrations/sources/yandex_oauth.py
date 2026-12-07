@@ -23,6 +23,7 @@ from plummy.application.sources.ports import (
     ConnectorError,
     ConnectorInvalidResponseError,
     ConnectorTransientError,
+    OAuthCodeRejectedError,
     OAuthExchangeError,
     OAuthGrant,
 )
@@ -48,6 +49,8 @@ DEVICE_NAME: Final = "PlummyKnowledge"
 _DEVICE_ID: Final = re.compile(r"[!-~]{6,50}")
 # The refresh token is no longer usable: expired, revoked, the password changed or the app was removed.
 _REVOKED_ERRORS: Final = frozenset({"invalid_grant", "unauthorized_client"})
+# The authorization code itself was refused (wrong, expired or already used).
+_CODE_ERRORS: Final = frozenset({"invalid_grant", "bad_verification_code"})
 _DEFAULT_EXPIRES: Final = 3600
 
 
@@ -80,6 +83,12 @@ class YandexOAuthClient:
     @property
     def required_scopes(self) -> tuple[str, ...]:
         return REQUESTED_SCOPES
+
+    @property
+    def code_redirect_uri(self) -> str | None:
+        """Yandex apps for API access cannot set their own redirect URI: Yandex shows the code on this page
+        and the user pastes it into the app (ADR-040 §1a)."""
+        return self._endpoints.code_url
 
     def has_required_scopes(self, granted: Sequence[str]) -> bool:
         normalized = {scope.strip().lower() for scope in granted}
@@ -130,8 +139,11 @@ class YandexOAuthClient:
 
     def _grant(self, response: httpx.Response, *, refreshing: bool) -> OAuthGrant:
         if response.status_code in (400, 401):
-            if self._error(response) in _REVOKED_ERRORS:
-                raise ConnectorAuthRevokedError() if refreshing else OAuthExchangeError("invalid_grant")
+            error = self._error(response)
+            if refreshing and error in _REVOKED_ERRORS:
+                raise ConnectorAuthRevokedError()
+            if not refreshing and error in _CODE_ERRORS:
+                raise OAuthCodeRejectedError()  # mistyped, expired or used: the user may enter it again
             raise OAuthExchangeError(f"status {response.status_code}")
         if response.status_code != 200:
             raise ConnectorTransientError(f"status {response.status_code}")
@@ -176,7 +188,7 @@ class YandexOAuthClient:
         redirect_uri: str,
         device_id: str | None = None,
     ) -> OAuthGrant:
-        del redirect_uri  # Yandex checks it against the app settings at the authorization step
+        del redirect_uri  # the code page of the app (ADR-040 §1a); Yandex does not take it here
         response = await self._post_form(
             self._endpoints.token_url,
             {

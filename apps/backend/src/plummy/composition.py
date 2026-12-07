@@ -281,6 +281,7 @@ from plummy.infrastructure.integrations.ai.factory import HttpProviderGateway
 from plummy.infrastructure.integrations.billing.gateway import HttpBillingGateway
 from plummy.infrastructure.integrations.releases.github import GitHubReleaseFeed
 from plummy.infrastructure.integrations.sources.factory import HttpSourceProviderFactory
+from plummy.infrastructure.integrations.sources.yandex_common import YandexEndpoints
 from plummy.infrastructure.mail.smtp import SmtpMailSenderFactory
 from plummy.infrastructure.parsing.isolated import IsolatedParser
 from plummy.infrastructure.parsing.text import PlainTextParser
@@ -977,6 +978,14 @@ def server_oauth_clients(settings: Settings) -> dict[DataSourceType, OAuthClient
     return clients
 
 
+def code_redirect_uris(settings: Settings) -> dict[DataSourceType, str]:
+    """Providers whose app shows the authorization code on its own page instead of redirecting to our
+    callback (Yandex apps for API access, ADR-040 §1a)."""
+    return {
+        DataSourceType.YANDEX_DISK: YandexEndpoints.from_config(load_config(settings).yandex_disk).code_url
+    }
+
+
 def source_providers(
     settings: Settings,
     uow: UnitOfWorkFactory,
@@ -1139,6 +1148,9 @@ def instance_settings_view(
         google_drive_configured=settings.google_drive_configured,
         microsoft_365_configured=settings.microsoft_365_configured,
         oauth_redirect_uri=settings.oauth_redirect_uri,
+        yandex_disk_redirect_uri=(
+            code_redirect_uris(settings)[DataSourceType.YANDEX_DISK] if settings.oauth_redirect_uri else None
+        ),
         password_login_enabled=settings.password_login_enabled,
         oidc=OidcSettingsView(
             enabled=settings.oidc_configured,
@@ -1211,7 +1223,9 @@ def build_resources(
     retrieve = RetrieveChunks(uow, gateway, vault, usage, limits=limits)
     generation_control = RedisGenerationControl(redis)
     providers = source_providers(settings, uow, vault, http, max_attempts=API_CONNECTOR_ATTEMPTS)
-    connector_settings = ConnectorSettingsService(uow, providers, settings.oauth_redirect_uri)
+    connector_settings = ConnectorSettingsService(
+        uow, providers, settings.oauth_redirect_uri, code_redirect_uris(settings)
+    )
     oauth_states = RedisOAuthStateStore(redis)
     redirect_uri = settings.oauth_redirect_uri
     chat_timeout = settings.chat_generation_timeout_seconds
@@ -1401,7 +1415,7 @@ def build_resources(
             update=UpdateDataSource(uow, clock, vault, providers, jobs),
             delete=DeleteDataSource(uow, jobs, clock, vault, providers),
             disconnect=DisconnectDataSource(uow, clock, vault, providers),
-            start_oauth=StartOAuth(uow, oauth_states, providers, redirect_uri),
+            start_oauth=StartOAuth(uow, oauth_states, providers, redirect_uri, clock),
             complete_oauth=CompleteOAuth(uow, clock, vault, oauth_states, providers, redirect_uri, jobs),
             validate=ValidateDataSource(uow, clock, vault, providers, limiter),
             browse=BrowseDataSource(uow, clock, vault, providers),

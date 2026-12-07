@@ -25,6 +25,7 @@ from plummy.api.v1.data_sources.schemas import (
     DataSourceListResponse,
     DataSourceResponse,
     DeletionResponse,
+    OAuthCodeRequest,
     OAuthStartResponse,
     SyncJobResponse,
     SyncRequest,
@@ -159,8 +160,22 @@ async def delete_data_source(
 async def start_oauth(
     source_id: UUID, request: Request, context: Manager, resources: ResourcesDep
 ) -> OAuthStartResponse:
-    url = await resources.sources.start_oauth.execute(context, client_info(request), source_id)
-    return OAuthStartResponse(authorization_url=url)
+    start = await resources.sources.start_oauth.execute(context, client_info(request), source_id)
+    return OAuthStartResponse(
+        authorization_url=start.authorization_url, completion=start.completion.value, state=start.state
+    )
+
+
+@router.post("/{source_id}/oauth/code", response_model=DataSourceResponse)
+async def submit_oauth_code(
+    source_id: UUID, body: OAuthCodeRequest, request: Request, context: Manager, resources: ResourcesDep
+) -> DataSourceResponse:
+    """The confirmation code the provider showed to the user (Yandex Disk, ADR-040 §1a): the same checks and
+    outcome as the callback, answered here instead of a redirect."""
+    view = await resources.sources.complete_oauth.submit_code(
+        context, client_info(request), source_id, body.state, body.code
+    )
+    return DataSourceResponse.build(view)
 
 
 @router.post("/{source_id}/disconnect", response_model=DataSourceResponse)

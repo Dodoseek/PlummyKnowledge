@@ -131,6 +131,16 @@ class UpdateDataSourceRequest(_Request):
 
 class OAuthStartResponse(BaseModel):
     authorization_url: str
+    completion: Literal["redirect", "code"] = Field(
+        description="redirect: the provider returns to the callback; code: the provider shows a confirmation "
+        "code that the user sends to POST /data-sources/{id}/oauth/code (Yandex Disk, ADR-040)."
+    )
+    state: str | None = Field(description="Only for completion = code: send it back with the code.")
+
+
+class OAuthCodeRequest(_Request):
+    state: str = Field(min_length=1, max_length=128)
+    code: str = Field(min_length=1, max_length=2048)
 
 
 class DeletionResponse(BaseModel):

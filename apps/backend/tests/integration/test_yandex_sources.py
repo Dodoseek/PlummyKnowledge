@@ -13,18 +13,22 @@ import logging
 import re
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
 import httpx
 import pytest
+from redis import Redis
 
+from plummy.application.sources.oauth import state_key
 from plummy.application.sources.sync import SyncRunOutcome, SyncRunResult
 from plummy.infrastructure.integrations.sources.yandex_disk import path_ref
+from plummy.infrastructure.redis.oauth_state import KEY_PREFIX
 from tests.fake_http import FakeHttpServer, Reply, serve
 from tests.fake_yandex import CLIENT_ID, CLIENT_SECRET, FakeYandex, connector_config
-from tests.integration.harness import ADMIN_PASSWORD, Harness, running_auth_app
+from tests.integration.harness import ADMIN_EMAIL, ADMIN_PASSWORD, Harness, running_auth_app
 from tests.integration.rbac import active_user, login, setup_admin_client
 from tests.integration.test_data_sources_api import callback, outcome, problem
 from tests.integration.test_source_sync import (
@@ -115,16 +119,34 @@ async def create_source(env: Env, **extra: Any) -> dict[str, Any]:
     return created
 
 
-async def start(env: Env, source_id: str) -> str:
-    response = await env.admin.post(f"{URL}/{source_id}/oauth/start")
+async def start(env: Env, source_id: str, client: httpx.AsyncClient | None = None) -> str:
+    """Starts connecting: Yandex shows the code on its own page, so the start says ``code`` (ADR-040 §1a)."""
+    response = await (client or env.admin).post(f"{URL}/{source_id}/oauth/start")
     assert response.status_code == 200, response.text
-    url: str = response.json()["authorization_url"]
+    body = response.json()
+    assert body["completion"] == "code"
+    url: str = body["authorization_url"]
+    assert body["state"] == parse_qs(urlsplit(url).query)["state"][0]
     return url
 
 
+async def submit(
+    env: Env, source_id: str, state: str, code: str, client: httpx.AsyncClient | None = None
+) -> httpx.Response:
+    return await (client or env.admin).post(
+        f"{URL}/{source_id}/oauth/code", json={"state": state, "code": code}
+    )
+
+
 async def connect(env: Env, source_id: str) -> dict[str, str]:
+    """The user opens the consent page, copies the code Yandex shows and pastes it into the source card."""
     code, state = env.yandex.authorize(await start(env, source_id))
-    return outcome(await callback(env.admin, state=state, code=code))
+    response = await submit(env, source_id, state, code)
+    if response.status_code == 200:
+        assert response.json()["credentials"]["status"] == "valid"
+        return {"oauth": "connected"}
+    assert response.status_code == 409, response.text
+    return {"reason": response.json()["code"]}
 
 
 async def connected_source(env: Env, folder: str | None = None) -> str:
@@ -151,10 +173,12 @@ async def test_the_settings_page_lists_yandex_and_the_client_is_write_only(env: 
     )
     assert view["client_secret_configured"] is True
     settings = await env.admin.get("/api/v1/system/settings")
-    assert settings.json()["connectors"]["yandex_disk"] == {
-        "configured": True,
-        "redirect_uri": env.harness.settings.oauth_redirect_uri,
-    }
+    # API-access apps of Yandex have a fixed redirect to Yandex's own code page (ADR-040 §1a).
+    code_page = f"http://127.0.0.1:{env.server.port}/verification_code"
+    assert view["redirect_uri"] == code_page
+    assert settings.json()["connectors"]["yandex_disk"] == {"configured": True, "redirect_uri": code_page}
+    google = settings.json()["connectors"]["google_drive"]
+    assert google["redirect_uri"] in (None, env.harness.settings.oauth_redirect_uri)
     assert CLIENT_SECRET not in settings.text
     with_tenant = await env.admin.put("/api/v1/connectors/yandex_disk", json=CLIENT | {"tenant_id": "x"})
     assert problem(with_tenant, 422, "validation_error")["errors"][0]["code"] == "tenant_not_allowed"
@@ -181,15 +205,17 @@ async def test_connect_stores_an_encrypted_device_token(env: Env) -> None:
     assert url.startswith(f"http://127.0.0.1:{env.server.port}/authorize?")
     assert query["client_id"] == CLIENT_ID
     assert query["scope"].split() == ["cloud_api:disk.read", "cloud_api:disk.info"]
-    assert query["redirect_uri"] == env.harness.settings.oauth_redirect_uri
+    assert query["redirect_uri"] == f"http://127.0.0.1:{env.server.port}/verification_code"
     assert re.fullmatch(r"[0-9a-f]{32}", query["device_id"])  # revocable at Yandex, one per connection
     assert parse_qs(urlsplit(await start(env, source["id"])).query)["device_id"][0] != query["device_id"]
     assert query["code_challenge_method"] == "S256"
     assert query["force_confirm"] == "yes"
 
     code, state = env.yandex.authorize(url)
-    result = outcome(await callback(env.admin, state=state, code=code))
-    assert result == {"path": f"/knowledge-bases/{env.kb_id}", "source": source["id"], "oauth": "connected"}
+    response = await submit(env, source["id"], state, f"  {code}\n")  # pasted with spaces around it
+    assert response.status_code == 200, response.text
+    assert response.json()["credentials"]["status"] == "valid"
+    assert env.yandex.token_requests[0]["code"] == code
     shown = (await env.admin.get(f"{URL}/{source['id']}")).json()
     assert shown["credentials"]["granted_scopes"] == ["cloud_api:disk.info", "cloud_api:disk.read"]
     assert shown["credentials"]["account_label"] == "Disk Bot <disk-bot>"
@@ -210,6 +236,114 @@ async def test_connect_stores_an_encrypted_device_token(env: Env) -> None:
     rendered = json.dumps(shown) + audit
     assert not [value for value in secrets_seen if value in rendered]
     assert "disk-bot" not in audit
+
+
+async def test_a_mistyped_code_may_be_entered_again_five_times(env: Env) -> None:
+    source = await create_source(env)
+    code, state = env.yandex.authorize(await start(env, source["id"]))
+    for left in ("4", "3"):
+        body = problem(await submit(env, source["id"], state, "0000000"), 422, "oauth_code_invalid")
+        assert body["attempts_left"] == left
+    blank = problem(await submit(env, source["id"], state, "   "), 422, "oauth_code_invalid")
+    assert blank["attempts_left"] == "2"  # never sent to Yandex
+    assert len(env.yandex.token_requests) == 2
+    response = await submit(env, source["id"], state, code)
+    assert response.status_code == 200, response.text
+    assert response.json()["credentials"]["status"] == "valid"
+    # The start is used up: the same code or state does not connect anything again.
+    problem(await submit(env, source["id"], state, code), 409, "oauth_not_pending")
+    failures = await env.harness.sql(
+        "SELECT details->>'reason' FROM audit_logs WHERE action = 'data_source.oauth.failed'"
+    )
+    assert failures == [("oauth_code_invalid",)] * 3
+    audit = json.dumps(await env.harness.sql("SELECT details::text FROM audit_logs"), default=str)
+    assert code not in audit
+    assert "0000000" not in audit
+
+
+async def test_after_five_wrong_codes_the_start_is_gone(env: Env) -> None:
+    source = await create_source(env)
+    code, state = env.yandex.authorize(await start(env, source["id"]))
+    for left in ("4", "3", "2", "1", "0"):
+        body = problem(await submit(env, source["id"], state, f"9{left}99999"), 422, "oauth_code_invalid")
+        assert body["attempts_left"] == left
+    problem(await submit(env, source["id"], state, code), 409, "oauth_not_pending")
+    assert await env.harness.sql("SELECT count(*) FROM data_source_credentials") == [(0,)]
+
+
+async def test_an_expired_start_takes_no_code(env: Env) -> None:
+    source = await create_source(env)
+    code, state = env.yandex.authorize(await start(env, source["id"]))
+    redis = Redis.from_url(env.harness.settings.redis_url.get_secret_value())
+    try:  # ten minutes later: the start ends whatever the Redis TTL says
+        key = KEY_PREFIX + state_key(state)
+        entry = json.loads(redis.get(key) or b"{}")
+        assert entry["attempts_left"] == 5
+        entry["expires_at"] = (datetime.now(UTC) - timedelta(seconds=1)).isoformat()
+        redis.set(key, json.dumps(entry), keepttl=True)
+    finally:
+        redis.close()
+    body = problem(await submit(env, source["id"], state, "1234567"), 422, "oauth_code_invalid")
+    assert body["attempts_left"] == "0"
+    problem(await submit(env, source["id"], state, code), 409, "oauth_not_pending")
+
+
+async def test_a_code_of_another_session_source_or_user_is_refused(env: Env) -> None:
+    first = await create_source(env)
+    other = await create_source(env, name="Other Disk")
+    code, state = env.yandex.authorize(await start(env, first["id"]))
+    # Another source: the start is burnt, it does not wait to be guessed further.
+    problem(await submit(env, other["id"], state, code), 409, "oauth_not_pending")
+    problem(await submit(env, first["id"], state, code), 409, "oauth_not_pending")
+
+    code, state = env.yandex.authorize(await start(env, first["id"]))
+    async with env.harness.new_client() as second:  # the same administrator, another session
+        assert (await login(second, ADMIN_EMAIL)).status_code == 200
+        problem(await submit(env, first["id"], state, code, second), 409, "oauth_not_pending")
+    problem(await submit(env, first["id"], state, code), 409, "oauth_not_pending")
+
+    await active_user(env.harness, env.admin, "member@example.com", ["member"])
+    code, state = env.yandex.authorize(await start(env, first["id"]))
+    async with env.harness.new_client() as member:
+        assert (await login(member, "member@example.com")).status_code == 200
+        # Without data_sources.manage the route refuses before it reads the start.
+        problem(await submit(env, first["id"], state, code, member), 403, "permission_denied")
+    response = await submit(env, first["id"], state, code)  # still waiting for its own session
+    assert response.status_code == 200, response.text
+
+    reasons = await env.harness.sql(
+        "SELECT details->>'reason' FROM audit_logs WHERE action = 'data_source.oauth.failed'"
+    )
+    assert reasons == [("oauth_session_mismatch",)] * 2
+    assert len(env.yandex.token_requests) == 1  # no foreign attempt reached Yandex
+
+
+async def test_a_code_start_never_completes_through_the_callback(env: Env) -> None:
+    source = await create_source(env)
+    code, state = env.yandex.authorize(await start(env, source["id"]))
+    result = outcome(await callback(env.admin, state=state, code=code))
+    assert (result["oauth"], result["reason"]) == ("failed", "oauth_state_invalid")
+    problem(await submit(env, source["id"], state, code), 409, "oauth_not_pending")
+    assert env.yandex.token_requests == []
+
+
+async def test_malformed_code_requests_are_rejected(env: Env) -> None:
+    source = await create_source(env)
+    code, state = env.yandex.authorize(await start(env, source["id"]))
+    for body in ({"state": state}, {"code": code}, {"state": state, "code": ""}, {"state": "", "code": code}):
+        response = await env.admin.post(f"{URL}/{source['id']}/oauth/code", json=body)
+        problem(response, 422, "validation_error")
+    too_long = await submit(env, source["id"], state, "x" * 2049)
+    problem(too_long, 422, "validation_error")
+    problem(await submit(env, source["id"], "short", code), 409, "oauth_not_pending")
+    problem(await submit(env, source["id"], "x" * 64, code), 409, "oauth_not_pending")
+    async with env.harness.new_client() as anonymous:
+        problem(await submit(env, source["id"], state, code, anonymous), 401, "unauthenticated")
+    # None of the above took the start; a code sent to an unknown source does, like any foreign source.
+    missing = await submit(env, "00000000-0000-0000-0000-000000000000", state, code)
+    problem(missing, 409, "oauth_not_pending")
+    problem(await submit(env, source["id"], state, code), 409, "oauth_not_pending")
+    assert env.yandex.token_requests == []
 
 
 async def test_missing_disk_read_is_refused_and_the_token_revoked(env: Env) -> None:

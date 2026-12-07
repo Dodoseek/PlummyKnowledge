@@ -144,8 +144,8 @@ redirect URI и PKCE и Drive v3 с фиксированным деревом; b
 Фазы 10 рядом работает `fake-microsoft` (`deploy/e2e/fake_microsoft.py`, только stdlib): Entra ID одного tenant
 (PKCE, client secret, ротация refresh token) и Microsoft Graph с сайтом, библиотекой и delta; backend и worker
 получают `MICROSOFT_OAUTH_*` фейка и адреса из секции `[connectors.microsoft_365]`. Рядом работает `fake-yandex`
-(`deploy/e2e/fake_yandex.py`, только stdlib, [ADR-040](adr/0040-yandex-disk-connector.md)): Yandex ID с PKCE, `device_id` и
-отзывом устройства и Disk REST API с фиксированной папкой; клиента фейка тест вводит на `/admin/connectors`, адреса —
+(`deploy/e2e/fake_yandex.py`, только stdlib, [ADR-040](adr/0040-yandex-disk-connector.md)): Yandex ID с PKCE, `device_id`,
+страницей кода (`/verification_code`, его вставляет тест) и отзывом устройства и Disk REST API с фиксированной папкой; клиента фейка тест вводит на `/admin/connectors`, адреса —
 из секции `[connectors.yandex_disk]`. С Фазы 14 там же работает
 `fake-oidc` (`deploy/e2e/fake_oidc.py`, только stdlib): OpenID Connect provider входа с discovery, JWKS и ID token
 `RS256` (ключ генерируется при старте), PKCE и client secret; backend получает `OIDC_*` фейка (`link_only`), запись
@@ -556,8 +556,11 @@ Client secret Entra имеет срок действия: продлите ег�
 
 ### 7.5a Яндекс Диск ([ADR-040](adr/0040-yandex-disk-connector.md))
 
-1. На <https://oauth.yandex.ru> под учётной записью организации создать приложение типа **«Для доступа к API»**,
-   платформа **«Веб-сервисы»**, Redirect URI ровно `<PUBLIC_URL>/api/v1/data-sources/oauth/callback`.
+1. На <https://oauth.yandex.ru> под учётной записью организации создать приложение типа **«Для доступа к API или
+   отладки»**. Redirect URI такого приложения Яндекс задаёт сам — `https://oauth.yandex.ru/verification_code`, его
+   нельзя изменить и вводить ничего не нужно: после согласия Яндекс показывает код подтверждения, который
+   пользователь вставляет в карточку источника (ADR-040 §1a). Приложения «Для авторизации пользователей» прав Диска
+   не получают.
 2. В доступах к данным выбрать Яндекс Диск REST API: **«Чтение всего Диска»** (`cloud_api:disk.read`) и **«Доступ к
    информации о Диске»** (`cloud_api:disk.info`).
 3. Ввести ClientID и Client secret в «Настройки → Внешние источники» (`/admin/connectors`, право

@@ -4743,15 +4743,61 @@
         "title": "NotificationResponse",
         "type": "object"
       },
+      "OAuthCodeRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "maxLength": 2048,
+            "minLength": 1,
+            "title": "Code",
+            "type": "string"
+          },
+          "state": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "code"
+        ],
+        "title": "OAuthCodeRequest",
+        "type": "object"
+      },
       "OAuthStartResponse": {
         "properties": {
           "authorization_url": {
             "title": "Authorization Url",
             "type": "string"
+          },
+          "completion": {
+            "description": "redirect: the provider returns to the callback; code: the provider shows a confirmation code that the user sends to POST /data-sources/{id}/oauth/code (Yandex Disk, ADR-040).",
+            "enum": [
+              "redirect",
+              "code"
+            ],
+            "title": "Completion",
+            "type": "string"
+          },
+          "state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only for completion = code: send it back with the code.",
+            "title": "State"
           }
         },
         "required": [
-          "authorization_url"
+          "authorization_url",
+          "completion",
+          "state"
         ],
         "title": "OAuthStartResponse",
         "type": "object"
@@ -11038,6 +11084,60 @@
           }
         },
         "summary": "Disconnect Data Source",
+        "tags": [
+          "data-sources"
+        ]
+      }
+    },
+    "/api/v1/data-sources/{source_id}/oauth/code": {
+      "post": {
+        "description": "The confirmation code the provider showed to the user (Yandex Disk, ADR-040 §1a): the same checks and\noutcome as the callback, answered here instead of a redirect.",
+        "operationId": "submit_oauth_code_api_v1_data_sources__source_id__oauth_code_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "source_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Source Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OAuthCodeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataSourceResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Submit Oauth Code",
         "tags": [
           "data-sources"
         ]

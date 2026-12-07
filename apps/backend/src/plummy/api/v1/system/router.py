@@ -139,7 +139,7 @@ async def get_instance_settings(context: Reader, resources: ResourcesDep) -> Ins
                 configured=view.microsoft_365_configured, redirect_uri=view.oauth_redirect_uri
             ),
             yandex_disk=ConnectorSettings(
-                configured=view.yandex_disk_configured, redirect_uri=view.oauth_redirect_uri
+                configured=view.yandex_disk_configured, redirect_uri=view.yandex_disk_redirect_uri
             ),
         ),
         auth=_auth(view),

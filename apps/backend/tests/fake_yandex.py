@@ -339,5 +339,6 @@ auth_url = "{base}/authorize"
 token_url = "{base}/token"
 revoke_url = "{base}/revoke_token"
 api_url = "{base}/v1/disk"
+code_url = "{base}/verification_code"
 download_hosts = []
 """

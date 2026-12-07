@@ -23,6 +23,7 @@ from plummy.application.sources.ports import (
     ConnectorQuotaExceededError,
     ConnectorRateLimitedError,
     ConnectorTransientError,
+    OAuthCodeRejectedError,
     OAuthExchangeError,
 )
 from plummy.composition import load_config
@@ -62,6 +63,7 @@ def test_connector_section_is_parsed() -> None:
     endpoints = YandexEndpoints.from_config(config.yandex_disk)
     assert endpoints.api_url == "http://127.0.0.1:8080/v1/disk"
     assert endpoints.revoke_url == "http://127.0.0.1:8080/revoke_token"
+    assert endpoints.code_url == "http://127.0.0.1:8080/verification_code"
     assert endpoints.link_hosts == frozenset()
     assert endpoints.links_at_api_origin
 
@@ -72,7 +74,7 @@ def test_connector_section_is_parsed() -> None:
         ('[connectors.yandex_disk]\nauth_url = "http://x/a"\n', "must have exactly"),
         (
             '[connectors.yandex_disk]\nauth_url = "x"\ntoken_url = "http://x/t"\nrevoke_url = "http://x/r"\n'
-            'api_url = "http://x/v1/disk"\ndownload_hosts = []\n',
+            'api_url = "http://x/v1/disk"\ncode_url = "http://x/c"\ndownload_hosts = []\n',
             "not a valid",
         ),
         ("[connectors.dropbox]\n", "may contain only"),
@@ -100,6 +102,7 @@ def test_the_real_endpoints_are_fixed() -> None:
     assert endpoints.token_url == "https://oauth.yandex.ru/token"
     assert endpoints.revoke_url == "https://oauth.yandex.ru/revoke_token"
     assert endpoints.api_url == "https://cloud-api.yandex.net/v1/disk"
+    assert endpoints.code_url == "https://oauth.yandex.ru/verification_code"
     assert endpoints.redirects.allows_host("s123vla.storage.yandex.net")
     assert not endpoints.redirects.allows_host("evil.example")
 
@@ -351,7 +354,7 @@ async def test_a_dead_refresh_token_means_revoked() -> None:
     await _with_fake(yandex, body)
 
 
-async def test_wrong_verifier_reused_code_and_other_device_are_exchange_errors() -> None:
+async def test_wrong_verifier_reused_code_and_other_device_are_refused_codes() -> None:
     yandex = FakeYandex()
     verifier = new_code_verifier()
 
@@ -363,12 +366,12 @@ async def test_wrong_verifier_reused_code_and_other_device_are_exchange_errors()
             device_id="dev-1234",
         )
         code, _ = yandex.authorize(url)
-        with pytest.raises(OAuthExchangeError):
+        with pytest.raises(OAuthCodeRejectedError):
             await client.exchange_code(
                 SecretValue(code), code_verifier=SecretValue(new_code_verifier()), redirect_uri=REDIRECT
             )
         code, _ = yandex.authorize(url)
-        with pytest.raises(OAuthExchangeError):
+        with pytest.raises(OAuthCodeRejectedError):
             await client.exchange_code(
                 SecretValue(code),
                 code_verifier=SecretValue(verifier),
@@ -382,7 +385,7 @@ async def test_wrong_verifier_reused_code_and_other_device_are_exchange_errors()
             redirect_uri=REDIRECT,
             device_id="dev-1234",
         )
-        with pytest.raises(OAuthExchangeError):
+        with pytest.raises(OAuthCodeRejectedError):
             await client.exchange_code(
                 SecretValue(code),
                 code_verifier=SecretValue(verifier),
@@ -399,7 +402,8 @@ async def test_wrong_verifier_reused_code_and_other_device_are_exchange_errors()
         (Reply.json({"error": "server_error"}, status=503), ConnectorTransientError),
         (Reply.json({"error": "invalid_request"}, status=400), OAuthExchangeError),
         (Reply.json({"error": "invalid_client"}, status=401), OAuthExchangeError),
-        (Reply.json({"error": "bad_verification_code"}, status=400), OAuthExchangeError),
+        (Reply.json({"error": "bad_verification_code"}, status=400), OAuthCodeRejectedError),
+        (Reply.json({"error": "invalid_grant"}, status=400), OAuthCodeRejectedError),
         (Reply(200, {"Content-Type": "application/json"}, b"not json"), ConnectorInvalidResponseError),
         (Reply.json({"token_type": "bearer"}), ConnectorInvalidResponseError),
         (Reply.json({"access_token": "a" * 5000}), ConnectorInvalidResponseError),
@@ -410,10 +414,11 @@ async def test_wrong_verifier_reused_code_and_other_device_are_exchange_errors()
 async def test_token_endpoint_answers_are_typed(reply: Reply, error: type[Exception]) -> None:
     async with serve(lambda _request: reply) as server:
         adapter = _Adapter(server.port)
-        with pytest.raises(error):
+        with pytest.raises(error) as raised:
             await adapter.client.exchange_code(
                 SecretValue("1234567"), code_verifier=SecretValue("v" * 43), redirect_uri=REDIRECT
             )
+        assert raised.type is error  # only a refused code may be entered again
         await adapter.http.aclose()
 
 

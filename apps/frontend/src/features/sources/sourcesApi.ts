@@ -63,6 +63,16 @@ export interface SyncJob {
   finished_at: string | null;
 }
 
+/**
+ * How connecting ends: `redirect` — the provider sends the browser back to the callback; `code` — it shows a
+ * confirmation code that the user pastes into the source card together with `state` (Yandex, ADR-040 §1a).
+ */
+export interface OAuthStart {
+  authorization_url: string;
+  completion: 'redirect' | 'code';
+  state: string | null;
+}
+
 export interface Validation {
   status: 'ok' | 'failed';
   checked_at: string;
@@ -120,8 +130,17 @@ export const sourcesApi = baseApi.injectEndpoints({
       query: ({ id }) => ({ url: sourcePath(id), method: 'DELETE' }),
       invalidatesTags: (_result, _error, { kbId }) => [...syncedTags(kbId), KNOWLEDGE_BASES_TAG],
     }),
-    startOAuth: build.mutation<{ authorization_url: string }, string>({
+    startOAuth: build.mutation<OAuthStart, string>({
       query: (id) => ({ url: `${sourcePath(id)}/oauth/start`, method: 'POST' }),
+    }),
+    // ADR-040 §1a: the code the provider showed on its own page; the server checks it against the start.
+    submitOAuthCode: build.mutation<DataSource, SourceRef & { state: string; code: string }>({
+      query: ({ id, state, code }) => ({
+        url: `${sourcePath(id)}/oauth/code`,
+        method: 'POST',
+        body: { state, code },
+      }),
+      invalidatesTags: (_result, _error, { kbId }) => [listTag(kbId)],
     }),
     disconnectSource: build.mutation<DataSource, SourceRef>({
       query: ({ id }) => ({ url: `${sourcePath(id)}/disconnect`, method: 'POST' }),
@@ -153,6 +172,7 @@ export const {
   useUpdateSourceMutation,
   useDeleteSourceMutation,
   useStartOAuthMutation,
+  useSubmitOAuthCodeMutation,
   useDisconnectSourceMutation,
   useValidateSourceMutation,
   useBrowseSourceQuery,

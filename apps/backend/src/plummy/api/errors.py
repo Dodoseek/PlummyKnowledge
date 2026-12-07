@@ -36,6 +36,7 @@ from plummy.application.errors import (
     UpstreamTimeoutError,
     UsageLimitReachedError,
 )
+from plummy.application.sources.use_cases import OAuthCodeInvalidError
 from plummy.infrastructure.db.errors import DATABASE_UNAVAILABLE_ERRORS
 
 logger = logging.getLogger(__name__)
@@ -150,6 +151,7 @@ _APPLICATION_STATUS: tuple[tuple[type[ApplicationError], int], ...] = (
     (PayloadTooLargeError, 413),
     (UnsupportedMediaTypeError, 415),
     (InvalidInputError, 422),
+    (OAuthCodeInvalidError, 422),
     (RateLimitedError, 429),
     (UsageLimitReachedError, 429),
     (ServiceUnavailableError, 503),

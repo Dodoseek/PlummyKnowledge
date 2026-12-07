@@ -157,6 +157,7 @@ ROUTES: dict[tuple[str, str], Rule] = {
     ("PATCH", "/data-sources/{source_id}"): perm(P.DATA_SOURCES_MANAGE),
     ("DELETE", "/data-sources/{source_id}"): perm(P.DATA_SOURCES_MANAGE),
     ("POST", "/data-sources/{source_id}/oauth/start"): perm(P.DATA_SOURCES_MANAGE),
+    ("POST", "/data-sources/{source_id}/oauth/code"): perm(P.DATA_SOURCES_MANAGE),
     ("POST", "/data-sources/{source_id}/disconnect"): perm(P.DATA_SOURCES_MANAGE),
     ("POST", "/data-sources/{source_id}/sync"): perm(P.DATA_SOURCES_SYNC),
     ("POST", "/data-sources/{source_id}/validate"): perm(P.DATA_SOURCES_MANAGE),

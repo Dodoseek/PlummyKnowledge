@@ -62,6 +62,10 @@ class GoogleOAuthClient:
         return DataSourceType.GOOGLE_DRIVE
 
     @property
+    def code_redirect_uri(self) -> str | None:
+        return None  # the provider redirects to our callback
+
+    @property
     def required_scopes(self) -> tuple[str, ...]:
         return (DRIVE_READONLY_SCOPE,)
 

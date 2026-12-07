@@ -47,6 +47,8 @@ class YandexEndpoints:
     token_url: str = "https://oauth.yandex.ru/token"  # noqa: S105 - an endpoint, not a secret
     revoke_url: str = "https://oauth.yandex.ru/revoke_token"
     api_url: str = "https://cloud-api.yandex.net/v1/disk"
+    # The fixed redirect URI of Yandex apps for API access: Yandex shows the code there (ADR-040 §1a).
+    code_url: str = "https://oauth.yandex.ru/verification_code"
     link_hosts: frozenset[str] = LINK_HOSTS
     download_hosts: frozenset[str] = STORAGE_HOSTS
     # Test environments only (CONFIG_FILE outside production): links may point at the origin of ``api_url``.
@@ -61,6 +63,7 @@ class YandexEndpoints:
             token_url=override.token_url,
             revoke_url=override.revoke_url,
             api_url=override.api_url.rstrip("/"),
+            code_url=override.code_url,
             link_hosts=frozenset(),
             download_hosts=override.download_hosts,
             links_at_api_origin=True,

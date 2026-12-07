@@ -2,7 +2,8 @@
 
 - **Status:** Accepted
 - **Date:** 2026-12-07 (утверждено владельцем проекта вместе с планом: настройка только в интерфейсе, отзыв через
-  `device_id`, интервал синхронизации по умолчанию 60 минут)
+  `device_id`, интервал синхронизации по умолчанию 60 минут); поправка §1a (ввод кода вместо callback) утверждена
+  владельцем 2026-12-07
 
 ## Context
 
@@ -28,9 +29,8 @@ Authorization Code + PKCE с одноразовым `state`, refresh token в va
 
 ### 1. OAuth Yandex ID
 
-- Поток — Authorization Code + PKCE (S256), как ADR-020 §1: тот же `state` в Redis, сверка сессии и прав в
-  callback, redirect URI `PUBLIC_URL/api/v1/data-sources/oauth/callback`. `force_confirm=yes` — администратор явно
-  выбирает учётную запись.
+- Поток — Authorization Code + PKCE (S256), как ADR-020 §1: тот же `state` в Redis, сверка сессии и прав. Завершение —
+  вводом кода (§1a), не через callback. `force_confirm=yes` — администратор явно выбирает учётную запись.
 - Scopes: `cloud_api:disk.read` (обязательный) и `cloud_api:disk.info` (метка учётной записи и `revision`). Поле
   `scope` ответа token endpoint приходит, только если выдано меньше прав, чем запрошено: без него выданными
   считаются запрошенные. Нет `cloud_api:disk.read` — отказ `oauth_scope_missing` (полученный токен отзывается);
@@ -38,6 +38,43 @@ Authorization Code + PKCE с одноразовым `state`, refresh token в va
 - Метка учётной записи — `user.display_name` и `user.login` из `GET /v1/disk` («Имя <login>»).
 - Каждое обновление возвращает новый refresh token — он сохраняется в vault. `invalid_grant` и
   `unauthorized_client` при обновлении → credentials `revoked`, `connector_auth_revoked`.
+
+### 1a. Код подтверждения вместо callback (поправка)
+
+Права Диска (`cloud_api:disk.*`) выдаются только приложениям типа **«Для доступа к API или отладки»**; у приложений
+«Для авторизации пользователей» их нет. Redirect URI приложения для API Яндекс фиксирует сам —
+`https://oauth.yandex.ru/verification_code` («Нельзя изменить»): после согласия браузер остаётся у Яндекса, и тот
+показывает код подтверждения. Поэтому:
+
+- `OAuthClient.code_redirect_uri` — адрес страницы кода (у Яндекса; Google и Microsoft — `None`). `oauth/start`
+  отвечает `completion: "code"` и `state` (для `redirect` — `null`); `redirect_uri` authorize — страница кода.
+  Адрес — в коде, `code_url` в `[connectors.yandex_disk]` — только вне production (тесты).
+- `POST /data-sources/{id}/oauth/code {state, code}` (`data_sources.manage`) завершает подключение теми же проверками,
+  что callback: `state` одноразовый (GETDEL) и должен принадлежать этому источнику, этой сессии и этому пользователю;
+  права и доступ к KB проверяются снова; `code_verifier` и `device_id` не покидают сервер. Обмен кода — тот же
+  `_connect` (scopes, refresh token, vault, отзыв прежнего подключения, audit `data_source.connected`).
+- Опечатка: `invalid_grant`/`bad_verification_code` token endpoint (или пустой код) → `422 oauth_code_invalid` с
+  `attempts_left`; запись `state` возвращается в Redis с попыткой меньше и **остатком** исходного TTL. Всего 5
+  попыток за 10 минут после старта (`expires_at` в записи), затем старт сгорает. Иные отказы — `409` с кодом причины
+  callback (`oauth_scope_missing`, `oauth_no_refresh_token`, `oauth_exchange_failed`, …), старт сгорает.
+- Нет старта, истёк, использован, старт `redirect`, чужие сессия/пользователь/источник → `409 oauth_not_pending`;
+  несовпадение сжигает старт и пишет audit `oauth_session_mismatch`. Callback старт с кодом не завершает
+  (`oauth_state_invalid`).
+- `connectors.yandex_disk.redirect_uri` в `/system/settings` и `/connectors` — страница кода (без `PUBLIC_URL` —
+  `null`): ровно то, что Яндекс показывает в форме приложения.
+- UI открывает `authorization_url` в новой вкладке (`noopener`), карточка источника показывает поле «Код
+  подтверждения», ссылку открыть страницу снова и число оставшихся попыток.
+
+Риски: пользователь может вставить **чужой** код (социальная инженерия, аналог login CSRF) — код выдан под чужой
+PKCE `code_challenge` и другой `device_id`, обмен отклоняется; после подключения UI показывает учётную запись и
+права. Подбор кода ограничен 5 попытками на старт и правом `data_sources.manage`; коды не логируются. Работа PKCE
+вместе со страницей `verification_code` на настоящем Яндексе в тестах не проверяется (только фейк) — её нужно
+подтвердить при первом подключении.
+
+Отклонённые варианты: приложение «Для авторизации пользователей» с нашим callback (нет прав Диска); ввод
+OAuth-токена вместо кода (`response_type=token` — токен прошёл бы через буфер обмена и браузер, без refresh
+token); device flow Яндекса (`/device/code`) — пользователь вводит код уже на стороне Яндекса, но сервер должен
+опрашивать token endpoint, пока тот не подтвердит, а выигрыш для пользователя тот же.
 
 ### 2. Отзыв через `device_id`
 
@@ -104,15 +141,17 @@ Downgrade отказывает, если такие строки есть.
 ### 8. Интерфейс
 
 Карточка Яндекс Диска на `/admin/connectors` с шагами создания приложения на oauth.yandex.ru (тип «Для доступа к
-API», платформа «Веб-сервисы», Redirect URI, права Диска); выбор провайдера «Yandex Disk» при создании источника;
+API или отладки», Redirect URI задаёт Яндекс — страница кода, права Диска); поле «Код подтверждения» в карточке
+источника (§1a); выбор провайдера «Yandex Disk» при создании источника;
 тексты учётной записи, корня picker'а, широты токена и ошибок по провайдеру (en, ru).
 
 ### 9. Тестирование без живого Яндекса
 
 - Unit и integration: `tests/fake_yandex.py` на loopback за `SafeHttpClient` (секрет клиента, одноразовые коды,
-  PKCE, `device_id`, замена refresh token, отзыв устройства), настоящие PostgreSQL и Redis.
-- E2E: stdlib-сервер `deploy/e2e/fake_yandex.py`, клиент вводится в браузере на `/admin/connectors`
-  (`apps/e2e/tests/yandex.spec.ts`).
+  PKCE, `device_id`, замена refresh token, отзыв устройства), настоящие PostgreSQL и Redis; ввод кода — опечатки,
+  исчерпанные попытки, истёкший старт, чужие сессия, пользователь и источник, callback со стартом кода.
+- E2E: stdlib-сервер `deploy/e2e/fake_yandex.py` со страницей кода `/verification_code`, клиент вводится в браузере
+  на `/admin/connectors`, код читается из новой вкладки и вставляется в карточку (`apps/e2e/tests/yandex.spec.ts`).
 
 ## Alternatives
 
@@ -129,13 +168,16 @@ API», платформа «Веб-сервисы», Redirect URI, права Д
 ## Consequences
 
 - Новый тип источника `yandex_disk` и миграция `0033`; `connector_settings` принимает `yandex_disk`.
-- Порт OAuth получает `device_id`, `RemoteItem` — `locator`, `ConnectorTransport` — схему авторизации.
+- Порт OAuth получает `device_id` и `code_redirect_uri`, `RemoteItem` — `locator`, `ConnectorTransport` — схему
+  авторизации; новый маршрут `POST /data-sources/{id}/oauth/code`, поля `completion` и `state` в ответе
+  `oauth/start` (дополнение контракта 1.x, ADR-025).
 - Изменение на Диске попадает в индекс не раньше следующего запуска (по умолчанию час) или «Sync now».
 - Обход папки при каждом изменении Диска стоит запросов листинга, но не загрузок неизменённых файлов.
 
 ## Security considerations
 
-- Как ADR-020: одноразовый `state` с привязкой к сессии, PKCE, точный redirect URI; refresh token зашифрован и
+- Как ADR-020: одноразовый `state` с привязкой к сессии, PKCE, точный redirect URI (страница кода Яндекса, §1a);
+  вставленный код принимается только вместе со `state` своего старта, не более 5 раз; refresh token зашифрован и
   write-only, access token не хранится; внешние документы — недоверенный ввод.
 - `cloud_api:disk.read` читает **весь Диск** учётной записи: UI показывает права и предупреждение; рекомендация —
   отдельная учётная запись с нужными папками.

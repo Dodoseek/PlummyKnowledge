@@ -61,6 +61,7 @@ import {
   browser,
   oauthFailureMessage,
   providerOf,
+  sourceApiMessage,
   sourceErrorMessage,
   type ExternalType,
   type Provider,
@@ -75,6 +76,7 @@ import {
   useListSourcesQuery,
   useListSyncJobsQuery,
   useStartOAuthMutation,
+  useSubmitOAuthCodeMutation,
   useSyncSourceMutation,
   useUpdateSourceMutation,
   useValidateSourceMutation,
@@ -344,6 +346,131 @@ function ValidationNotice({ result, provider }: { result: Validation; provider: 
   );
 }
 
+/** A connection the provider finishes by showing a code to paste here (Yandex, ADR-040 §1a). */
+interface CodeStart {
+  state: string;
+  url: string;
+  /** Each start gets a fresh form, even if it reused nothing of the previous one. */
+  run: number;
+}
+
+function CodeEntry({
+  source,
+  provider,
+  start,
+  onConnected,
+  onCancel,
+}: {
+  source: DataSource;
+  provider: Provider;
+  start: CodeStart;
+  onConnected: () => void;
+  onCancel: () => void;
+}) {
+  const i18n = useI18n();
+  const { t, lookup } = i18n;
+  const [code, setCode] = useState('');
+  const [submitCode, submitState] = useSubmitOAuthCodeMutation();
+  const error = submitState.error !== undefined ? toApiError(submitState.error) : undefined;
+  const attemptsLeft = error?.code === 'oauth_code_invalid' ? error.extensions?.attempts_left : undefined;
+  const canRetry = attemptsLeft !== undefined && attemptsLeft !== '0';
+  // Any other answer ended the start on the server: only "Connect" again begins a new one.
+  const ended = error !== undefined && error.code?.startsWith('oauth_') === true && !canRetry;
+  const message =
+    error === undefined
+      ? undefined
+      : canRetry
+        ? t('sources.code.wrong', { count: Number(attemptsLeft) })
+        : error.code?.startsWith('oauth_') === true
+          ? oauthFailureMessage(error.code, provider, i18n)
+          : sourceApiMessage(error, provider, lookup);
+
+  const onSubmit = async (event: FormEvent) => {
+    event.preventDefault();
+    try {
+      await submitCode({
+        kbId: source.knowledge_base_id,
+        id: source.id,
+        state: start.state,
+        code: code.trim(),
+      }).unwrap();
+      onConnected();
+    } catch {
+      setCode('');
+    }
+  };
+
+  return (
+    <Box
+      as="form"
+      onSubmit={(event: FormEvent) => void onSubmit(event)}
+      noValidate
+      p={4}
+      borderWidth="1px"
+      borderColor="border.subtle"
+      borderRadius="lg"
+      data-testid="oauth-code"
+    >
+      <Stack spacing={3}>
+        <Heading size="xs">{t('sources.code.title')}</Heading>
+        <Text fontSize="sm" color="fg.subtle">
+          {t('sources.code.hint', { company: provider.company })}
+        </Text>
+        {!ended && (
+          <FormControl isInvalid={message !== undefined}>
+            <FormLabel fontSize="sm">{t('sources.code.label')}</FormLabel>
+            <Input
+              value={code}
+              onChange={(event) => {
+                setCode(event.target.value);
+              }}
+              autoComplete="one-time-code"
+              spellCheck={false}
+              maxLength={2048}
+              maxW="20rem"
+              autoFocus
+            />
+          </FormControl>
+        )}
+        {message !== undefined && (
+          <Alert status="error" borderRadius="md" fontSize="sm" data-testid="oauth-code-error">
+            <AlertIcon />
+            <AlertDescription>{message}</AlertDescription>
+          </Alert>
+        )}
+        <Flex gap={2} wrap="wrap">
+          {!ended && (
+            <Button
+              type="submit"
+              size="sm"
+              variant="primary"
+              isLoading={submitState.isLoading}
+              isDisabled={code.trim() === ''}
+            >
+              {t('sources.code.submit')}
+            </Button>
+          )}
+          {!ended && (
+            <Button
+              as="a"
+              href={start.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              size="sm"
+              variant="secondary"
+            >
+              {t('sources.code.open', { company: provider.company })}
+            </Button>
+          )}
+          <Button size="sm" variant="ghost" onClick={onCancel}>
+            {t('sources.code.cancel')}
+          </Button>
+        </Flex>
+      </Stack>
+    </Box>
+  );
+}
+
 function SourceItem({
   source,
   canManage,
@@ -366,6 +493,9 @@ function SourceItem({
   const [disconnectSource, disconnectState] = useDisconnectSourceMutation();
   const [deleteSource, deleteState] = useDeleteSourceMutation();
   const [picking, setPicking] = useState(false);
+  const [codeStart, setCodeStart] = useState<CodeStart | null>(null);
+  const [codeConnected, setCodeConnected] = useState(false);
+  const codeRuns = useRef(0);
   const { job, refetch } = useLatestJob(source, canReadJobs);
   const credentials = source.credentials;
   const connected = credentials !== null && credentials.status === 'valid';
@@ -375,8 +505,17 @@ function SourceItem({
 
   const connect = async () => {
     try {
-      const { authorization_url: url } = await startOAuth(source.id).unwrap();
-      if (isWebUrl(url)) browser.assign(url);
+      const { authorization_url: url, completion, state } = await startOAuth(source.id).unwrap();
+      if (!isWebUrl(url)) return;
+      if (completion === 'code' && state !== null) {
+        // The provider shows the code on its own page: this one stays open for it (ADR-040 §1a).
+        setCodeConnected(false);
+        codeRuns.current += 1;
+        setCodeStart({ state, url, run: codeRuns.current });
+        browser.open(url);
+      } else {
+        browser.assign(url);
+      }
     } catch {
       // Shown from the mutation state.
     }
@@ -658,6 +797,29 @@ function SourceItem({
         <Alert status="info" borderRadius="md" fontSize="sm" data-testid="revoke-hint">
           <AlertIcon />
           <AlertDescription>{t('sources.revokeHint')}</AlertDescription>
+        </Alert>
+      )}
+      {canManage && codeStart !== null && (
+        <CodeEntry
+          key={codeStart.run}
+          source={source}
+          provider={provider}
+          start={codeStart}
+          onConnected={() => {
+            setCodeStart(null);
+            setCodeConnected(true);
+          }}
+          onCancel={() => {
+            setCodeStart(null);
+          }}
+        />
+      )}
+      {codeConnected && credentials !== null && (
+        <Alert status="success" borderRadius="md" data-testid="oauth-notice">
+          <AlertIcon />
+          <AlertDescription>
+            {t('sources.connectedNamed', { name: source.name })} {t('sources.connectedNext')}
+          </AlertDescription>
         </Alert>
       )}
       <ErrorNotice error={oauthState.error} provider={provider} />

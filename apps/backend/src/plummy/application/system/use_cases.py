@@ -71,6 +71,7 @@ class InstanceSettingsView:
     microsoft_365_configured: bool = False
     yandex_disk_configured: bool = False  # the settings page only (ADR-040)
     oauth_redirect_uri: str | None = None  # what to register as the redirect URI at the provider
+    yandex_disk_redirect_uri: str | None = None  # fixed by Yandex: the page with the code (ADR-040 §1a)
     password_login_enabled: bool = True
     oidc: OidcSettingsView = OidcSettingsView()
     smtp: SmtpSettingsView = SmtpSettingsView()

@@ -104,6 +104,8 @@ async def create_source(env: Env, client: httpx.AsyncClient | None = None, **ext
 async def start(env: Env, source_id: str, client: httpx.AsyncClient | None = None) -> str:
     response = await (client or env.admin).post(f"{URL}/{source_id}/oauth/start")
     assert response.status_code == 200, response.text
+    # Google comes back to the callback: no code to paste, the state stays out of the response (ADR-040 §1a).
+    assert (response.json()["completion"], response.json()["state"]) == ("redirect", None)
     url: str = response.json()["authorization_url"]
     return url
 
@@ -736,3 +738,11 @@ async def test_a_rotated_refresh_token_replaces_the_stored_one(env: Env) -> None
     )
     assert len(rows) == 1
     assert current.encode() not in bytes(rows[0][0])
+
+
+async def test_a_redirect_start_takes_no_pasted_code(env: Env) -> None:
+    source = await create_source(env)
+    code, state = env.google.authorize(await start(env, source["id"]))
+    response = await env.admin.post(f"{URL}/{source['id']}/oauth/code", json={"state": state, "code": code})
+    problem(response, 409, "oauth_not_pending")
+    assert await env.harness.sql("SELECT count(*) FROM data_source_credentials") == [(0,)]

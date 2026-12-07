@@ -78,7 +78,9 @@ Entra client secrets expire: renew yours before that date, or token refresh stop
 ## Yandex Disk
 
 1. At <https://oauth.yandex.ru>, signed in with the organization's account, create an app of the type **For API
-   access**, platform **Web services**, with the redirect URI above.
+   access or debugging** (Для доступа к API или отладки). Yandex fixes its redirect URI to its own code page,
+   `https://oauth.yandex.ru/verification_code` (shown on the settings page): there is nothing to enter. Apps for
+   user authorization do not get Disk rights.
 2. Under data access add Yandex Disk REST API: **Read all of Yandex Disk** (`cloud_api:disk.read`) and **Access to
    information about Yandex Disk** (`cloud_api:disk.info`).
 3. Enter the ClientID and Client secret in **Settings → External sources**.
@@ -90,7 +92,9 @@ See [ADR-040](../adr/0040-yandex-disk-connector.md).
 ## Connecting a source
 
 On a knowledge base page, in **External sources**, choose the provider, add the source, click **Connect Google
-account**, **Connect Microsoft account** or **Connect Yandex account** and sign in, then pick folders (or SharePoint sites and libraries). The first sync starts; **Sync now**
+account**, **Connect Microsoft account** or **Connect Yandex account** and sign in, then pick folders (or SharePoint sites and libraries). Yandex
+opens its consent page in a new tab and then shows a confirmation code: paste it into the **Confirmation code** field
+of the source and click **Connect** (5 tries within 10 minutes, then start again). The first sync starts; **Sync now**
 runs another one. Progress is visible on the page and on the **Jobs** page of the user menu (type `sync`); the
 scheduler syncs every source regularly and reconciles it once a day.
 

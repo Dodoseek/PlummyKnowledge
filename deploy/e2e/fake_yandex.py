@@ -2,10 +2,12 @@
 infrastructure only.
 
 Standard library only, no network access. The backend reaches it through ``[connectors.yandex_disk]`` and the
-allowlist of ``deploy/e2e/plummy.toml``; the browser opens its consent page, which approves at once:
+allowlist of ``deploy/e2e/plummy.toml``; the browser opens its consent page in a new tab, which approves at once:
 
-- ``GET /authorize`` checks the request (client ID, exact redirect URI, ``code`` + S256 PKCE, the Disk rights
-  and a ``device_id``) and answers ``302`` to the redirect URI with a one-time code and the ``state``;
+- ``GET /authorize`` checks the request (client ID, the fixed code page as the redirect URI, ``code`` + S256
+  PKCE, the Disk rights and a ``device_id``) and answers ``302`` to that page with a one-time code — an app
+  for API access never returns to the application (ADR-040 §1a);
+- ``GET /verification_code`` shows the code, which the user pastes into the source card;
 - ``POST /token`` exchanges a code (client secret, PKCE verifier and the same ``device_id`` checked) or a
   refresh token, which it replaces; ``POST /revoke_token`` revokes every token of the device, as Yandex does;
 - ``GET /v1/disk`` (account and ``revision``), ``/v1/disk/resources`` and ``/v1/disk/resources/download``
@@ -30,9 +32,8 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 
 CLIENT_ID = os.environ.get("FAKE_YANDEX_CLIENT_ID", "e2e00000000000000000000000000e2e")
 CLIENT_SECRET = os.environ.get("FAKE_YANDEX_CLIENT_SECRET", "")
-REDIRECT_URI = os.environ.get(
-    "FAKE_YANDEX_REDIRECT_URI", "http://localhost:5173/api/v1/data-sources/oauth/callback"
-)
+# The page of Yandex that shows the code to an app for API access: its redirect URI cannot be changed.
+REDIRECT_URI = os.environ.get("FAKE_YANDEX_REDIRECT_URI", "http://fake-yandex:8080/verification_code")
 ROOT = "disk:/"
 MAX_BODY = 64 * 1024
 
@@ -153,8 +154,24 @@ class Handler(BaseHTTPRequestHandler):
         code = f"{secrets.randbelow(10**7):07d}"
         with _lock:
             _codes[code] = (query["code_challenge"], query["device_id"])
-        location = query["redirect_uri"] + "?" + urlencode({"code": code, "state": query["state"]})
+        location = query["redirect_uri"] + "?" + urlencode({"code": code})
         self._send(302, headers={"Location": location, "Cache-Control": "no-store"})
+
+    def _verification_code(self, query: dict[str, str]) -> None:
+        code = query.get("code", "")
+        if not (len(code) == 7 and code.isdigit()):
+            self._send(400, b"no code", {"Content-Type": "text/plain"})
+            return
+        page = (
+            "<!doctype html><html lang='en'><head><meta charset='utf-8'><title>Confirmation code</title>"
+            "</head><body><h1>Confirmation code</h1><p>Copy the code and paste it into the application:</p>"
+            f"<p><output data-testid='verification-code'>{code}</output></p></body></html>"
+        )
+        self._send(
+            200,
+            page.encode(),
+            {"Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store"},
+        )
 
     def _client_ok(self, form: dict[str, str]) -> bool:
         return (
@@ -284,6 +301,8 @@ class Handler(BaseHTTPRequestHandler):
             self._json(200, {"status": "ok"})
         elif parts.path == "/authorize":
             self._authorize(query)
+        elif parts.path == "/verification_code":
+            self._verification_code(query)
         elif parts.path == "/_control/tokens":
             with _lock:
                 self._json(200, {"tokens": list(_issued)})

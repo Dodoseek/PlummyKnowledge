@@ -1,9 +1,11 @@
 """Pending OAuth authorizations on Redis (ADR-020 §1): one key per ``state`` hash, read and deleted at once
-(``GETDEL``), so a ``state`` works once and expires after its TTL."""
+(``GETDEL``), so a ``state`` works once and expires after its TTL. A mistyped pasted code (ADR-040 §1a) puts
+the entry back with one try less and the rest of its TTL."""
 
 from __future__ import annotations
 
 import json
+from datetime import datetime
 from typing import Final
 from uuid import UUID
 
@@ -27,6 +29,8 @@ class RedisOAuthStateStore:
                 "user_id": str(pending.user_id),
                 "session_id": str(pending.session_id),
                 "code_verifier": pending.code_verifier,
+                "attempts_left": pending.attempts_left,
+                "expires_at": pending.expires_at.isoformat() if pending.expires_at else None,
             }
         )
         try:
@@ -48,6 +52,8 @@ class RedisOAuthStateStore:
                 user_id=UUID(data["user_id"]),
                 session_id=UUID(data["session_id"]),
                 code_verifier=str(data["code_verifier"]),
+                attempts_left=int(data.get("attempts_left", 1)),
+                expires_at=datetime.fromisoformat(data["expires_at"]) if data.get("expires_at") else None,
             )
         except (ValueError, KeyError, TypeError):
             return None

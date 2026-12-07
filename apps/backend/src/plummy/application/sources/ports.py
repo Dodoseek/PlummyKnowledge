@@ -98,6 +98,13 @@ class OAuthExchangeError(ConnectorError):
     code = "oauth_exchange_failed"
 
 
+class OAuthCodeRejectedError(OAuthExchangeError):
+    """The provider refused the authorization code itself (wrong, expired or used): a code the user typed may
+    be entered again (ADR-040 §1a)."""
+
+    code = "oauth_code_invalid"
+
+
 @dataclass(frozen=True, slots=True)
 class OAuthGrant:
     """Tokens from the token endpoint. Only ``refresh_token`` is ever stored, encrypted (ADR-020 §7)."""
@@ -116,6 +123,12 @@ class OAuthClient(Protocol):
 
     @property
     def required_scopes(self) -> tuple[str, ...]: ...
+
+    @property
+    def code_redirect_uri(self) -> str | None:
+        """The provider's own page that shows the authorization code to the user, who pastes it into the app
+        (Yandex apps for API access, ADR-040 §1a); ``None``: the provider redirects to our callback."""
+        ...
 
     def has_required_scopes(self, granted: Sequence[str]) -> bool:
         """Whether the scopes the provider actually granted cover :attr:`required_scopes` (providers spell
@@ -158,6 +171,9 @@ class PendingAuthorization:
     user_id: UUID
     session_id: UUID
     code_verifier: str
+    # A pasted code (ADR-040 §1a) may be mistyped: tries left and the fixed end of the 10 minutes.
+    attempts_left: int = 1
+    expires_at: datetime | None = None
 
 
 class OAuthStateUnavailableError(Exception):

@@ -159,7 +159,8 @@ services:
     environment:
       FAKE_YANDEX_CLIENT_ID: e2e00000000000000000000000000e2e
       FAKE_YANDEX_CLIENT_SECRET: e2e-fake-yandex-client-value
-      FAKE_YANDEX_REDIRECT_URI: http://localhost:5173/api/v1/data-sources/oauth/callback
+      # An app for API access always ends on the code page of Yandex (ADR-040 §1a).
+      FAKE_YANDEX_REDIRECT_URI: http://fake-yandex:8080/verification_code
     volumes:
       - ./deploy/e2e/fake_yandex.py:/fake/fake_yandex.py:ro
     networks:

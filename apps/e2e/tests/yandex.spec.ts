@@ -5,8 +5,9 @@ import { choose, openSignedIn } from './support/fixtures';
 
 /**
  * The Yandex Disk connector end to end (ADR-040) against the fake Yandex ID and Disk of compose.e2e.yaml: the
- * administrator enters the OAuth client on the settings page (ADR-034, no environment variables) → OAuth in the
- * browser → folder → initial sync → search → a file deleted on the Disk leaves the index after the next sync →
+ * administrator enters the OAuth client on the settings page (ADR-034, no environment variables) → consent in a
+ * new tab, which shows a code (an app for API access cannot return to the application, ADR-040 §1a) → the code
+ * is pasted into the source card → folder → initial sync → search → a file deleted on the Disk leaves the index after the next sync →
  * disconnect revokes the grant at Yandex. Tokens never reach the browser; a file outside the folder is never
  * indexed.
  */
@@ -41,7 +42,8 @@ test.describe('administrator', () => {
     test.setTimeout(240_000);
     await openSignedIn(page, '/admin/connectors');
     const card = page.getByTestId('connector-yandex_disk');
-    await expect(card.getByTestId('redirect-uri')).toContainText('/api/v1/data-sources/oauth/callback');
+    // The fixed code page of Yandex, not the callback of this application.
+    await expect(card.getByTestId('redirect-uri')).toHaveText('http://fake-yandex:8080/verification_code');
     await card.getByRole('textbox', { name: /Client ID/ }).fill(CLIENT_ID);
     await card.getByLabel(/Client secret/).fill(CLIENT_SECRET);
     await card.getByLabel(/Current password/).fill(ADMIN.password);
@@ -54,11 +56,24 @@ test.describe('administrator', () => {
     await choose(page, page.getByRole('combobox', { name: 'Provider' }), 'yandex_disk');
     await page.getByRole('textbox', { name: 'Source name' }).fill('Team Disk');
     await page.getByRole('button', { name: 'Add source' }).click();
+    const consent = page.context().waitForEvent('page'); // opened without an opener (noopener)
     await page.getByRole('button', { name: 'Connect Yandex account' }).click();
 
-    // The fake consent page approves at once and sends the browser back to the callback.
+    // The fake consent page approves at once and shows the code on its own page; this one stays where it is.
+    const yandexTab = await consent;
+    await expect(yandexTab.getByTestId('verification-code')).toBeVisible();
+    const code = (await yandexTab.getByTestId('verification-code').textContent()) ?? '';
+    expect(code).toMatch(/^\d{7}$/);
+    await yandexTab.close();
     await expect(page).toHaveURL(new RegExp(`/knowledge-bases/${kb.id}\\?tab=sources$`));
+    const entry = page.getByTestId('oauth-code');
+    await entry.getByRole('textbox', { name: 'Confirmation code' }).fill('0000000');
+    await entry.getByRole('button', { name: 'Connect' }).click();
+    await expect(entry.getByTestId('oauth-code-error')).toContainText('Wrong code. 4 attempts left.');
+    await entry.getByRole('textbox', { name: 'Confirmation code' }).fill(code);
+    await entry.getByRole('button', { name: 'Connect' }).click();
     await expect(page.getByTestId('oauth-notice')).toContainText('“Team Disk” is connected.');
+    await expect(page.getByTestId('oauth-code')).toHaveCount(0);
     await expect(page.getByTestId('granted-scopes')).toContainText('cloud_api:disk.read');
     await expect(page.getByText(/the whole Yandex Disk of this account/)).toBeVisible();
     await expect(page.getByText('E2E Disk Bot <e2e-disk>')).toBeVisible();

@@ -11,6 +11,7 @@ STATE_BYTES: Final = 32
 VERIFIER_BYTES: Final = 64  # 86 base64url characters, inside RFC 7636's 43-128
 MAX_STATE_LENGTH: Final = 128
 STATE_TTL_SECONDS: Final = 600
+CODE_ATTEMPTS: Final = 5  # tries for a code the user pastes (ADR-040 §1a)
 
 
 def new_state() -> str:

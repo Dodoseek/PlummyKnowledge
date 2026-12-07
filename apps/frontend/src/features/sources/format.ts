@@ -129,4 +129,8 @@ export const browser = {
   assign(url: string) {
     window.location.assign(url);
   },
+  /** The consent page in a new tab, without a reference back to this one (ADR-040 §1a). */
+  open(url: string) {
+    window.open(url, '_blank', 'noopener,noreferrer');
+  },
 };
