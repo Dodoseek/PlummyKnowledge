@@ -1,8 +1,8 @@
-import { Box, Flex, Text } from '@chakra-ui/react';
+import { Box, Flex } from '@chakra-ui/react';
 import { Outlet } from 'react-router';
 
 import { LanguageSelect } from '../i18n/LanguageSwitcher';
-import { config } from '../shared/config/env';
+import { VersionLine } from '../shared/components/Attribution';
 import { Logo } from '../shared/components/Logo';
 import { ThemeSegmented } from '../shared/components/ThemeSwitcher';
 
@@ -31,9 +31,7 @@ export function AuthLayout() {
           <Outlet />
         </Box>
       </Flex>
-      <Text textAlign="center" fontSize="xs" color="fg.subtle" pb={4} data-testid="app-version">
-        v{config.appVersion}
-      </Text>
+      <VersionLine justify="center" pb={4} />
     </Flex>
   );
 }

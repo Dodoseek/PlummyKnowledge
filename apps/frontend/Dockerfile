@@ -32,6 +32,9 @@ EXPOSE 5173
 CMD ["sh", "-c", "if ! cmp -s package-lock.json node_modules/.image-package-lock.json; then echo 'apps/frontend/package-lock.json changed after this image was built: run docker compose up --build frontend' >&2; exit 1; fi; exec npm run dev -- --host 0.0.0.0"]
 
 FROM deps AS build
+# Public build-time switch (ends up in the bundle): false hides the author's link under the chat input.
+ARG VITE_SHOW_AUTHOR_LINK=true
+ENV VITE_SHOW_AUTHOR_LINK=${VITE_SHOW_AUTHOR_LINK}
 COPY --chown=node:node apps/frontend/ ./
 COPY VERSION /VERSION
 RUN npm run build

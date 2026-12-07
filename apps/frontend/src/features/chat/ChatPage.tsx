@@ -24,7 +24,9 @@ import { Link as RouterLink, useLocation, useNavigate, useParams, useSearchParam
 import type { MessageKey } from '../../i18n/catalogs';
 import { useI18n, type Lookup } from '../../i18n/context';
 import { toApiError } from '../../shared/api/errors';
+import { config } from '../../shared/config/env';
 import { ApiErrorAlert } from '../../shared/components/ApiErrorAlert';
+import { AuthorLink } from '../../shared/components/Attribution';
 import {
   ArrowUpIcon,
   ChatBubbleIcon,
@@ -122,6 +124,12 @@ function Disclaimer() {
   return (
     <Text fontSize="xs" color="fg.subtle" textAlign="center" mt={2}>
       {t('chat.disclaimer')}
+      {config.showAuthorLink && (
+        <>
+          {' · '}
+          <AuthorLink />
+        </>
+      )}
     </Text>
   );
 }

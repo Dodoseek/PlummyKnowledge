@@ -9,6 +9,8 @@ export interface AppConfig {
   /** Absolute URL of the API root without a trailing slash, e.g. `https://kb.example.com/api/v1`. */
   apiBaseUrl: string;
   appVersion: string;
+  /** Whether the chat shows the author's link; the repository link is always shown (open-source attribution). */
+  showAuthorLink: boolean;
 }
 
 export class ConfigError extends Error {
@@ -35,10 +37,19 @@ export function resolveApiBaseUrl(raw: string | undefined, origin: string): stri
   return url.toString().replace(/\/+$/, '');
 }
 
+/** Parses `VITE_SHOW_AUTHOR_LINK`: on unless explicitly turned off. */
+export function parseShowAuthorLink(raw: string | undefined): boolean {
+  const value = raw?.trim().toLowerCase() ?? '';
+  if (value === '' || ['true', '1', 'yes', 'on'].includes(value)) return true;
+  if (['false', '0', 'no', 'off'].includes(value)) return false;
+  throw new ConfigError(`VITE_SHOW_AUTHOR_LINK must be true or false, got "${raw ?? ''}"`);
+}
+
 export function loadConfig(env: ImportMetaEnv, origin: string, appVersion: string): AppConfig {
   return {
     apiBaseUrl: resolveApiBaseUrl(env.VITE_API_BASE_URL, origin),
     appVersion,
+    showAuthorLink: parseShowAuthorLink(env.VITE_SHOW_AUTHOR_LINK),
   };
 }
 

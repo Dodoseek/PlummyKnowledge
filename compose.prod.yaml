@@ -101,6 +101,9 @@ services:
       context: .
       dockerfile: apps/frontend/Dockerfile
       target: web
+      args:
+        # false hides the author's link under the chat input; the repository link always stays.
+        VITE_SHOW_AUTHOR_LINK: ${PLUMMY_SHOW_AUTHOR_LINK:-true}
     image: ${PLUMMY_IMAGE_PREFIX:-plummy}/web:${PLUMMY_IMAGE_TAG:-local}
     environment:
       PLUMMY_SERVER_NAME: ${PLUMMY_SERVER_NAME:-_}

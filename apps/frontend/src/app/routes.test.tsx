@@ -41,6 +41,10 @@ describe('routes', () => {
     expect(router.state.location.pathname).toBe('/chat');
     expect(screen.getByTestId('current-user')).toHaveTextContent('First Admin');
     expect(screen.getByTestId('app-version').textContent).toMatch(/^v\d+\.\d+\.\d+/);
+    expect(screen.getByTestId('repository-link')).toHaveAttribute(
+      'href',
+      'https://github.com/Dodoseek/PlummyKnowledge',
+    );
   });
 
   it('opens the documents for a user who cannot chat', async () => {
@@ -147,6 +151,10 @@ describe('routes', () => {
     expect(router.state.location.pathname).toBe('/login');
     expect(router.state.location.search).toBe(`?next=${encodeURIComponent('/?tab=1')}`);
     expect(screen.queryByRole('heading', { name: 'System status' })).not.toBeInTheDocument();
+    // The sign-in page credits the project too, under the version.
+    const repository = screen.getByRole('link', { name: 'Source code on GitHub' });
+    expect(repository).toHaveAttribute('href', 'https://github.com/Dodoseek/PlummyKnowledge');
+    expect(repository).toHaveAttribute('target', '_blank');
   });
 
   it('sends everyone to setup while the instance is not initialized', async () => {

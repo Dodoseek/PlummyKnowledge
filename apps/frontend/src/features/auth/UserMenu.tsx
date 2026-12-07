@@ -13,7 +13,7 @@ import { Link as RouterLink, useNavigate } from 'react-router';
 
 import { LanguageDialog, LanguageMenuItem } from '../../i18n/LanguageSwitcher';
 import { useI18n } from '../../i18n/context';
-import { config } from '../../shared/config/env';
+import { VersionLine } from '../../shared/components/Attribution';
 import { ThemeMenuRow } from '../../shared/components/ThemeSwitcher';
 import { FolderIcon, LogoutIcon, PersonIcon, SettingsIcon } from '../../shared/components/icons';
 import { allowedAdminSections } from '../admin/adminSections';
@@ -92,9 +92,7 @@ export function UserMenu({ compact = false, onNavigate }: { compact?: boolean; o
           <MenuItem icon={<LogoutIcon boxSize={4} />} onClick={() => void onLogout()} isDisabled={isLoading}>
             {t('menu.signOut')}
           </MenuItem>
-          <Text px={3} pt={2} fontSize="xs" color="fg.subtle" data-testid="app-version">
-            v{config.appVersion}
-          </Text>
+          <VersionLine px={3} pt={2} />
         </MenuList>
       </Menu>
       <LanguageDialog isOpen={languages.isOpen} onClose={languages.onClose} />

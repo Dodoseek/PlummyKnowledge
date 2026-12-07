@@ -9,6 +9,8 @@ interface ImportMetaEnv {
    * they are embedded into the JavaScript bundle.
    */
   readonly VITE_API_BASE_URL?: string;
+  /** `false` hides the author's link under the chat input. The repository link stays. */
+  readonly VITE_SHOW_AUTHOR_LINK?: string;
 }
 
 interface ImportMeta {
