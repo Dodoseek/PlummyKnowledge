@@ -10,6 +10,13 @@ separately.
 
 ## [Unreleased]
 
+### Changed
+
+- The README (English and Russian) is rewritten for people new to the project: what PlummyKnowledge is and who it
+  is for, screenshots of the chat with a cited source and of the Getting started card, features, the demo, server
+  installation, first steps, connectors, upgrade and backup, and an FAQ. The architecture diagrams moved out of the
+  README; [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) describes the internals.
+
 ## [1.2.0] - 2026-12-07
 
 ### Upgrade notes
