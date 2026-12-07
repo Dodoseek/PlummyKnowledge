@@ -78,7 +78,7 @@ TLS-сертификатом. GPU не нужен. Образы собирают
 
 ```bash
 git clone https://github.com/Dodoseek/PlummyKnowledge.git /opt/plummy && cd /opt/plummy
-git checkout v1.2.0                                  # последний релиз
+git checkout v1.2.1                                  # последний релиз
 sudo sh deploy/prod/init-secrets.sh                  # случайные пароли, ключ сессий и key ring шифрования
 cp deploy/prod/prod.env.example deploy/prod/.env     # задайте PUBLIC_URL и PLUMMY_SERVER_NAME
 # сертификат — в deploy/prod/certs/fullchain.pem и privkey.pem
@@ -137,7 +137,7 @@ sudo sh deploy/scripts/upgrade.sh 1.3.0 --backup-dir /srv/plummy-backups   # --c
 
 Скрипт скачивает подписанные образы нового релиза, проверяет на них вашу конфигурацию, показывает заметки к релизу,
 делает backup, применяет миграции, запускает новую версию и сам всё откатывает, если шаг не удался. Обновляетесь с
-1.1.0 или старше? Сначала перейдите на новый релиз: `git fetch --tags && git checkout v1.2.0`. Задайте
+1.1.0 или старше? Сначала перейдите на новый релиз: `git fetch --tags && git checkout v1.2.1`. Задайте
 `UPDATE_CHECK_ENABLED=true`, чтобы в «Настройках» появлялось уведомление о новом релизе (по умолчанию выключено).
 Подробно — в [руководстве по обновлению](docs/guides/upgrade.md).
 

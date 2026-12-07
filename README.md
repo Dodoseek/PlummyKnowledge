@@ -78,7 +78,7 @@ image alone is about 4 GB.
 
 ```bash
 git clone https://github.com/Dodoseek/PlummyKnowledge.git /opt/plummy && cd /opt/plummy
-git checkout v1.2.0                                  # the latest release
+git checkout v1.2.1                                  # the latest release
 sudo sh deploy/prod/init-secrets.sh                  # random passwords, session key and encryption key ring
 cp deploy/prod/prod.env.example deploy/prod/.env     # set PUBLIC_URL and PLUMMY_SERVER_NAME
 # put your certificate into deploy/prod/certs/fullchain.pem and privkey.pem
@@ -136,7 +136,7 @@ sudo sh deploy/scripts/upgrade.sh 1.3.0 --backup-dir /srv/plummy-backups   # add
 
 The script pulls the signed images of the new release, checks your configuration against them, shows the release
 notes, makes a backup, migrates and starts the new version, and rolls everything back by itself if a step fails.
-Upgrading from 1.1.0 or earlier? Check out the new release first: `git fetch --tags && git checkout v1.2.0`. Set
+Upgrading from 1.1.0 or earlier? Check out the new release first: `git fetch --tags && git checkout v1.2.1`. Set
 `UPDATE_CHECK_ENABLED=true` to see a notice in Settings when a new release is out (off by default). Details:
 [upgrade guide](docs/guides/upgrade.md).
 
