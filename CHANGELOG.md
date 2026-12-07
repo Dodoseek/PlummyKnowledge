@@ -295,6 +295,7 @@ separately.
 
 ### Fixed
 
+- The Back button of the source viewer shows one arrow instead of two.
 - Text of PDFs read from the text layer (longer than 100 pages) is clean (ADR-036): paragraphs follow the page
   layout (indents, short last lines, spacing, font size) instead of one block per page; running headers, footers
   and page numbers are dropped, including a number printed on the same line as the last text of a page; a paragraph

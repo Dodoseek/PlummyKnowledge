@@ -325,7 +325,7 @@
   "viewer.outdated": "Не текущая версия",
   "viewer.openPdf": "Открыть PDF",
   "viewer.openPdfAtPage": "Открыть PDF на стр. {page}",
-  "common.back": "← Назад",
+  "common.back": "Назад",
   "ingestionError.unsupported_media_type": "Этот тип файла не поддерживается.",
   "ingestionError.malformed_file": "Файл повреждён или не соответствует своему типу.",
   "ingestionError.encrypted_file": "Файл защищён паролем.",

@@ -36,6 +36,14 @@ describe('translation catalogs', () => {
     expect(empty).toEqual([]);
   });
 
+  // Buttons and links draw their arrows as icons: an arrow in the text would show it twice.
+  it.each(Object.entries(CATALOGS))('%s has no texts that start or end with an arrow', (_tag, catalog) => {
+    const arrowed = Object.entries(catalog)
+      .filter(([, message]) => texts(message).some((text) => /^\s*[←→]|[←→]\s*$/u.test(text)))
+      .map(([key]) => key);
+    expect(arrowed).toEqual([]);
+  });
+
   // A translation may leave a parameter out (Russian grammar sometimes needs another noun), never invent one.
   it.each(translations)('%s uses only the placeholders of the English text', (_tag, catalog) => {
     const unknown = Object.entries(catalog)

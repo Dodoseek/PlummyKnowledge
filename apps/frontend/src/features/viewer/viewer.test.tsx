@@ -64,6 +64,13 @@ describe('source viewer', () => {
     expect(screen.queryByTestId('open-original')).toBeNull();
   });
 
+  it('has a back button with a single arrow (the icon, not a "←" in the text)', async () => {
+    renderAt(PAGE, { [`GET ${VIEW_PATH}`]: jsonResponse(view()) });
+    const back = await screen.findByRole('button', { name: 'Back' });
+    expect(back).toHaveTextContent(/^Back$/);
+    expect(back.querySelectorAll('svg')).toHaveLength(1);
+  });
+
   it('opens the original PDF at the cited page in a new tab', async () => {
     const pdf = {
       ...view(),

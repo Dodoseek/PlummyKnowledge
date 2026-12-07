@@ -325,7 +325,7 @@
   "viewer.outdated": "Not the current version",
   "viewer.openPdf": "Open PDF",
   "viewer.openPdfAtPage": "Open PDF at page {page}",
-  "common.back": "← Back",
+  "common.back": "Back",
   "ingestionError.unsupported_media_type": "The file type is not supported.",
   "ingestionError.malformed_file": "The file is damaged or not what its type says.",
   "ingestionError.encrypted_file": "The file is password-protected.",
