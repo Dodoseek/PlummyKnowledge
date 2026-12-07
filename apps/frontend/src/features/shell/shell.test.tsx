@@ -352,6 +352,61 @@ describe('account menu', () => {
     });
   });
 
+  it('offers all seventeen languages and finds them by tag', async () => {
+    const user = userEvent.setup();
+    renderAt('/chat');
+    await user.click(await screen.findByTestId('current-user'));
+    await user.click(await screen.findByRole('menuitem', { name: /^Language/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Interface language' });
+
+    const tags = within(dialog)
+      .getAllByRole('radio')
+      .map((radio) => radio.getAttribute('lang'));
+    expect(tags.sort()).toEqual([
+      'ar',
+      'de',
+      'en',
+      'es',
+      'fr',
+      'id',
+      'it',
+      'ja',
+      'ko',
+      'nl',
+      'pl',
+      'pt-BR',
+      'ru',
+      'tr',
+      'uk',
+      'zh-Hans',
+      'zh-Hant',
+    ]);
+
+    await user.type(within(dialog).getByRole('searchbox', { name: 'Find a language' }), 'zh');
+    expect(
+      within(dialog)
+        .getAllByRole('radio')
+        .map((radio) => radio.getAttribute('lang')),
+    ).toEqual(expect.arrayContaining(['zh-Hans', 'zh-Hant']));
+    expect(within(dialog).getAllByRole('radio')).toHaveLength(2);
+  });
+
+  it('turns the whole page right to left in Arabic', async () => {
+    const user = userEvent.setup();
+    renderAt('/chat', {
+      'PATCH /auth/me': jsonResponse({ ...MEMBER_SESSION, user: { ...MEMBER_SESSION.user, locale: 'ar' } }),
+    });
+    await user.click(await screen.findByTestId('current-user'));
+    await user.click(await screen.findByRole('menuitem', { name: /^Language/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Interface language' });
+    await user.click(within(dialog).getByRole('radio', { name: 'العربية' }));
+
+    await waitFor(() => {
+      expect(document.documentElement.dir).toBe('rtl');
+    });
+    expect(document.documentElement.lang).toBe('ar');
+  });
+
   it('closes the language dialog with Escape without a change', async () => {
     const user = userEvent.setup();
     const { fetchMock } = renderAt('/chat');

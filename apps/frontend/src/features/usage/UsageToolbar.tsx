@@ -289,7 +289,7 @@ export function UsageToolbar({
                   >
                     {t('usage.filter.button')}
                     {count > 0 && (
-                      <Badge ml={2} borderRadius="full" colorScheme="brand">
+                      <Badge ms={2} borderRadius="full" colorScheme="brand">
                         {count}
                       </Badge>
                     )}

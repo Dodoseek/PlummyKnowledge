@@ -148,7 +148,7 @@ function ConversationRow({
           aria-label={t('chats.options', { title: conversation.title })}
           size="xs"
           variant="ghost"
-          mr={1}
+          me={1}
           opacity={{ base: 1, md: active ? 1 : 0 }}
           _groupHover={{ opacity: 1 }}
           _focusVisible={{ opacity: 1 }}

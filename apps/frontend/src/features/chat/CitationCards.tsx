@@ -29,7 +29,7 @@ function CitationCard({ citation }: { citation: Citation }) {
         </Box>
         <Stack spacing={0.5} minW={0}>
           <Text fontSize="sm" fontWeight={700} noOfLines={1} wordBreak="break-all">
-            <Text as="span" color="fg.subtle" mr={1}>
+            <Text as="span" color="fg.subtle" me={1}>
               {citation.citation_id.slice(1)}.
             </Text>
             {path !== null ? (

@@ -29,7 +29,7 @@ export function Sidebar({ collapsed, onToggle, onNavigate, drawer = false }: Sid
   if (collapsed) {
     return (
       <Flex direction="column" align="center" h="full" py={3} gap={3}>
-        <Tooltip label={t('shell.expandSidebar')} placement="right">
+        <Tooltip label={t('shell.expandSidebar')} placement="end">
           <IconButton
             aria-label={t('shell.expandSidebar')}
             icon={<SidebarIcon />}
@@ -38,7 +38,7 @@ export function Sidebar({ collapsed, onToggle, onNavigate, drawer = false }: Sid
           />
         </Tooltip>
         {canChat && (
-          <Tooltip label={t('shell.newChat')} placement="right">
+          <Tooltip label={t('shell.newChat')} placement="end">
             <IconButton
               as={RouterLink}
               to="/chat"

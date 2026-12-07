@@ -10,3 +10,4 @@ import '@fontsource/lato/latin-700.css';
 import '@fontsource/lato/latin-ext-700.css';
 import '@fontsource/spline-sans-mono/latin-400.css';
 import '@fontsource/spline-sans-mono/latin-ext-400.css';
+import './scriptFonts.css';

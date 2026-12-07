@@ -351,7 +351,7 @@
 
 **`PATCH /auth/me`** ([ADR-029](adr/0029-interface-localization.md)) — `{ "locale": "ru" | null }`; меняются
 только переданные поля, `null` сбрасывает выбор, неизвестные поля (`email`, `display_name`, `roles`, …) → `422`.
-`200 Session` с тем же CSRF-токеном. `locale` — тег `ll` или `ll-RR` (`en`, `ru`, `pt-BR`); другой формат →
+`200 Session` с тем же CSRF-токеном. `locale` — тег BCP 47 «язык[-Письменность][-РЕГИОН]» (`en`, `pt-BR`, `zh-Hant`); другой формат →
 `422 validation_error` (`body.locale`, `errors[].code = invalid_locale` или ошибка типа). Сервер проверяет формат,
 а не наличие перевода: неизвестный язык frontend заменяет запасным. Меняет только запись пользователя сессии;
 требует `X-CSRF-Token` и доверенный `Origin`; в audit не пишется (личная настройка).

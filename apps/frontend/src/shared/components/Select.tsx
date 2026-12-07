@@ -8,6 +8,7 @@ import {
   useMergeRefs,
   useOutsideClick,
   usePopper,
+  useTheme,
   type LayoutProps,
   type SpaceProps,
 } from '@chakra-ui/react';
@@ -131,9 +132,11 @@ function SelectInner<V extends string>(
   const selected = selectedIndex >= 0 ? options[selectedIndex] : undefined;
   const disabled = control.disabled;
 
+  const { direction } = useTheme<{ direction: 'ltr' | 'rtl' }>();
   const { referenceRef, popperRef } = usePopper({
     enabled: open,
     placement: 'bottom-start',
+    direction,
     gutter: 6,
     strategy: 'fixed',
   });
@@ -304,7 +307,7 @@ function SelectInner<V extends string>(
         h={h ?? (chip ? 9 : ghost ? 8 : HEIGHTS[size])}
         px={chip ? 4 : ghost ? 2 : size === 'sm' ? 3 : 4}
         gap={ghost ? 1 : 2}
-        textAlign="left"
+        textAlign="start"
         fontSize={compact || size === 'sm' ? 'sm' : 'md'}
         fontWeight={chip ? 700 : ghost ? 500 : 400}
         borderRadius={compact ? (chip ? 'full' : 'lg') : 'xl'}

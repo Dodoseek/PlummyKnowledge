@@ -65,7 +65,7 @@ export function SelectionToolbar({
   /** Absent when no new chat can be started (the assistant is gone). */
   onNewChat?: ((text: string) => void) | undefined;
 }) {
-  const { t } = useI18n();
+  const { t, dir } = useI18n();
   const toast = useToast();
   const [selected, setSelected] = useState<Selected | null>(null);
   const toolbar = useRef<HTMLDivElement>(null);
@@ -179,7 +179,9 @@ export function SelectionToolbar({
     const at = buttons.indexOf(document.activeElement as HTMLButtonElement);
     if (at === -1) return;
     event.preventDefault();
-    const step = event.key === 'ArrowRight' ? 1 : -1;
+    // The buttons run along the reading direction: in Arabic the next one is on the left.
+    const forward = dir === 'rtl' ? 'ArrowLeft' : 'ArrowRight';
+    const step = event.key === forward ? 1 : -1;
     buttons[(at + step + buttons.length) % buttons.length]?.focus();
   };
 

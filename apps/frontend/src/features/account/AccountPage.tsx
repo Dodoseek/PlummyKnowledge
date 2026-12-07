@@ -210,7 +210,7 @@ function SessionsCard() {
                     <Td>{session.ip_address ?? '—'}</Td>
                     <Td>{formatDateTime(session.created_at)}</Td>
                     <Td>{formatDateTime(session.last_seen_at)}</Td>
-                    <Td textAlign="right">
+                    <Td textAlign="end">
                       <Button
                         size="xs"
                         variant="outline"

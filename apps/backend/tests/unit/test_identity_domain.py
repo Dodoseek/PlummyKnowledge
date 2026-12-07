@@ -99,12 +99,30 @@ def test_display_name_rules() -> None:
 
 
 def test_locale_accepts_language_tags() -> None:
-    for tag in ("en", "ru", "fil", "pt-BR", "zh-CN"):
+    for tag in ("en", "ru", "fil", "pt-BR", "zh-CN", "zh-Hans", "zh-Hant", "sr-Latn-RS"):
         assert normalize_locale(tag) == tag
 
 
 def test_locale_rejects_other_values() -> None:
-    bad_values = ("", "e", "english", "EN", "ru_RU", "pt-br", "ru-", "ru-RUS", " ru", "ru\n", "../en")
+    bad_values = (
+        "",
+        "e",
+        "english",
+        "EN",
+        "ru_RU",
+        "pt-br",
+        "ru-",
+        "ru-RUS",
+        " ru",
+        "ru\n",
+        "../en",
+        "zh-hans",
+        "zh-HANS",
+        "zh-Hans-",
+        "zh-Hantx",
+        "zh-TW-Hant",
+        "Hant",
+    )
     for bad in bad_values:
         with pytest.raises(InvalidLocaleError):
             normalize_locale(bad)

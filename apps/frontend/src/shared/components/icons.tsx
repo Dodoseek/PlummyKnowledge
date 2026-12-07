@@ -5,6 +5,9 @@ import { createIcon } from '@chakra-ui/react';
  * Icons are decorative: the button or link that holds one has its own accessible name.
  */
 
+/** For icons that point along the reading direction (chevrons, back): `<html dir="rtl">` mirrors them. */
+const MIRROR_IN_RTL = { sx: { '[dir=rtl] &': { transform: 'scaleX(-1)' } } };
+
 export const AddIcon = createIcon({
   displayName: 'AddIcon',
   d: 'M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z',
@@ -27,6 +30,8 @@ export const ArrowUpIcon = createIcon({
 
 export const ArrowBackIcon = createIcon({
   displayName: 'ArrowBackIcon',
+  // Points along the reading direction: mirrored in right-to-left languages.
+  defaultProps: MIRROR_IN_RTL,
   d: 'M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z',
 });
 
@@ -127,11 +132,15 @@ export const OpenInNewIcon = createIcon({
 
 export const ChevronRightIcon = createIcon({
   displayName: 'ChevronRightIcon',
+  // Points along the reading direction: mirrored in right-to-left languages.
+  defaultProps: MIRROR_IN_RTL,
   d: 'M10 6 8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z',
 });
 
 export const ChevronLeftIcon = createIcon({
   displayName: 'ChevronLeftIcon',
+  // Points along the reading direction: mirrored in right-to-left languages.
+  defaultProps: MIRROR_IN_RTL,
   d: 'M15.41 7.41 14 6l-6 6 6 6 1.41-1.41L10.83 12z',
 });
 

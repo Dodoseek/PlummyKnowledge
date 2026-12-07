@@ -31,6 +31,7 @@ connects document sources, indexes them, gives employees secure search and answe
 - Hybrid search (vectors in pgvector and PostgreSQL full-text search, fused with RRF).
 - Assistants over one or more knowledge bases; chat with streamed answers, stop and history.
 - Administration: background jobs, audit log, outbound network allowlist, backups and restore.
+- The interface and the emails in 17 languages: English, Arabic (right to left), Chinese (Simplified and Traditional), Dutch, French, German, Indonesian, Italian, Japanese, Korean, Polish, Portuguese (Brazil), Russian, Spanish, Turkish and Ukrainian ([translations](docs/guides/translations.md)).
 
 ## How it works
 

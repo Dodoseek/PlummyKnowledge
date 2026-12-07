@@ -1,11 +1,13 @@
 import { createContext, useContext } from 'react';
 
-import { CATALOGS, DEFAULT_LOCALE, REFERENCE_CATALOG, type MessageKey } from './catalogs';
-import { formatMessage, type Params } from './translate';
+import { DEFAULT_LOCALE, loadedCatalog, REFERENCE_CATALOG, type MessageKey } from './catalogs';
+import { directionOf, formatMessage, type Catalog, type Params } from './translate';
 
 export interface I18n {
   /** The active language tag, e.g. `en` or `ru`. */
   locale: string;
+  /** The text direction of the language: `rtl` for Arabic. */
+  dir: 'ltr' | 'rtl';
   /** The text of a key; `count` picks the plural form. */
   t: (key: MessageKey, params?: Params) => string;
   /** The text of a key built at run time (an error code), or undefined when no catalog has it. */
@@ -20,8 +22,12 @@ export interface I18n {
 export type Translate = I18n['t'];
 export type Lookup = I18n['lookup'];
 
-export function createI18n(locale: string, setLocale: I18n['setLocale']): I18n {
-  const catalog = CATALOGS[locale] ?? REFERENCE_CATALOG;
+/** The translation functions of a language; without its catalog (not loaded yet, unknown) the texts are English. */
+export function createI18n(
+  locale: string,
+  setLocale: I18n['setLocale'],
+  catalog: Catalog = loadedCatalog(locale) ?? REFERENCE_CATALOG,
+): I18n {
   const lookup = (key: string, params?: Params) => {
     const message = catalog[key] ?? REFERENCE_CATALOG[key];
     return message === undefined ? undefined : formatMessage(message, locale, params);
@@ -30,6 +36,7 @@ export function createI18n(locale: string, setLocale: I18n['setLocale']): I18n {
   const date = new Intl.DateTimeFormat(locale, { dateStyle: 'medium' });
   return {
     locale,
+    dir: directionOf(locale),
     t: (key, params) => lookup(key, params) ?? key,
     lookup,
     setLocale,

@@ -61,7 +61,7 @@ export function SetupHints({
           borderRadius="md"
           p={3}
           spacing={4}
-          textAlign="left"
+          textAlign="start"
           data-testid={`setup-step-${step.id}`}
         >
           <Text>

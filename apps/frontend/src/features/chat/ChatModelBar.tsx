@@ -155,7 +155,7 @@ function LimitRing({
                   <Text fontSize="sm" fontWeight={600}>
                     {t(PERIOD_LABELS[period])}
                   </Text>
-                  <Text fontSize="xs" color="fg.subtle" textAlign="right">
+                  <Text fontSize="xs" color="fg.subtle" textAlign="end">
                     {t('chat.limits.resets', { at: formatDateTime(resetsAt) })}
                   </Text>
                 </Flex>

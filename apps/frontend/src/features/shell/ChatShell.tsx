@@ -47,7 +47,7 @@ export function ChatShell() {
           w={collapsed ? '64px' : '260px'}
           flexShrink={0}
           bg="bg.sidebar"
-          borderRightWidth="1px"
+          borderEndWidth="1px"
           borderColor="border.subtle"
           transition="width 240ms cubic-bezier(0.2, 0, 0, 1)"
         >
@@ -55,7 +55,7 @@ export function ChatShell() {
         </Box>
       )}
       {narrow && (
-        <Drawer isOpen={drawer.isOpen} onClose={drawer.onClose} placement="left">
+        <Drawer isOpen={drawer.isOpen} onClose={drawer.onClose} placement="start">
           <DrawerOverlay />
           <DrawerContent maxW="300px" bg="bg.sidebar" aria-label={t('shell.sidebar')}>
             <Sidebar collapsed={false} drawer onToggle={drawer.onClose} onNavigate={drawer.onClose} />

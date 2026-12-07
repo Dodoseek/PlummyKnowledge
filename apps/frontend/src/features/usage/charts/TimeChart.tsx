@@ -125,8 +125,9 @@ export function TimeChart({
   const slot = WIDTH / Math.max(count, 1);
   const barWidth = slot * (count > 40 ? 0.8 : 0.6);
 
+  // The time axis reads left to right in every language, Arabic included.
   return (
-    <Stack spacing={3}>
+    <Stack spacing={3} dir="ltr">
       <Flex gap={2} minW={0}>
         {/* Y-axis labels: text in the page, not in the stretched drawing. */}
         <Box position="relative" h={`${HEIGHT}px`} w="14" flexShrink={0} aria-hidden="true">

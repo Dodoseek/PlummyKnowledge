@@ -48,6 +48,7 @@ function patches(fetchMock: ReturnType<typeof mockApi>): Request[] {
 afterEach(() => {
   vi.restoreAllMocks();
   document.documentElement.lang = '';
+  document.documentElement.dir = '';
 });
 
 describe('interface language', () => {
@@ -60,11 +61,39 @@ describe('interface language', () => {
   });
 
   it('falls back to English for a browser language without a catalog', async () => {
-    setBrowserLanguages(['de-DE', 'fr']);
+    setBrowserLanguages(['sv-SE', 'fi']);
     renderAt('/login', signedOut);
 
     expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
     expect(document.documentElement.lang).toBe('en');
+  });
+
+  it('picks Traditional Chinese for a browser in Taiwan', async () => {
+    setBrowserLanguages(['zh-TW', 'en-US']);
+    renderAt('/login', signedOut);
+
+    await waitFor(() => {
+      expect(document.documentElement.lang).toBe('zh-Hant');
+    });
+    expect(document.documentElement.dir).toBe('ltr');
+  });
+
+  it('mirrors the page for Arabic and back for English', async () => {
+    setBrowserLanguages(['ar-EG']);
+    const fetchMock = renderAt('/login', signedOut);
+
+    await waitFor(() => {
+      expect(document.documentElement.dir).toBe('rtl');
+    });
+    expect(document.documentElement.lang).toBe('ar');
+    // The sign-in form is the Arabic one, not English text in a mirrored page.
+    expect(screen.queryByRole('heading', { name: 'Sign in' })).toBeNull();
+
+    await chooseOption(userEvent, screen.getByRole('combobox'), 'en');
+
+    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
+    expect(document.documentElement.dir).toBe('ltr');
+    expect(patches(fetchMock)).toHaveLength(0);
   });
 
   it('prefers the choice made in this browser to the browser languages', async () => {

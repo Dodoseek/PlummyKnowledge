@@ -62,7 +62,7 @@ export function UserMenu({ compact = false, onNavigate }: { compact?: boolean; o
           <HStack spacing={3} minW={0}>
             <Avatar name={name} size="sm" bg="bg.active" color="fg.accent" fontWeight={700} />
             {!compact && (
-              <Text fontSize="sm" fontWeight={700} noOfLines={1} textAlign="left">
+              <Text fontSize="sm" fontWeight={700} noOfLines={1} textAlign="start">
                 {name}
               </Text>
             )}

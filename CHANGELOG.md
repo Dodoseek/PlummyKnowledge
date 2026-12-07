@@ -12,6 +12,17 @@ separately.
 
 ### Added
 
+- The interface and the emails speak 17 languages (ADR-029): besides English and Russian, Spanish, German, French,
+  Portuguese (Brazil), Japanese, Italian, Dutch, Polish, Turkish, Ukrainian, Korean, Chinese (Simplified `zh-Hans`
+  and Traditional `zh-Hant`), Arabic and Indonesian. Each user picks the language in the account menu; before sign-in
+  it follows the browser (`zh-TW` and `zh-HK` get Traditional Chinese, `zh-CN` Simplified). Arabic turns the whole
+  interface right to left. Japanese, Korean, Chinese and Arabic text uses the system fonts of its script. Only
+  English is part of the app bundle; another language is downloaded when it is chosen. Invitations,
+  password reset, setup codes and the other emails go out in the recipient's language. The new translations are
+  machine translations awaiting review by native speakers ([docs/guides/translations.md](docs/guides/translations.md)).
+  API: `locale` (`PATCH /auth/me`, the setup wizard) also accepts a script subtag, such as `zh-Hant`
+  (migration `0034`).
+
 - Yandex Disk as a third external source (ADR-040). An administrator registers an app at oauth.yandex.ru and enters
   its ClientID and secret in **Settings → External sources** (there are no environment variables for Yandex); then a
   knowledge base takes a Yandex Disk folder like a Google Drive one: connect a Yandex account, choose a folder, and

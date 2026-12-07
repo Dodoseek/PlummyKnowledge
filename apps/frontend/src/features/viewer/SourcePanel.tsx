@@ -29,10 +29,10 @@ export function SourcePanel({ address, onClose }: { address: SourceAddress | nul
           chunk_id: address.chunkId,
         });
   return (
-    <Drawer isOpen={address !== null} onClose={onClose} placement="right" size={size}>
+    <Drawer isOpen={address !== null} onClose={onClose} placement="end" size={size}>
       <DrawerOverlay bg="blackAlpha.300" />
       <DrawerContent bg="bg.surface" data-testid="source-panel">
-        <DrawerCloseButton aria-label={t('viewer.close')} top={4} right={4} color="fg.muted" />
+        <DrawerCloseButton aria-label={t('viewer.close')} top={4} insetEnd={4} color="fg.muted" />
         <DrawerHeader
           as="h2"
           fontFamily="heading"

@@ -705,7 +705,12 @@ sequenceDiagram
   Язык: `Session.user.locale` → `localStorage` (`plummy.locale`) → `navigator.languages` → английский; выбор
   после входа сохраняется `PATCH /auth/me`. Ошибки API переводятся по `code` (`error.*`, `fieldError.*`),
   английский `detail` сервера — запасной текст. Тест `i18n/catalogs.test.ts` сверяет ключи, плейсхолдеры и
-  плюральные формы всех каталогов.
+  плюральные формы всех каталогов. 17 языков; подбор по `navigator.languages` учитывает письменность
+  (`Intl.Locale.maximize`: `zh-TW` → `zh-Hant`). Направление (`dir` на `<html>`, `direction` темы Chakra) — по
+  письменности языка: арабский справа налево; вёрстка — логическими свойствами (`ps`/`pe`, `insetEnd`,
+  `placement="end"`), направленные иконки отражаются (`MIRROR_IN_RTL` в `shared/components/icons.tsx`). CJK и арабский — системные шрифты
+  письменности по `:lang()` (`app/scriptFonts.css`). Каталоги, кроме `en`, — отдельные чанки, загружаемые при выборе
+  языка; названия языков — `Intl.DisplayNames`. Письма — `application/mail/locales/<tag>.py` на тех же языках.
 - Frontend **не является security boundary** (§5): скрытие кнопок — UX, не защита.
 - **[Proposed]** Типы DTO генерируются из OpenAPI-схемы FastAPI, чтобы контракт не расходился.
 

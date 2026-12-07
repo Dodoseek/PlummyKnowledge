@@ -256,7 +256,16 @@ async def test_language_change_is_not_audited(harness: Harness, admin: httpx.Asy
     assert await audit_actions(harness) == before
 
 
-@pytest.mark.parametrize("value", ["english", "RU", "ru_RU", "", "../../etc", "x" * 36, 5])
+async def test_language_with_a_script_is_kept(harness: Harness, admin: httpx.AsyncClient) -> None:
+    response = await admin.patch("/api/v1/auth/me", json={"locale": "zh-Hant"})
+    assert response.status_code == 200
+    assert response.json()["user"]["locale"] == "zh-Hant"
+    assert await harness.sql("SELECT locale FROM users WHERE email = :e", e=ADMIN_EMAIL) == [("zh-Hant",)]
+
+
+@pytest.mark.parametrize(
+    "value", ["english", "RU", "ru_RU", "", "../../etc", "x" * 36, 5, "zh-hant", "zh-HANT", "zh-TW-Hant"]
+)
 async def test_invalid_language_is_rejected(
     harness: Harness, admin: httpx.AsyncClient, value: object
 ) -> None:

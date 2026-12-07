@@ -10,7 +10,10 @@ const colorModeConfig: ThemeConfig = {
   useSystemColorMode: false,
 };
 
-/** Fonts are bundled (src/app/fonts.ts): the production CSP allows only `font-src 'self'`. */
+/**
+ * Fonts are bundled (src/app/fonts.ts): the production CSP allows only `font-src 'self'`. Keep SANS_FALLBACK in
+ * step with src/app/scriptFonts.css (system fonts of the CJK and Arabic scripts).
+ */
 const SANS_FALLBACK = "system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif";
 const MONO_FALLBACK = "ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace";
 

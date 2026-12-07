@@ -141,9 +141,9 @@ function QuoteBlock({ text, onRemove }: { text: string; onRemove?: () => void })
     <Flex
       align="flex-start"
       gap={2}
-      borderLeftWidth="3px"
+      borderStartWidth="3px"
       borderColor="border.strong"
-      pl={3}
+      ps={3}
       color="fg.muted"
       fontSize="sm"
       role="group"
@@ -245,7 +245,7 @@ function AnswerBlock({
           ? {
               '.answer-markdown > :last-child::after': {
                 content: '"▍"',
-                ml: '1px',
+                marginInlineStart: '1px',
                 color: 'fg.accent',
                 animation: `${blink} 1s step-end infinite`,
               },
@@ -459,8 +459,8 @@ function Composer({
         borderColor="border.strong"
         borderRadius="3xl"
         bg="bg.surface"
-        pl={5}
-        pr={2}
+        ps={5}
+        pe={2}
         py={2}
         boxShadow="sm"
         transition="border-color 120ms ease-out"
@@ -468,7 +468,7 @@ function Composer({
         opacity={disabled ? 0.6 : 1}
       >
         {quote !== null && (
-          <Box pt={2} pr={2} pb={1}>
+          <Box pt={2} pe={2} pb={1}>
             <QuoteBlock text={quote} {...(onRemoveQuote !== undefined && { onRemove: onRemoveQuote })} />
           </Box>
         )}

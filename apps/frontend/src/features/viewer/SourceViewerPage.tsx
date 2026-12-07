@@ -64,7 +64,7 @@ function Passage({ text, cited = false }: { text: string; cited?: boolean }) {
       px={4}
       py={3}
       borderRadius="md"
-      borderLeftWidth={cited ? '4px' : '0'}
+      borderStartWidth={cited ? '4px' : '0'}
       borderColor="brand.500"
       {...(cited ? { bg: 'bg.highlight' } : { color: 'fg.muted' })}
       data-testid={cited ? 'cited-passage' : 'context-passage'}

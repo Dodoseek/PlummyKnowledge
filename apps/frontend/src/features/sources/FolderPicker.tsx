@@ -81,7 +81,7 @@ function FolderRow({
         gap={3}
         px={1}
         fontWeight={400}
-        textAlign="left"
+        textAlign="start"
         aria-label={entry.kind === 'folder' ? entry.name : t(ENTRY_LABELS[entry.kind], { name: entry.name })}
         onClick={onOpen}
       >

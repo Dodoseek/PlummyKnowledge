@@ -1,12 +1,26 @@
 import { describe, expect, it } from 'vitest';
 
-import { AVAILABLE_LOCALES, CATALOGS, DEFAULT_LOCALE, LANGUAGES, REFERENCE_CATALOG } from './catalogs';
-import { isPluralMessage, placeholdersOf, type Message } from './translate';
+import {
+  AVAILABLE_LOCALES,
+  DEFAULT_LOCALE,
+  endonym,
+  LANGUAGES,
+  loadCatalog,
+  loadedCatalog,
+  REFERENCE_CATALOG,
+} from './catalogs';
+import { isPluralMessage, placeholdersOf, type Catalog, type Message } from './translate';
 
 /**
  * Every catalog is checked against the English one (ADR-029 §2): a translation that is missing, empty, has an
  * unknown placeholder or lacks a plural form of its language fails here, not in front of a user.
  */
+// All catalogs at once for the checks; the app loads them one by one.
+const CATALOGS: Record<string, Catalog> = Object.fromEntries(
+  Object.entries(import.meta.glob<Catalog>('./locales/*.json', { eager: true, import: 'default' })).map(
+    ([path, catalog]) => [path.slice(path.lastIndexOf('/') + 1, -'.json'.length), catalog],
+  ),
+);
 const referenceKeys = Object.keys(REFERENCE_CATALOG).sort();
 const translations = Object.entries(CATALOGS).filter(([tag]) => tag !== DEFAULT_LOCALE);
 
@@ -15,14 +29,53 @@ function texts(message: Message): string[] {
 }
 
 describe('translation catalogs', () => {
-  it('include English and Russian', () => {
-    expect(AVAILABLE_LOCALES).toEqual(expect.arrayContaining(['en', 'ru']));
-    expect(CATALOGS[DEFAULT_LOCALE]).toBe(REFERENCE_CATALOG);
+  it('include the seventeen languages of the interface', () => {
+    expect([...AVAILABLE_LOCALES].sort()).toEqual([
+      'ar',
+      'de',
+      'en',
+      'es',
+      'fr',
+      'id',
+      'it',
+      'ja',
+      'ko',
+      'nl',
+      'pl',
+      'pt-BR',
+      'ru',
+      'tr',
+      'uk',
+      'zh-Hans',
+      'zh-Hant',
+    ]);
+    expect(Object.keys(CATALOGS).sort()).toEqual([...AVAILABLE_LOCALES].sort());
   });
 
   it('name every language in that language', () => {
-    expect(LANGUAGES.find((language) => language.tag === 'en')?.name).toBe('English');
-    expect(LANGUAGES.find((language) => language.tag === 'ru')?.name).toBe('Русский');
+    const names = Object.fromEntries(LANGUAGES.map((language) => [language.tag, language.name]));
+    expect(names).toMatchObject({
+      en: 'English',
+      ru: 'Русский',
+      es: 'Español',
+      ja: '日本語',
+      ar: 'العربية',
+      'zh-Hans': '简体中文',
+      'zh-Hant': '繁體中文',
+      'pt-BR': 'Português (Brasil)',
+    });
+    // No two languages share a name, and every name is a real one, not a tag.
+    expect(new Set(Object.values(names)).size).toBe(LANGUAGES.length);
+    for (const { tag, name } of LANGUAGES) expect(name, tag).not.toBe(tag);
+    expect(endonym('not a tag')).toBe('not a tag');
+  });
+
+  it('keeps English in the bundle and loads another language on demand', async () => {
+    expect(loadedCatalog(DEFAULT_LOCALE)).toBe(REFERENCE_CATALOG);
+    const catalog = await loadCatalog('uk');
+    expect(catalog['common.save']).toBe(CATALOGS.uk?.['common.save']);
+    expect(loadedCatalog('uk')).toBe(catalog);
+    expect(await loadCatalog('xx')).toBe(REFERENCE_CATALOG);
   });
 
   it.each(translations)('%s has exactly the keys of the English catalog', (_tag, catalog) => {
@@ -68,6 +121,16 @@ describe('translation catalogs', () => {
       })
       .map(([key]) => key);
     expect(incomplete).toEqual([]);
+  });
+
+  // Direction comes from the layout (`dir`); invisible direction marks in a text would fight it.
+  it.each(translations)('%s has no bidirectional control characters', (_tag, catalog) => {
+    const marked = Object.entries(catalog)
+      .filter(([, message]) =>
+        texts(message).some((text) => /[\u200e\u200f\u202a-\u202e\u2066-\u2069]/u.test(text)),
+      )
+      .map(([key]) => key);
+    expect(marked).toEqual([]);
   });
 
   it('keeps markup out of the texts', () => {

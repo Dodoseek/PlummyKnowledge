@@ -13,7 +13,7 @@ from uuid import UUID
 MAX_DISPLAY_NAME_LENGTH = 200
 MAX_USER_AGENT_LENGTH = 512
 # An interface language tag (ADR-029 §4): `ll` or `ll-RR`. Format only: the catalogs belong to the frontend.
-LOCALE_PATTERN = re.compile(r"[a-z]{2,3}(-[A-Z]{2})?")
+LOCALE_PATTERN = re.compile(r"[a-z]{2,3}(-[A-Z][a-z]{3})?(-[A-Z]{2})?")
 
 
 class UserStatus(StrEnum):
@@ -64,9 +64,9 @@ class InvalidLocaleError(ValueError):
 
 
 def normalize_locale(value: str) -> str:
-    """A language tag such as ``en``, ``ru`` or ``pt-BR`` (ADR-029 §4)."""
+    """A language tag such as ``en``, ``pt-BR`` or ``zh-Hant`` (language, script, region) (ADR-029 §4)."""
     if LOCALE_PATTERN.fullmatch(value) is None:
-        raise InvalidLocaleError("The language must be a tag such as en, ru or pt-BR.")
+        raise InvalidLocaleError("The language must be a tag such as en, pt-BR or zh-Hant.")
     return value
 
 

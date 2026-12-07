@@ -49,9 +49,24 @@ export function formatMessage(message: Message, locale: string, params: Params =
   });
 }
 
+/** The likely script and region of a tag (`zh-TW` → Hant, TW; `ru` → Cyrl, RU), or undefined if it is invalid. */
+function likely(tag: string): { language: string; script?: string; region?: string } | undefined {
+  try {
+    const locale = new Intl.Locale(tag).maximize();
+    return {
+      language: locale.language,
+      ...(locale.script === undefined ? {} : { script: locale.script }),
+      ...(locale.region === undefined ? {} : { region: locale.region }),
+    };
+  } catch {
+    return undefined;
+  }
+}
+
 /**
- * The best available locale for a list of preferences (most preferred first): an exact tag, then the language
- * alone (`ru-RU` → `ru`), then any tag of that language (`pt` → `pt-BR`). Matching ignores case.
+ * The best available locale for a list of preferences (most preferred first): an exact tag, then a tag of the
+ * same language written in the same script (`ru-RU` → `ru`, `zh-TW` → `zh-Hant`, `zh-CN` → `zh-Hans`) — the one
+ * of the same region first —, then any tag of that language (`pt` → `pt-BR`). Matching ignores case.
  */
 export function matchLocale(
   preferences: readonly (string | null | undefined)[],
@@ -61,14 +76,25 @@ export function matchLocale(
   const byLower = new Map(available.map((tag) => [tag.toLowerCase(), tag]));
   for (const preference of preferences) {
     if (preference === null || preference === undefined || preference === '') continue;
-    const wanted = preference.toLowerCase();
-    const exact = byLower.get(wanted);
+    const exact = byLower.get(preference.toLowerCase());
     if (exact !== undefined) return exact;
-    const language = wanted.split('-')[0] ?? wanted;
-    const base = byLower.get(language);
-    if (base !== undefined) return base;
-    const sameLanguage = available.find((tag) => tag.toLowerCase().split('-')[0] === language);
-    if (sameLanguage !== undefined) return sameLanguage;
+    const wanted = likely(preference);
+    const language = wanted?.language ?? preference.toLowerCase().split('-')[0] ?? '';
+    const candidates = available.filter((tag) => tag.toLowerCase().split('-')[0] === language);
+    if (candidates.length === 0) continue;
+    const sameScript = candidates.filter((tag) => likely(tag)?.script === wanted?.script);
+    const sameRegion = sameScript.find((tag) => likely(tag)?.region === wanted?.region);
+    const best = sameRegion ?? sameScript[0] ?? candidates.find((tag) => !tag.includes('-')) ?? candidates[0];
+    if (best !== undefined) return best;
   }
   return fallback;
+}
+
+/** Scripts written right to left (Unicode, ISO 15924). */
+const RTL_SCRIPTS = new Set(['Arab', 'Hebr', 'Syrc', 'Thaa', 'Nkoo', 'Adlm', 'Rohg', 'Mand', 'Samr']);
+
+/** The text direction of a language, from its likely script (`ar`, `fa`, `he` → rtl). */
+export function directionOf(tag: string): 'ltr' | 'rtl' {
+  const script = likely(tag)?.script;
+  return script !== undefined && RTL_SCRIPTS.has(script) ? 'rtl' : 'ltr';
 }

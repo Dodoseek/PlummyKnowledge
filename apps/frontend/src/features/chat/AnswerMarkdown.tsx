@@ -203,12 +203,12 @@ function components(byId: Map<string, Citation>, verified: ReadonlySet<string>, 
       </Box>
     ),
     ul: ({ children }) => (
-      <Box as="ul" pl={5} my={2}>
+      <Box as="ul" ps={5} my={2}>
         {children}
       </Box>
     ),
     ol: ({ children }) => (
-      <Box as="ol" pl={5} my={2}>
+      <Box as="ol" ps={5} my={2}>
         {children}
       </Box>
     ),

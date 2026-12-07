@@ -272,7 +272,7 @@ function UsageDashboard() {
           <Tab key={value} whiteSpace="nowrap" flexShrink={0}>
             {t(`usage.tab.${value}`)}
             {value === 'errors' && errorCount > 0 && (
-              <Badge ml={2} colorScheme="red" borderRadius="full" px={2}>
+              <Badge ms={2} colorScheme="red" borderRadius="full" px={2}>
                 {formatNumber(errorCount)}
               </Badge>
             )}

@@ -160,7 +160,7 @@ Instance Settings и при чтении ограничиваются ими (ef
 | `display_name` | `text` | NOT NULL, 1–200 символов |
 | `password_hash` | `text` | Argon2id ([ADR-013](adr/0013-auth-session-strategy.md)); NULL у `invited` (до активации) и у пользователей, входящих только через IdP ([ADR-026](adr/0026-oidc-single-sign-on.md)) |
 | `status` | `text` | `active` \| `disabled` \| `invited`; NOT NULL, по умолчанию `active` |
-| `locale` | `text` | Язык интерфейса и писем, выбранный пользователем ([ADR-029](adr/0029-interface-localization.md)); NULL — не выбран. CHECK `locale ~ '^[a-z]{2,3}(-[A-Z]{2})?$'` (только формат: каталоги — во frontend) |
+| `locale` | `text` | Язык интерфейса и писем, выбранный пользователем ([ADR-029](adr/0029-interface-localization.md)); NULL — не выбран. CHECK `locale ~ '^[a-z]{2,3}(-[A-Z][a-z]{3})?(-[A-Z]{2})?$'` (только формат: каталоги — во frontend) |
 | `last_login_at` | `timestamptz` | |
 | `password_changed_at` | `timestamptz` | Сессии, созданные раньше, отклоняются |
 | `deleted_at` | `timestamptz` | Soft delete; удалённый пользователь не может войти, его email освобождается |
@@ -898,7 +898,8 @@ Blueprint требует **определить** lifecycle и сроки; ко�
   (`mail_settings`, `application_settings`, колонки мастера в `instance_state`, вид секрета `smtp_password`, право
   `system.mail.manage` администратору, ADR-028), `0022` (`instance_state.setup_admin_locale`, ADR-029), `0029`
   (`connector_settings`, право `system.connectors.manage` администратору, ADR-034), `0033` (тип `yandex_disk` в
-  CHECK `data_sources` и `connector_settings`, ADR-040; downgrade отказывает, если такие строки есть).
+  CHECK `data_sources` и `connector_settings`, ADR-040; downgrade отказывает, если такие строки есть), `0034` (CHECK
+  тегов языка с письменностью `zh-Hant`, ADR-029).
 
 ## 10. Открытые вопросы
 

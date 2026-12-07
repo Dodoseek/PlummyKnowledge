@@ -126,7 +126,7 @@ export function NotificationBell({ onNavigate }: { onNavigate?: () => void }) {
                 <Badge
                   position="absolute"
                   top={1}
-                  right={1}
+                  insetEnd={1}
                   colorScheme="red"
                   variant="solid"
                   borderRadius="full"

@@ -1,0 +1,61 @@
+/*
+ * Fonts of the scripts the brand fonts lack (ADR-029 §7). Poppins and Lato have no CJK or Arabic glyphs, and
+ * bundling those fonts would weigh megabytes: these languages use the system fonts of their script, chosen by
+ * `lang` so that Han characters take the Japanese, Korean, Simplified or Traditional Chinese shapes. Latin text
+ * keeps the brand fonts. The page language sets Chakra's font tokens; an element in another language (a name in
+ * the language list) gets its own font. The tail of each stack is SANS_FALLBACK of theme.ts.
+ *
+ * Plain CSS on purpose: Chakra's style objects rewrite comma lists in custom properties.
+ */
+html:lang(ja) {
+  --plummy-script-fonts:
+    'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Yu Gothic UI', 'Yu Gothic', Meiryo, 'Noto Sans JP',
+    'Noto Sans CJK JP';
+}
+html:lang(ko) {
+  --plummy-script-fonts: 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR', 'Noto Sans CJK KR';
+}
+html:lang(zh-Hans) {
+  --plummy-script-fonts:
+    'PingFang SC', 'Microsoft YaHei UI', 'Microsoft YaHei', 'Noto Sans SC', 'Noto Sans CJK SC',
+    'Source Han Sans SC';
+}
+html:lang(zh-Hant) {
+  --plummy-script-fonts:
+    'PingFang TC', 'Microsoft JhengHei UI', 'Microsoft JhengHei', 'Noto Sans TC', 'Noto Sans CJK TC',
+    'Source Han Sans TC';
+}
+html:lang(ar) {
+  --plummy-script-fonts:
+    'SF Arabic', 'Geeza Pro', 'Segoe UI', Tahoma, 'Noto Sans Arabic', 'Noto Naskh Arabic';
+}
+
+html:is(:lang(ja), :lang(ko), :lang(zh-Hans), :lang(zh-Hant), :lang(ar)) {
+  --chakra-fonts-body:
+    Lato, var(--plummy-script-fonts), system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial,
+    sans-serif;
+  --chakra-fonts-heading:
+    Poppins, var(--plummy-script-fonts), system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue',
+    Arial, sans-serif;
+}
+
+[lang]:not(html):lang(ja) {
+  font-family: Lato, 'Hiragino Sans', 'Yu Gothic UI', Meiryo, 'Noto Sans JP', sans-serif;
+}
+[lang]:not(html):lang(ko) {
+  font-family: Lato, 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR', sans-serif;
+}
+[lang]:not(html):lang(zh-Hans) {
+  font-family: Lato, 'PingFang SC', 'Microsoft YaHei UI', 'Noto Sans SC', sans-serif;
+}
+[lang]:not(html):lang(zh-Hant) {
+  font-family: Lato, 'PingFang TC', 'Microsoft JhengHei UI', 'Noto Sans TC', sans-serif;
+}
+[lang]:not(html):lang(ar) {
+  font-family: Lato, 'SF Arabic', 'Geeza Pro', Tahoma, 'Noto Sans Arabic', sans-serif;
+}
+
+/* Letter spacing breaks the joined letters of Arabic. */
+html:lang(ar) * {
+  letter-spacing: normal !important;
+}

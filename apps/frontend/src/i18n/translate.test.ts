@@ -1,7 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
+
+import { loadCatalog } from './catalogs';
 
 import { createI18n } from './context';
-import { formatMessage, matchLocale, placeholdersOf } from './translate';
+import { directionOf, formatMessage, matchLocale, placeholdersOf } from './translate';
 
 const FILES = { one: '{count} file', other: '{count} files' };
 const FILES_RU = {
@@ -43,6 +45,78 @@ describe('formatMessage', () => {
     expect(formatMessage(FILES_RU, 'ru', { count })).toBe(text);
   });
 
+  // Languages with more forms than Russian, and languages without forms.
+  it.each<[string, Record<string, string>, [number, string][]]>([
+    [
+      'ar',
+      { zero: 'z', one: 'o', two: 't', few: 'f', many: 'm', other: 'x' },
+      [
+        [0, 'z'],
+        [1, 'o'],
+        [2, 't'],
+        [3, 'f'],
+        [10, 'f'],
+        [11, 'm'],
+        [99, 'm'],
+        [100, 'x'],
+        [103, 'f'],
+      ],
+    ],
+    [
+      'pl',
+      { one: 'o', few: 'f', many: 'm', other: 'x' },
+      [
+        [1, 'o'],
+        [2, 'f'],
+        [5, 'm'],
+        [12, 'm'],
+        [22, 'f'],
+        [1.5, 'x'],
+      ],
+    ],
+    [
+      'uk',
+      { one: 'o', few: 'f', many: 'm', other: 'x' },
+      [
+        [1, 'o'],
+        [21, 'o'],
+        [3, 'f'],
+        [11, 'm'],
+      ],
+    ],
+    [
+      'ja',
+      { other: 'x' },
+      [
+        [0, 'x'],
+        [1, 'x'],
+        [2, 'x'],
+      ],
+    ],
+    [
+      'zh-Hant',
+      { other: 'x' },
+      [
+        [1, 'x'],
+        [5, 'x'],
+      ],
+    ],
+    [
+      'fr',
+      { one: 'o', many: 'm', other: 'x' },
+      [
+        [0, 'o'],
+        [1, 'o'],
+        [2, 'x'],
+        [1_000_000, 'm'],
+      ],
+    ],
+  ])('picks the %s plural form', (locale, message, cases) => {
+    for (const [count, form] of cases) {
+      expect(formatMessage(message as { other: string }, locale, { count }), `${count}`).toBe(form);
+    }
+  });
+
   it('formats count with the digit grouping of the language, other numbers as they are', () => {
     expect(formatMessage(FILES, 'en', { count: 12345 })).toBe('12,345 files');
     expect(formatMessage(FILES_RU, 'ru', { count: 12345 }).replace(/\s/u, ' ')).toBe('12 345 файлов');
@@ -73,13 +147,63 @@ describe('matchLocale', () => {
   ])('%j → %s', (preferences, expected) => {
     expect(matchLocale(preferences, available, 'en')).toBe(expected);
   });
+
+  const chinese = ['en', 'zh-Hans', 'zh-Hant'];
+
+  it.each<[string, string]>([
+    ['zh-Hant', 'zh-Hant'],
+    ['zh-hant', 'zh-Hant'],
+    ['zh-TW', 'zh-Hant'],
+    ['zh-HK', 'zh-Hant'],
+    ['zh-Hant-HK', 'zh-Hant'],
+    ['zh-CN', 'zh-Hans'],
+    ['zh-SG', 'zh-Hans'],
+    ['zh', 'zh-Hans'],
+    ['not a tag', 'en'],
+  ])('Chinese %s → %s by script', (preference, expected) => {
+    expect(matchLocale([preference], chinese, 'en')).toBe(expected);
+  });
+
+  it('prefers the tag of the same region', () => {
+    expect(matchLocale(['pt-PT'], ['pt-BR', 'pt-PT'], 'en')).toBe('pt-PT');
+    expect(matchLocale(['pt-PT'], ['pt-BR'], 'en')).toBe('pt-BR');
+  });
+});
+
+describe('directionOf', () => {
+  it.each([
+    ['ar', 'rtl'],
+    ['ar-EG', 'rtl'],
+    ['he', 'rtl'],
+    ['fa', 'rtl'],
+    ['en', 'ltr'],
+    ['ru', 'ltr'],
+    ['zh-Hant', 'ltr'],
+    ['ja', 'ltr'],
+    ['not a tag', 'ltr'],
+  ])('%s is %s', (tag, dir) => {
+    expect(directionOf(tag)).toBe(dir);
+  });
 });
 
 describe('createI18n', () => {
   const noop = () => Promise.resolve();
 
+  beforeAll(async () => {
+    await loadCatalog('ru');
+  });
+
   it('translates into the active language', () => {
     expect(createI18n('ru', noop).t('common.save')).toBe('Сохранить');
+  });
+
+  it('knows the direction of the language', () => {
+    expect(createI18n('ar', noop).dir).toBe('rtl');
+    expect(createI18n('en', noop).dir).toBe('ltr');
+  });
+
+  it('shows English until the catalog of a language is loaded', () => {
+    expect(createI18n('ru', noop, {}).t('common.save')).toBe('Save');
   });
 
   it('falls back to English for an unknown language', () => {
