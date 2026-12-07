@@ -73,6 +73,7 @@ def _message(
     row: MessageModel,
     citations: Sequence[MessageCitation] = (),
     finish_reason: RunFinishReason | None = None,
+    run_id: UUID | None = None,
 ) -> Message:
     return Message(
         id=row.id,
@@ -87,6 +88,7 @@ def _message(
         error_code=row.error_code,
         citations=tuple(citations),
         finish_reason=finish_reason,
+        generation_run_id=run_id,
     )
 
 
@@ -214,18 +216,18 @@ class SqlMessageRepository:
             result.setdefault(row.message_id, []).append(_citation(row))
         return result
 
-    async def _finish_reasons(self, message_ids: Sequence[UUID]) -> dict[UUID, RunFinishReason]:
-        """How each answer's generation ended; a question has no run, a running answer no reason yet."""
+    async def _runs(self, message_ids: Sequence[UUID]) -> dict[UUID, tuple[UUID, RunFinishReason | None]]:
+        """The run of each answer and how it ended; a question has no run, a running answer no reason yet."""
         if not message_ids:
             return {}
         rows = await self._db.execute(
-            select(GenerationRunModel.message_id, GenerationRunModel.finish_reason).where(
-                GenerationRunModel.message_id.in_(message_ids),
-                GenerationRunModel.finish_reason.is_not(None),
-            )
+            select(
+                GenerationRunModel.message_id, GenerationRunModel.id, GenerationRunModel.finish_reason
+            ).where(GenerationRunModel.message_id.in_(message_ids))
         )
         return {
-            message_id: RunFinishReason(reason) for message_id, reason in rows.all() if reason is not None
+            message_id: (run_id, None if reason is None else RunFinishReason(reason))
+            for message_id, run_id, reason in rows.all()
         }
 
     async def page(self, conversation_id: UUID, page: PageRequest) -> Page[Message]:
@@ -233,9 +235,13 @@ class SqlMessageRepository:
         result = await paginate(self._db, statement, MessageModel, page, lambda row: row)
         ids = [row.id for row in result.items]
         citations = await self._citations(ids)
-        reasons = await self._finish_reasons(ids)
+        runs = await self._runs(ids)
+        items = []
+        for row in result.items:
+            run_id, reason = runs.get(row.id, (None, None))
+            items.append(_message(row, citations.get(row.id, []), reason, run_id))
         return Page(
-            items=[_message(row, citations.get(row.id, []), reasons.get(row.id)) for row in result.items],
+            items=items,
             next_cursor=result.next_cursor,
         )
 
@@ -401,6 +407,37 @@ class SqlGenerationRunRepository:
             )
         )
         return None if row is None else _run(row)
+
+    async def get(self, run_id: UUID) -> GenerationRun | None:
+        row = await self._db.get(GenerationRunModel, run_id, populate_existing=True)
+        return None if row is None else _run(row)
+
+    async def running_in(self, conversation_id: UUID, *, started_after: datetime) -> UUID | None:
+        return await self._db.scalar(
+            select(GenerationRunModel.id)
+            .where(
+                GenerationRunModel.conversation_id == conversation_id,
+                GenerationRunModel.status == RunStatus.RUNNING.value,
+                GenerationRunModel.started_at > started_after,
+            )
+            .limit(1)
+        )
+
+    async def running_conversations(
+        self, conversation_ids: Sequence[UUID], *, started_after: datetime
+    ) -> set[UUID]:
+        if not conversation_ids:
+            return set()
+        rows = await self._db.scalars(
+            select(GenerationRunModel.conversation_id)
+            .where(
+                GenerationRunModel.conversation_id.in_(conversation_ids),
+                GenerationRunModel.status == RunStatus.RUNNING.value,
+                GenerationRunModel.started_at > started_after,
+            )
+            .distinct()
+        )
+        return set(rows.all())
 
     async def finish(self, run: GenerationRun) -> None:
         await self._db.execute(

@@ -38,6 +38,7 @@ function conversation(id: string, title: string, lastMessageAt: string): Convers
     title_source: 'generated',
     assistant: { id: ASSISTANT.id, name: ASSISTANT.name, available: true },
     model_config_id: null,
+    generating: false,
     created_at: lastMessageAt,
     updated_at: lastMessageAt,
     last_message_at: lastMessageAt,
@@ -128,6 +129,33 @@ describe('sidebar', () => {
     expect(links[1]).not.toHaveAttribute('aria-current');
     expect(screen.getByRole('link', { name: 'New chat' })).toHaveAttribute('href', '/chat');
   });
+
+  it('marks a chat whose answer is being written and reads the list again until it is done', async () => {
+    let calls = 0;
+    const { fetchMock } = renderAt(`/chat/${ID_1}`, {
+      'GET /conversations': () => {
+        calls += 1;
+        // The answer is done by the second reading.
+        return page([{ ...CONVERSATIONS[0], generating: calls === 1 }, CONVERSATIONS[1]]);
+      },
+    });
+    const chats = await screen.findByRole('navigation', { name: 'Chats' });
+    const indicator = await within(chats).findByTestId('conversation-generating');
+    expect(indicator).toHaveTextContent('Answer is being written');
+    // Only the chat being answered has it.
+    expect(within(chats).getAllByTestId('conversation-generating')).toHaveLength(1);
+    await waitFor(
+      () => {
+        expect(within(chats).queryByTestId('conversation-generating')).not.toBeInTheDocument();
+      },
+      { timeout: 5000 },
+    );
+    const readings = requests(fetchMock, 'GET', '/conversations').length;
+    expect(readings).toBeGreaterThanOrEqual(2);
+    // Nothing is being written any more: the list is not read again.
+    await new Promise((resolve) => setTimeout(resolve, 3500));
+    expect(requests(fetchMock, 'GET', '/conversations')).toHaveLength(readings);
+  }, 15000);
 
   it('shows an empty list calmly', async () => {
     renderAt('/chat', { 'GET /conversations': page([]) });

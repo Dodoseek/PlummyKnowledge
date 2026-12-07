@@ -6,16 +6,20 @@
 export interface SseEvent {
   event: string;
   data: string;
+  /** The last `id:` seen, sent back as `Last-Event-ID` to resume (ADR-039); `''` before any. */
+  id: string;
 }
 
 /**
  * Incremental parser of the `text/event-stream` format: feed it decoded text as it arrives, in pieces of any
- * size; it returns the events completed by each piece. Comments, `id:` and `retry:` lines are ignored.
+ * size; it returns the events completed by each piece. Comments and `retry:` lines are ignored; `id:` sets the
+ * last event ID, as the SSE standard says.
  */
 export class SseParser {
   private buffer = '';
   private event = '';
   private data: string[] = [];
+  private id = '';
 
   feed(text: string): SseEvent[] {
     this.buffer += text;
@@ -39,7 +43,7 @@ export class SseParser {
         this.event = '';
         return null;
       }
-      const event = { event: this.event || 'message', data: this.data.join('\n') };
+      const event = { event: this.event || 'message', data: this.data.join('\n'), id: this.id };
       this.event = '';
       this.data = [];
       return event;
@@ -51,6 +55,7 @@ export class SseParser {
     if (value.startsWith(' ')) value = value.slice(1);
     if (field === 'event') this.event = value;
     else if (field === 'data') this.data.push(value);
+    else if (field === 'id' && !value.includes('\0')) this.id = value;
     return null;
   }
 }

@@ -176,6 +176,7 @@ ROUTES: dict[tuple[str, str], Rule] = {
     ("GET", "/conversations/{conversation_id}/messages"): own(P.CHAT_USE),
     ("POST", "/chat/stream"): own(P.CHAT_USE),
     ("POST", "/chat/runs/{run_id}/stop"): own(P.CHAT_USE),
+    ("GET", "/chat/runs/{run_id}/stream"): own(P.CHAT_USE),
     # Jobs.
     ("GET", "/audit/events"): perm(P.AUDIT_READ),
     ("GET", "/audit/events/{event_id}"): perm(P.AUDIT_READ),

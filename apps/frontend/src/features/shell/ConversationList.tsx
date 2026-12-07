@@ -34,6 +34,9 @@ import {
 import { groupConversations } from './conversationGroups';
 import { useI18n } from '../../i18n/context';
 
+/** How often the list is read again while an answer is being written in one of the chats. */
+const GENERATING_POLL_MS = 3000;
+
 /** The backend limit for a title (API_CONTRACTS.md §2.13). */
 const TITLE_MAX = 200;
 
@@ -127,6 +130,17 @@ function ConversationRow({
       >
         {conversation.title}
       </Link>
+      {conversation.generating && (
+        <Spinner
+          size="xs"
+          speed="0.8s"
+          color="fg.subtle"
+          flexShrink={0}
+          mx={1}
+          label={t('chats.generating')}
+          data-testid="conversation-generating"
+        />
+      )}
       <Menu placement="bottom-end" isLazy>
         <MenuButton
           as={IconButton}
@@ -220,7 +234,12 @@ export function ConversationList({
 }) {
   const { t } = useI18n();
   const navigate = useNavigate();
-  const list = useListConversationsQuery({});
+  // While an answer is being written somewhere (ADR-039), the list is read again: its indicator goes away
+  // when the answer is done, also when the user is elsewhere.
+  const [polling, setPolling] = useState(false);
+  const list = useListConversationsQuery({}, { pollingInterval: polling ? GENERATING_POLL_MS : 0 });
+  const generating = list.data?.items.some((conversation) => conversation.generating) ?? false;
+  if (generating !== polling) setPolling(generating);
   const [editing, setEditing] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<Conversation | null>(null);
   const groups = useMemo(() => groupConversations(list.data?.items ?? []), [list.data]);

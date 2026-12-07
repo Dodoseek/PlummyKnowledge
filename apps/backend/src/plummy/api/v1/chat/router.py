@@ -1,25 +1,32 @@
-"""``POST /api/v1/chat/stream`` and ``POST /api/v1/chat/runs/{id}/stop`` (API_CONTRACTS.md §3, ADR-019).
+"""``POST /api/v1/chat/stream``, ``GET /api/v1/chat/runs/{id}/stream`` and
+``POST /api/v1/chat/runs/{id}/stop`` (API_CONTRACTS.md §3, ADR-019, ADR-039).
 
-Everything that can be refused is refused before the response starts, as ordinary problem details; after
-``200`` the outcome travels as events. A heartbeat keeps proxies from closing a quiet connection.
+Everything that can be refused is refused before the response starts, as ordinary problem details. The answer
+is then written in the background (ADR-039): the response only follows the generation's events, so a client
+that leaves stops reading, not the answer, and can follow it again later. A heartbeat keeps proxies from
+closing a quiet connection.
 """
 
 from __future__ import annotations
 
-import asyncio
 import logging
+import re
+import time
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
-from typing import Final
+from functools import partial
+from typing import Annotated, Final
 from uuid import UUID
 
-from fastapi import APIRouter, Request, Response, status
+from fastapi import APIRouter, Header, Request, Response, status
 from fastapi.responses import StreamingResponse
 
 from plummy.api.dependencies import ResourcesDep
 from plummy.api.security import CurrentContext
-from plummy.api.v1.chat.schemas import ChatStreamRequest, event_frame, heartbeat_frame
-from plummy.application.chat.send import ChatEvent, SendCommand
+from plummy.api.v1.chat.schemas import ChatStreamRequest, event_payload, frame, heartbeat_frame
+from plummy.application.chat.background import START
+from plummy.application.chat.send import SendCommand
+from plummy.application.ports import LoggedChatEvent
 
 logger = logging.getLogger(__name__)
 
@@ -30,46 +37,25 @@ STREAM_HEADERS: Final = {
     "Cache-Control": "no-cache, no-store",
     "X-Accel-Buffering": "no",  # an nginx in front must not buffer the stream (ADR-019)
 }
+_EVENT_ID: Final = re.compile(r"^\d{1,20}-\d{1,20}$")
 
 
-async def _with_heartbeat(
-    events: AsyncIterator[ChatEvent], interval: float
-) -> AsyncIterator[ChatEvent | None]:
-    """The events, with ``None`` after every ``interval`` seconds without one."""
-    pending: asyncio.Future[ChatEvent] | None = None
+async def _frames(events: AsyncIterator[LoggedChatEvent | None]) -> AsyncIterator[bytes]:
+    quiet_since = time.monotonic()
     try:
-        while True:
-            pending = asyncio.ensure_future(anext(events))
-            while not pending.done():
-                await asyncio.wait({pending}, timeout=interval)
-                if not pending.done():
-                    yield None
-            try:
-                event = pending.result()
-            except StopAsyncIteration:
-                return
-            finally:
-                pending = None
-            yield event
-    finally:
-        if pending is not None and not pending.done():
-            # The client went away while an event was awaited: the generation sees the cancellation.
-            pending.cancel()
-        else:
-            closer = getattr(events, "aclose", None)
-            if closer is not None:
-                await closer()
-
-
-async def _frames(events: AsyncIterator[ChatEvent], correlation_id: str | None) -> AsyncIterator[bytes]:
-    try:
-        async for event in _with_heartbeat(events, HEARTBEAT_SECONDS):
-            if event is None:
+        async for event in events:
+            if event is not None:
+                quiet_since = time.monotonic()
+                yield frame(event.name, event.data, event_id=event.id or None)
+            elif time.monotonic() - quiet_since >= HEARTBEAT_SECONDS:
+                quiet_since = time.monotonic()
                 yield heartbeat_frame(datetime.now(UTC))
-            else:
-                yield event_frame(event, correlation_id=correlation_id)
-    except Exception as exc:  # e.g. the database failed while saving: the stream just ends
+    except Exception as exc:  # e.g. Redis failed while reading: the stream just ends, the answer goes on
         logger.error("chat stream failed", extra={"error_type": type(exc).__name__})
+
+
+def _stream(events: AsyncIterator[LoggedChatEvent | None]) -> StreamingResponse:
+    return StreamingResponse(_frames(events), media_type="text/event-stream", headers=STREAM_HEADERS)
 
 
 @router.post("/stream", response_class=StreamingResponse)
@@ -87,11 +73,24 @@ async def chat_stream(
         ),
     )
     correlation_id = getattr(request.state, "request_id", None)
-    return StreamingResponse(
-        _frames(generation.events(), correlation_id if isinstance(correlation_id, str) else None),
-        media_type="text/event-stream",
-        headers=STREAM_HEADERS,
+    serialize = partial(
+        event_payload, correlation_id=correlation_id if isinstance(correlation_id, str) else None
     )
+    resources.chat.background.start(generation, serialize)
+    return _stream(resources.chat.follow.events(generation.run_id))
+
+
+@router.get("/runs/{run_id}/stream", response_class=StreamingResponse)
+async def follow_generation(
+    run_id: UUID,
+    context: CurrentContext,
+    resources: ResourcesDep,
+    last_event_id: Annotated[str | None, Header()] = None,
+) -> StreamingResponse:
+    """The events of a generation again, from the start or after ``Last-Event-ID`` (ADR-039 §2)."""
+    await resources.chat.follow.open(context, run_id)
+    after = last_event_id if last_event_id is not None and _EVENT_ID.match(last_event_id) else START
+    return _stream(resources.chat.follow.events(run_id, after=after))
 
 
 @router.post("/runs/{run_id}/stop", status_code=status.HTTP_202_ACCEPTED)

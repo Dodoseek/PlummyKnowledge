@@ -59,7 +59,8 @@ const message = (id: string, role: 'user' | 'assistant', content: string, extra:
   ...extra,
 });
 
-const frame = (event: string, data: unknown) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+const frame = (event: string, data: unknown, id?: string) =>
+  `${id === undefined ? '' : `id: ${id}\n`}event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
 const COMPLETE = {
   assistant_message_id: START.assistant_message_id,
   finish_reason: 'stop',
@@ -588,10 +589,10 @@ describe('chat', () => {
     expect(screen.queryByRole('textbox', { name: 'Message' })).toBeNull();
   });
 
-  it('aborts the request when the user leaves the conversation', async () => {
+  it('stops reading, not the answer, when the user leaves the conversation (ADR-039)', async () => {
     const stream = sse(frame('message_start', START));
     let signal: AbortSignal | null | undefined;
-    const { router } = renderAt(`/chat/${CONVERSATION_ID}`, {
+    const { router, fetchMock } = renderAt(`/chat/${CONVERSATION_ID}`, {
       'POST /chat/stream': (init) => {
         signal = init?.signal;
         return stream.response;
@@ -604,6 +605,118 @@ describe('chat', () => {
     await waitFor(() => {
       expect(signal?.aborted).toBe(true);
     });
+    // Only the Stop button stops an answer.
+    expect(requests(fetchMock, 'POST', '/stop')).toHaveLength(0);
+  });
+
+  it('follows an answer still being written when the user comes back to the chat', async () => {
+    const run = sse(
+      frame('message_start', START, '1-0'),
+      frame('token', { delta: 'File the request ' }, '2-0'),
+    );
+    let followed: Request | undefined;
+    const { fetchMock } = renderAt(`/chat/${CONVERSATION_ID}`, {
+      [`GET /conversations/${CONVERSATION_ID}/messages`]: page([
+        message(START.assistant_message_id, 'assistant', '', {
+          status: 'streaming',
+          generation_run_id: START.generation_run_id,
+          completed_at: null,
+        }),
+        message(START.user_message_id, 'user', 'How do I take a vacation?'),
+      ]),
+      [`GET /chat/runs/${START.generation_run_id}/stream`]: (_init, request) => {
+        followed = request;
+        return run.response;
+      },
+    });
+    // The text written so far, live, with the question and the Stop button.
+    expect(await screen.findByText('File the request')).toBeInTheDocument();
+    expect(screen.getByText('How do I take a vacation?')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Stop' })).toBeInTheDocument();
+    // From the first event: the whole answer so far.
+    expect(followed?.headers.get('Last-Event-ID')).toBeNull();
+    run.push(frame('token', { delta: 'two weeks ahead.' }, '3-0'));
+    run.push(frame('message_complete', COMPLETE, '4-0'));
+    run.close();
+    expect(await screen.findByText('File the request two weeks ahead.')).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
+    });
+    // Followed once; the question is not sent again.
+    expect(requests(fetchMock, 'GET', '/stream')).toHaveLength(1);
+    expect(requests(fetchMock, 'POST', '/chat/stream')).toHaveLength(0);
+  });
+
+  it('reads the saved answer when the one being followed is already finished', async () => {
+    let finishedRun = false;
+    renderAt(`/chat/${CONVERSATION_ID}`, {
+      [`GET /conversations/${CONVERSATION_ID}/messages`]: () =>
+        page([
+          message(START.assistant_message_id, 'assistant', finishedRun ? 'Saved answer' : '', {
+            status: finishedRun ? 'completed' : 'streaming',
+            generation_run_id: START.generation_run_id,
+          }),
+          message(START.user_message_id, 'user', 'Question'),
+        ]),
+      [`GET /chat/runs/${START.generation_run_id}/stream`]: () => {
+        finishedRun = true;
+        return problem(409, 'generation_finished');
+      },
+    });
+    expect(await screen.findByText('Saved answer')).toBeInTheDocument();
+    expect(screen.queryByTestId('turn-error')).toBeNull();
+  });
+
+  it('follows the answer again after its last event when the connection drops', async () => {
+    let followed: Request | undefined;
+    renderAt(`/chat/${CONVERSATION_ID}`, {
+      'POST /chat/stream': () =>
+        finished(frame('message_start', START, '1-0'), frame('token', { delta: 'File the request ' }, '2-0')),
+      [`GET /chat/runs/${START.generation_run_id}/stream`]: (_init, request) => {
+        followed = request;
+        return finished(
+          frame('token', { delta: 'two weeks ahead.' }, '3-0'),
+          frame('message_complete', COMPLETE, '4-0'),
+        );
+      },
+    });
+    await ask('Question');
+    expect(await screen.findByText('File the request two weeks ahead.')).toBeInTheDocument();
+    expect(followed?.headers.get('Last-Event-ID')).toBe('2-0');
+    expect(screen.queryByTestId('turn-error')).toBeNull();
+  });
+
+  it('shows the answer being written when another tab already asked in this chat', async () => {
+    let refused = false;
+    renderAt(`/chat/${CONVERSATION_ID}`, {
+      'POST /chat/stream': () => {
+        refused = true;
+        return problem(409, 'generation_in_progress', { generation_run_id: START.generation_run_id });
+      },
+      [`GET /conversations/${CONVERSATION_ID}/messages`]: () =>
+        page(
+          refused
+            ? [
+                message(START.assistant_message_id, 'assistant', '', {
+                  status: 'streaming',
+                  generation_run_id: START.generation_run_id,
+                }),
+                message(START.user_message_id, 'user', 'Asked in another tab'),
+              ]
+            : [],
+        ),
+      [`GET /chat/runs/${START.generation_run_id}/stream`]: () =>
+        finished(...ANSWER_FRAMES.map((text, index) => text.replace(/^/, `id: ${index + 1}-0\n`))),
+    });
+    await ask('Question');
+    // The refused question gives way to the answer being written, followed from its first event.
+    await waitFor(() => {
+      expect(screen.getByTestId('transcript')).toHaveTextContent('Asked in another tab');
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId('transcript')).toHaveTextContent('File the request two weeks ahead');
+    });
+    expect(screen.queryByTestId('turn-error')).toBeNull();
   });
 
   it('sends with Enter but not with Shift+Enter, and not an empty message', async () => {

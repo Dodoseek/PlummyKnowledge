@@ -19,7 +19,7 @@ import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from contextlib import suppress
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Final
 from uuid import UUID
 
@@ -42,6 +42,7 @@ from plummy.application.errors import (
     ApplicationError,
     AssistantUnavailableError,
     ChatModelUnavailableError,
+    GenerationInProgressError,
     InvalidInputError,
     MessageAlreadySentError,
     NotFoundError,
@@ -107,11 +108,13 @@ HISTORY_ANSWER_MAX_CHARS: Final = 1500
 STOP_POLL_SECONDS: Final = 0.5  # the stop flag is checked at least this often (ADR-019 §3)
 SLOT_GRACE_SECONDS: Final = 30  # a slot outlives the hard timeout by this much if its process dies
 RETRY_AFTER_SECONDS: Final = 5
-CLIENT_DISCONNECTED: Final = "client_disconnected"
+INTERRUPTED: Final = "interrupted"
+"""The process ended while the answer was written (ADR-039 §5); the same code as the chat sweep's."""
 OUTPUT_LIMIT_REACHED: Final = "output_limit_reached"
 """A reasoning model spent the whole output limit before writing any answer."""
 ASSISTANT_GONE: Final = "The assistant of this conversation is no longer available."
 INTERNAL_ERROR: Final = "internal_error"
+RUN_GRACE_SECONDS: Final = 60  # a run counts as live this long past the hard timeout (as LiveRuns)
 
 # Strong references to the saves started while a stream is being torn down (asyncio keeps weak ones).
 _BACKGROUND: set[asyncio.Task[None]] = set()
@@ -297,6 +300,8 @@ class SendMessage:
                 if sent is not None:
                     raise MessageAlreadySentError(str(sent[0].id), None if sent[1] is None else str(sent[1]))
                 conversation, assistant = await self._target(uow, context, command)
+                if conversation is not None:
+                    await self._not_answering(uow, conversation.id)
                 knowledge_bases = await self._knowledge_bases(uow, assistant)
                 scope = await scope_of(uow, knowledge_bases) if knowledge_bases else None
                 model = await self._model(uow, assistant, conversation, command.model_config_id)
@@ -355,6 +360,15 @@ class SendMessage:
         if current is None or not (await availability(uow, context, [current]))[current.id].available:
             raise AssistantUnavailableError(ASSISTANT_GONE)
         return conversation, current
+
+    async def _not_answering(self, uow: UnitOfWork, conversation_id: UUID) -> None:
+        """ADR-039 §4: one answer at a time in a conversation, or the next would miss it in its history. The
+        conversation row is locked, so two messages cannot both pass. A run older than any generation may
+        last belongs to a process that died and does not count."""
+        since = self._clock.now() - timedelta(seconds=self.timeout_seconds + RUN_GRACE_SECONDS)
+        running = await uow.generation_runs.running_in(conversation_id, started_after=since)
+        if running is not None:
+            raise GenerationInProgressError(str(running))
 
     async def _knowledge_bases(self, uow: UnitOfWork, assistant: Assistant) -> list[KnowledgeBase]:
         """Already authorized: availability needs ``read`` on every one of them."""
@@ -702,14 +716,15 @@ class Generation:
             if stream is not None:
                 stream.abandon()
             if not progress.saved:
-                # The client went away (cancellation or the generator closed): keep what was streamed.
+                # Cancelled: the process is stopping (a client leaving no longer cancels, ADR-039). Keep what
+                # was written as an interrupted answer.
                 task = asyncio.ensure_future(
                     self._save(
                         progress,
                         started,
-                        RunStatus.STOPPED,
-                        RunFinishReason.USER_CANCELLED,
-                        CLIENT_DISCONNECTED,
+                        RunStatus.FAILED,
+                        RunFinishReason.ERROR,
+                        INTERRUPTED,
                     )
                 )
                 _BACKGROUND.add(task)

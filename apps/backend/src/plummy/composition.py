@@ -45,12 +45,14 @@ from plummy.application.auth.password_reset import (
 from plummy.application.auth.sessions import SessionIssuer, SessionPolicy
 from plummy.application.auth.throttle import AttemptThrottle
 from plummy.application.auth.use_cases import AuthenticateSession, Login, Logout
+from plummy.application.chat.background import BackgroundGenerations, FollowGeneration
 from plummy.application.chat.conversations import (
     CreateConversation,
     DeleteConversation,
     GetConversation,
     ListConversations,
     ListMessages,
+    LiveRuns,
     RenameConversation,
 )
 from plummy.application.chat.runs import StopGeneration, SweepChat
@@ -280,6 +282,7 @@ from plummy.infrastructure.parsing.isolated import IsolatedParser
 from plummy.infrastructure.parsing.text import PlainTextParser
 from plummy.infrastructure.queue.celery_queue import CeleryJobQueue
 from plummy.infrastructure.redis import create_redis_client
+from plummy.infrastructure.redis.chat_events import RedisChatEventLog
 from plummy.infrastructure.redis.checks import RedisCheck
 from plummy.infrastructure.redis.generation_control import RedisGenerationControl
 from plummy.infrastructure.redis.oauth_state import RedisOAuthStateStore
@@ -405,6 +408,9 @@ class AssistantServices:
 class ChatServices:
     send: SendMessage
     stop: StopGeneration
+    #: Answers written apart from the connection that asked for them (ADR-039).
+    background: BackgroundGenerations
+    follow: FollowGeneration
 
 
 @dataclass(frozen=True, slots=True)
@@ -566,7 +572,12 @@ class Resources:
     jobs: CeleryJobQueue
 
     async def aclose(self) -> None:
-        """Release connections. Each resource is closed even if another one fails to close."""
+        """Release connections. Each resource is closed even if another one fails to close. Answers still
+        being written are interrupted first, while the database and Redis can still save them (ADR-039 §5)."""
+        try:
+            await self.chat.background.shutdown()
+        except Exception:
+            logger.exception("failed to interrupt running generations")
         try:
             self.jobs.close()
         except Exception:
@@ -1160,6 +1171,8 @@ def build_resources(
     oauth_states = RedisOAuthStateStore(redis)
     redirect_uri = settings.oauth_redirect_uri
     chat_timeout = settings.chat_generation_timeout_seconds
+    chat_events = RedisChatEventLog(redis)
+    live_runs = LiveRuns(clock, timeout_seconds=chat_timeout)
     policy = session_policy(settings)
     issuer = SessionIssuer(policy)
     web_setup_enabled = settings.setup_mode is SetupMode.WEB
@@ -1296,10 +1309,10 @@ def build_resources(
             delete=DeleteAssistant(uow, clock),
         ),
         conversations=ConversationServices(
-            list=ListConversations(uow),
+            list=ListConversations(uow, live_runs),
             create=CreateConversation(uow, clock),
-            get=GetConversation(uow),
-            rename=RenameConversation(uow, clock),
+            get=GetConversation(uow, live_runs),
+            rename=RenameConversation(uow, clock, live_runs),
             delete=DeleteConversation(uow, clock),
             messages=ListMessages(uow),
         ),
@@ -1318,6 +1331,8 @@ def build_resources(
                 limits=limits,
             ),
             stop=StopGeneration(uow, generation_control, timeout_seconds=chat_timeout),
+            background=BackgroundGenerations(chat_events),
+            follow=FollowGeneration(uow, chat_events, timeout_seconds=chat_timeout),
         ),
         documents=DocumentServices(
             upload=UploadDocument(uow, storage, jobs, limiter, clock, max_bytes=settings.upload_max_bytes),

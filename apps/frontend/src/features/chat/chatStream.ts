@@ -42,13 +42,15 @@ export interface ConversationTitle {
   title: string;
 }
 
-export type ChatEvent =
+/** `id`: the event's position in the generation's log, to resume after it (`Last-Event-ID`, ADR-039). */
+export type ChatEvent = (
   | { type: 'message_start'; data: MessageStart }
   | { type: 'token'; data: { delta: string } }
   | { type: 'citation'; data: Citation }
   | { type: 'message_complete'; data: MessageComplete }
   | { type: 'error'; data: StreamFailure }
-  | { type: 'conversation_title'; data: ConversationTitle };
+  | { type: 'conversation_title'; data: ConversationTitle }
+) & { id: string };
 
 const KNOWN = new Set([
   'message_start',
@@ -81,28 +83,7 @@ async function problemOf(response: Response): Promise<ChatRequestError> {
   return new ChatRequestError(fromHttpStatus(response.status, data), body);
 }
 
-/**
- * Sends a message and yields the answer's events. Throws {@link ChatRequestError} when refused before the
- * stream, a `TypeError` when the network fails, an `AbortError` when `signal` aborts (closing the connection
- * makes the server stop the generation, ADR-019 §4). Heartbeats and unknown events are skipped.
- */
-export async function* streamChat(
-  body: SendBody,
-  csrfToken: string | null,
-  signal: AbortSignal,
-): AsyncGenerator<ChatEvent> {
-  const headers: Record<string, string> = {
-    Accept: 'text/event-stream, application/problem+json',
-    'Content-Type': 'application/json',
-  };
-  if (csrfToken !== null) headers[CSRF_HEADER] = csrfToken;
-  const response = await fetch(`${config.apiBaseUrl}/chat/stream`, {
-    method: 'POST',
-    credentials: 'include',
-    headers,
-    body: JSON.stringify(body),
-    signal,
-  });
+async function* eventsOf(response: Response): AsyncGenerator<ChatEvent> {
   if (!response.ok) throw await problemOf(response);
   if (response.body === null || !response.headers.get('Content-Type')?.startsWith('text/event-stream')) {
     throw new ChatRequestError(
@@ -123,6 +104,52 @@ export async function* streamChat(
       continue;
     }
     if (typeof data !== 'object' || data === null) continue;
-    yield { type: event.event, data } as ChatEvent;
+    yield { type: event.event, data, id: event.id } as ChatEvent;
   }
+}
+
+/**
+ * Sends a message and yields the answer's events. Throws {@link ChatRequestError} when refused before the
+ * stream, a `TypeError` when the network fails, an `AbortError` when `signal` aborts. Aborting only stops
+ * reading: the answer is still written and saved (ADR-039), and {@link followRun} reads it again. Heartbeats
+ * and unknown events are skipped.
+ */
+export async function* streamChat(
+  body: SendBody,
+  csrfToken: string | null,
+  signal: AbortSignal,
+): AsyncGenerator<ChatEvent> {
+  const headers: Record<string, string> = {
+    Accept: 'text/event-stream, application/problem+json',
+    'Content-Type': 'application/json',
+  };
+  if (csrfToken !== null) headers[CSRF_HEADER] = csrfToken;
+  const response = await fetch(`${config.apiBaseUrl}/chat/stream`, {
+    method: 'POST',
+    credentials: 'include',
+    headers,
+    body: JSON.stringify(body),
+    signal,
+  });
+  yield* eventsOf(response);
+}
+
+/**
+ * Follows an answer being written (`GET /chat/runs/{id}/stream`, ADR-039): all its events, or those after
+ * `lastEventId`. Throws {@link ChatRequestError} with `generation_finished` (409) when the answer is done and
+ * its events are gone (the messages hold it) and `not_found` (404) for a run that is not the user's.
+ */
+export async function* followRun(
+  runId: string,
+  lastEventId: string | null,
+  signal: AbortSignal,
+): AsyncGenerator<ChatEvent> {
+  const headers: Record<string, string> = { Accept: 'text/event-stream, application/problem+json' };
+  if (lastEventId !== null && lastEventId !== '') headers['Last-Event-ID'] = lastEventId;
+  const response = await fetch(`${config.apiBaseUrl}/chat/runs/${encodeURIComponent(runId)}/stream`, {
+    credentials: 'include',
+    headers,
+    signal,
+  });
+  yield* eventsOf(response);
 }

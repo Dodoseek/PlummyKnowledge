@@ -664,7 +664,7 @@ Level Security по доступным KB как второй рубеж (нуж
 | `content` | `text` | ≤ 200 000 символов (длину вопроса ограничивает use case) |
 | `status` | `text` | `completed` \| `streaming` \| `stopped` \| `failed` |
 | `client_message_id` | `uuid` | Idempotency отправки; есть ровно у сообщений `user` (CHECK); `UNIQUE (conversation_id, client_message_id)` |
-| `error_code` | `text` | Для `failed`/`stopped`: `provider_timeout`, `client_disconnected`, `interrupted`, … |
+| `error_code` | `text` | Для `failed`/`stopped`: `provider_timeout`, `interrupted`, … (`client_disconnected` — только у записей до [ADR-039](adr/0039-background-answer-generation.md)) |
 | `created_at`, `completed_at` | `timestamptz` | |
 
 Индекс `created_at WHERE status = 'streaming'` — задача очистки переводит зависшие ответы в `failed` (ADR-019).

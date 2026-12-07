@@ -297,6 +297,25 @@ class AssistantUnavailableError(PermissionDeniedError):
     code = "assistant_unavailable"
 
 
+class GenerationInProgressError(ConflictError):
+    """The conversation is still being answered: a new message waits for that answer (ADR-039 §4)."""
+
+    code = "generation_in_progress"
+
+    def __init__(self, generation_run_id: str) -> None:
+        super().__init__("An answer in this conversation is still being written.")
+        self.generation_run_id = generation_run_id
+
+    def extensions(self) -> dict[str, str]:
+        return {"generation_run_id": self.generation_run_id}
+
+
+class GenerationFinishedError(ConflictError):
+    """The answer is finished and its events are gone: read the messages instead (ADR-039 §2)."""
+
+    code = "generation_finished"
+
+
 class MessageAlreadySentError(ConflictError):
     """A message with this ``client_message_id`` was already sent (ADR-019 §6)."""
 

@@ -36,20 +36,23 @@ class ChatStreamRequest(BaseModel):
     model_config_id: UUID | None = None
 
 
-def frame(event: str, data: dict[str, Any]) -> bytes:
-    """One SSE frame without ``id:`` (no ``Last-Event-ID`` in the MVP). JSON keeps the data on one line."""
+def frame(event: str, data: dict[str, Any], *, event_id: str | None = None) -> bytes:
+    """One SSE frame. ``id:`` is the event's position in the generation's log (ADR-039 §2): a client that
+    reconnects sends it back as ``Last-Event-ID``. Heartbeats have none. JSON keeps the data on one line."""
     payload = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
-    return f"event: {event}\ndata: {payload}\n\n".encode()
+    head = f"id: {event_id}\n" if event_id else ""
+    return f"{head}event: {event}\ndata: {payload}\n\n".encode()
 
 
 def _timestamp(value: datetime) -> str:
     return value.isoformat().replace("+00:00", "Z")
 
 
-def event_frame(event: ChatEvent, *, correlation_id: str | None) -> bytes:
+def event_payload(event: ChatEvent, *, correlation_id: str | None) -> tuple[str, dict[str, Any]]:
+    """The SSE event name and data of a chat event (API_CONTRACTS.md §3.3)."""
     match event:
         case MessageStarted():
-            return frame(
+            return (
                 "message_start",
                 {
                     "conversation_id": str(event.conversation_id),
@@ -60,11 +63,11 @@ def event_frame(event: ChatEvent, *, correlation_id: str | None) -> bytes:
                 },
             )
         case TokenDelta():
-            return frame("token", {"delta": event.delta})
+            return "token", {"delta": event.delta}
         case CitationIssued():
-            return frame("citation", CitationResponse.build(event.citation).model_dump(mode="json"))
+            return "citation", CitationResponse.build(event.citation).model_dump(mode="json")
         case MessageCompleted():
-            return frame(
+            return (
                 "message_complete",
                 {
                     "assistant_message_id": str(event.assistant_message_id),
@@ -77,12 +80,12 @@ def event_frame(event: ChatEvent, *, correlation_id: str | None) -> bytes:
                 },
             )
         case ConversationTitled():
-            return frame(
+            return (
                 "conversation_title",
                 {"conversation_id": str(event.conversation_id), "title": event.title},
             )
         case GenerationFailed():
-            return frame(
+            return (
                 "error",
                 {
                     "code": event.code,
@@ -91,6 +94,11 @@ def event_frame(event: ChatEvent, *, correlation_id: str | None) -> bytes:
                     "correlation_id": correlation_id,
                 },
             )
+
+
+def event_frame(event: ChatEvent, *, correlation_id: str | None, event_id: str | None = None) -> bytes:
+    name, data = event_payload(event, correlation_id=correlation_id)
+    return frame(name, data, event_id=event_id)
 
 
 def heartbeat_frame(at: datetime) -> bytes:

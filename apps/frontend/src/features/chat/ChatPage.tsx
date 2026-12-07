@@ -605,7 +605,10 @@ export function ChatPage() {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const location = useLocation();
-  const { turn, send, stop, clear, busy } = useChatTurn();
+  const { turn, send, resume, stop, clear, busy } = useChatTurn();
+  const history = useListMessagesQuery(conversationId ?? '', { skip: conversationId === undefined });
+  // Answers already followed again here: one that cannot be followed is not tried in a loop.
+  const followed = useRef(new Set<string>());
   const assistants = useListAssistantsQuery({}, { skip: conversationId !== undefined });
   const conversation = useGetConversationQuery(conversationId ?? '', { skip: conversationId === undefined });
   const [chosen, setChosen] = useState<string | null>(searchParams.get('assistant'));
@@ -665,6 +668,29 @@ export function ChatPage() {
     // Only a change of the route matters here, not the turn starting.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [conversationId]);
+
+  // Coming back to an answer still being written (ADR-039): follow it, with the text written so far.
+  useEffect(() => {
+    if (conversationId === undefined || turn !== null || history.data === undefined) return;
+    const [last, before] = history.data.items; // newest first
+    const runId = last?.generation_run_id;
+    if (last?.role !== 'assistant' || last.status !== 'streaming' || runId === undefined || runId === null) {
+      return;
+    }
+    if (followed.current.has(runId)) return;
+    followed.current.add(runId);
+    const question = before?.role === 'user' ? before : undefined;
+    void resume({
+      question: question?.content ?? '',
+      start: {
+        conversation_id: conversationId,
+        user_message_id: question?.id ?? '',
+        assistant_message_id: last.id,
+        generation_run_id: runId,
+        created_at: last.created_at,
+      },
+    });
+  }, [conversationId, turn, history.data, resume]);
 
   useEffect(() => {
     bottom.current?.scrollIntoView({ block: 'end' });

@@ -18,6 +18,8 @@ export interface Conversation {
   assistant: ConversationAssistant;
   /** The model chosen in this conversation (ADR-038); null: the assistant's main model. */
   model_config_id: string | null;
+  /** An answer is being written in it right now (ADR-039): the sidebar shows an indicator. */
+  generating: boolean;
   created_at: string;
   updated_at: string;
   last_message_at: string;
@@ -51,6 +53,8 @@ export interface ChatMessage {
   /** Why the answer ended; `length`: cut at the assistant's answer token limit. `null` for questions and failures. */
   finish_reason?: 'stop' | 'length' | 'user_cancelled' | null;
   citations: Citation[];
+  /** The generation of an answer (ADR-039): a `streaming` one is followed again by this ID. */
+  generation_run_id?: string | null;
   created_at: string;
   completed_at: string | null;
 }

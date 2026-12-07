@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from typing import Final
 from uuid import UUID
 
@@ -42,6 +43,22 @@ class ConversationView:
     assistant_name: str | None
     #: Whether the caller can send a new message now (ADR-005, evaluated on this request).
     assistant_available: bool
+    #: An answer is being written in it now (ADR-039 §4).
+    generating: bool = False
+
+
+class LiveRuns:
+    """Which runs still count as being written: ``running`` and started within the longest a generation may
+    run (a run of a process that died stays ``running`` until the chat sweep)."""
+
+    GRACE_SECONDS: Final = 60
+
+    def __init__(self, clock: Clock, *, timeout_seconds: int) -> None:
+        self._clock = clock
+        self._max_age = timedelta(seconds=timeout_seconds + self.GRACE_SECONDS)
+
+    def since(self) -> datetime:
+        return self._clock.now() - self._max_age
 
 
 def _title(value: str | None) -> str:
@@ -63,12 +80,22 @@ async def require_conversation(
 
 
 async def _views(
-    uow: UnitOfWork, context: SecurityContext, conversations: Sequence[Conversation]
+    uow: UnitOfWork,
+    context: SecurityContext,
+    conversations: Sequence[Conversation],
+    live: LiveRuns | None = None,
 ) -> list[ConversationView]:
+    generating = (
+        set()
+        if live is None
+        else await uow.generation_runs.running_conversations(
+            [conversation.id for conversation in conversations], started_after=live.since()
+        )
+    )
     ids = sorted({conversation.assistant_id for conversation in conversations})
     names = await uow.assistants.names(ids)
-    live = await uow.assistants.get_many(ids)
-    states = await availability(uow, context, live)
+    assistants = await uow.assistants.get_many(ids)
+    states = await availability(uow, context, assistants)
     can_chat = context.has_permission(Permission.CHAT_USE)
     return [
         ConversationView(
@@ -77,14 +104,15 @@ async def _views(
             assistant_available=can_chat
             and conversation.assistant_id in states
             and states[conversation.assistant_id].available,
+            generating=conversation.id in generating,
         )
         for conversation in conversations
     ]
 
 
 class ListConversations:
-    def __init__(self, uow: UnitOfWorkFactory) -> None:
-        self._uow = uow
+    def __init__(self, uow: UnitOfWorkFactory, live: LiveRuns | None = None) -> None:
+        self._uow, self._live = uow, live
 
     async def execute(
         self, context: SecurityContext, page: PageRequest, *, assistant_id: UUID | None = None
@@ -93,7 +121,7 @@ class ListConversations:
             raise PermissionDeniedError(CHAT_DENIED)
         async with self._uow() as uow:
             result = await uow.conversations.page(context.user_id, page, assistant_id=assistant_id)
-            items = await _views(uow, context, result.items)
+            items = await _views(uow, context, result.items, self._live)
         return Page(items=items, next_cursor=result.next_cursor)
 
 
@@ -130,19 +158,19 @@ class CreateConversation:
 
 
 class GetConversation:
-    def __init__(self, uow: UnitOfWorkFactory) -> None:
-        self._uow = uow
+    def __init__(self, uow: UnitOfWorkFactory, live: LiveRuns | None = None) -> None:
+        self._uow, self._live = uow, live
 
     async def execute(self, context: SecurityContext, conversation_id: UUID) -> ConversationView:
         async with self._uow() as uow:
             conversation = await require_conversation(uow, context, conversation_id)
-            [view] = await _views(uow, context, [conversation])
+            [view] = await _views(uow, context, [conversation], self._live)
         return view
 
 
 class RenameConversation:
-    def __init__(self, uow: UnitOfWorkFactory, clock: Clock) -> None:
-        self._uow, self._clock = uow, clock
+    def __init__(self, uow: UnitOfWorkFactory, clock: Clock, live: LiveRuns | None = None) -> None:
+        self._uow, self._clock, self._live = uow, clock, live
 
     async def execute(self, context: SecurityContext, conversation_id: UUID, title: str) -> ConversationView:
         clean_title = _title(title)
@@ -156,7 +184,7 @@ class RenameConversation:
                 await uow.conversations.rename(conversation.id, clean_title, at=now)
                 conversation.title, conversation.updated_at = clean_title, now
                 conversation.title_source = TitleSource.USER
-            [view] = await _views(uow, context, [conversation])
+            [view] = await _views(uow, context, [conversation], self._live)
             await uow.commit()
         return view
 

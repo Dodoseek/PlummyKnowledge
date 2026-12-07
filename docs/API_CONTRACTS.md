@@ -121,6 +121,8 @@
 | 409 | `job_not_retryable` | Retry: job не в `failed`/`dead` и не отменён администратором (`cancelled_by_admin`), документ удалён, у документа уже есть активный job или версия удалена; sync jobs не повторяются |
 | 409 | `job_not_cancellable` | Cancel: job уже завершён (`succeeded`, `failed`, `dead`, `cancelled`) |
 | 409 | `message_already_sent` | Chat: сообщение с этим `client_message_id` уже отправлено; в теле — `user_message_id` и `assistant_message_id` ([ADR-019](adr/0019-answer-generation-in-api-process.md)) |
+| 409 | `generation_in_progress` | Chat: в диалоге ещё пишется ответ; в теле — `generation_run_id` ([ADR-039](adr/0039-background-answer-generation.md)) |
+| 409 | `generation_finished` | Chat: ответ уже готов, его события больше не хранятся — клиент читает сообщения диалога ([ADR-039](adr/0039-background-answer-generation.md)) |
 | 409 | `model_unavailable` | Chat: чат-модель ассистента или её провайдер отключены или удалены |
 | 409 | `invalid_state` | Действие невозможно в текущем состоянии ресурса (например, вернуть `retired` profile в `active`) |
 | 413 | `payload_too_large` | Превышен лимит размера (§8 п.6; upload — `UPLOAD_MAX_BYTES`) |
@@ -1049,6 +1051,7 @@ instructions.
 { "id": "…", "title": "Перенос отпуска", "title_source": "generated",   // auto | generated | user
   "assistant": { "id": "…", "name": "HR", "available": true },   // имя сохраняется и у удалённого ассистента
   "model_config_id": null,          // выбранная в диалоге модель (ADR-038, добавлено в 1.2); null — основная
+  "generating": false,              // сейчас пишется ответ (ADR-039, добавлено в 1.2)
   "created_at": "…", "updated_at": "…", "last_message_at": "…" }
 
 // Message
@@ -1057,8 +1060,13 @@ instructions.
   "error_code": null,
   "finish_reason": "stop",          // stop | length | user_cancelled | null — как в message_complete (§3.3)
   "citations": [ /* как событие citation, §3.3 */ ],
+  "generation_run_id": "…",         // у ответа ассистента (ADR-039, добавлено в 1.2); null у вопроса
   "created_at": "…", "completed_at": "…" }
 ```
+
+`generating` (добавлено в 1.2, [ADR-039](adr/0039-background-answer-generation.md)) — у диалога есть генерация в
+статусе `running`, начатая не раньше жёсткого таймаута плюс запас (зависшая после падения процесса не считается).
+Ответ со `status = streaming` и его `generation_run_id` клиент дочитывает через `GET /chat/runs/{id}/stream` (§3.5).
 
 ### 2.14 `chat/stream` (§5, §6) — реализовано
 
@@ -1066,9 +1074,11 @@ instructions.
 |---|---|---|---|---|---|---|---|
 | POST | `/api/v1/chat/stream` | Отправить сообщение и получить SSE-поток ответа | `chat.use` + доступ к ассистенту и его KB | auth | `client_message_id` | — (метрики в `generation_runs`) | chat |
 | POST | `/api/v1/chat/runs/{generation_run_id}/stop` | Остановить генерацию (§5) | владелец диалога | auth | — | — | — |
+| GET | `/api/v1/chat/runs/{generation_run_id}/stream` | Дочитать SSE-поток ответа с начала или после `Last-Event-ID` (§3.5, добавлено в 1.2) | `chat.use`, владелец диалога | auth | — | — | — |
 
 Подробно — в разделе 3. Реализация — `application/chat/send.py` (`SendMessage`, `Generation`),
-`application/chat/runs.py` (`StopGeneration`, `SweepChat`), `api/v1/chat/`.
+`application/chat/background.py` (`BackgroundGenerations`, `FollowGeneration`), `application/chat/runs.py`
+(`StopGeneration`, `SweepChat`), `api/v1/chat/`.
 
 Авторизация чата ([ADR-005](adr/0005-assistant-access-model.md)): тело запроса **не содержит** идентификаторов KB или
 источников — их вычисляет backend. Недоступный ассистент: новый диалог → `404 not_found`; сообщение в собственный
@@ -1081,7 +1091,8 @@ instructions.
 
 Ошибки до начала потока (обычный problem+json): `401`; `403 permission_denied` (нет `chat.use`), `403
 assistant_unavailable`; `404 not_found` (чужой или несуществующий диалог, недоступный ассистент нового диалога);
-`409 message_already_sent`, `409 model_unavailable`, `409 embedding_unavailable` (профиль KB выведен из
+`409 message_already_sent`, `409 generation_in_progress` (в диалоге ещё пишется предыдущий ответ; в теле —
+`generation_run_id`, ADR-039), `409 model_unavailable`, `409 embedding_unavailable` (профиль KB выведен из
 эксплуатации или его провайдер недоступен); `422 validation_error` (`body.content` — 1–4000 печатных символов после
 обрезки пробелов, переводы строк и табуляция допустимы; `body.assistant_id` обязателен без `conversation_id`;
 лишние поля, в том числе идентификаторы KB, отклоняются); `429 rate_limited` + `Retry-After` (лимит `chat` или обе
@@ -1092,6 +1103,9 @@ assistant_unavailable`; `404 not_found` (чужой или несуществу�
 вопроса, до 80 символов.
 
 `POST /chat/runs/{id}/stop` → `202` без тела; чужой или несуществующий run → `404`; Redis недоступен → `503`.
+
+`GET /chat/runs/{id}/stream` → SSE (§3.5); чужой или несуществующий run → `404` (и для администратора); ответ готов и
+его события истекли → `409 generation_finished`; Redis недоступен → `503`.
 
 ### 2.15 `jobs` (§11, §13 Фаза 11) — реализованы list, get и cancel для `ingestion` и `sync`, retry для `ingestion`
 
@@ -1503,10 +1517,12 @@ X-Accel-Buffering: no
 X-Request-ID: …
 ```
 
-Формат кадра (без `id:` — `Last-Event-ID` не поддерживается, [ADR-019](adr/0019-answer-generation-in-api-process.md)
-§5); `data` — одна строка JSON:
+Формат кадра; `data` — одна строка JSON, `id:` (добавлено в 1.2, [ADR-039](adr/0039-background-answer-generation.md))
+— позиция события в потоке генерации, для `Last-Event-ID` (§3.5). У `heartbeat` и у синтетического `error`
+`interrupted` поля `id:` нет:
 
 ```text
+id: 1733560000000-1
 event: token
 data: {"delta":"Перенос возможен "}
 
@@ -1532,7 +1548,8 @@ data: {"delta":"Перенос возможен "}
 `retryable: true`), `provider_rate_limited`, `provider_unavailable` (`retryable: true`), `provider_auth_failed`,
 `provider_bad_request`, `provider_model_not_found`, `provider_content_filtered`, `provider_invalid_response`,
 `egress_denied`, `provider_error`, `embedding_unavailable` (ошибка поиска по KB), `usage_limit_reached` (жёсткий
-лимит расходов исчерпан при поиске по KB, ADR-031 §9), `output_limit_reached` (модель израсходовала весь лимит
+лимит расходов исчерпан при поиске по KB, ADR-031 §9), `interrupted` (процесс API остановился или погиб во время
+генерации, `retryable: true`; добавлено в 1.2, ADR-039), `output_limit_reached` (модель израсходовала весь лимит
 ответа ассистента `max_output_tokens` — обычно на рассуждения — и не написала ни одного видимого символа;
 токены учитываются в расходе), `internal_error`. `message` —
 фиксированный текст без ответа провайдера. Частичный ответ сохраняется со статусом `failed` и `error_code` = коду
@@ -1584,8 +1601,22 @@ data: {"delta":"Перенос возможен "}
 ждёт провайдера); частичный ответ и уже выданные цитаты сохраняются, сообщение — `stopped`. Повторный вызов для уже
 завершённой генерации → `202` без эффекта (идемпотентно).
 
-Разрыв соединения клиентом отменяет генерацию; частичный ответ сохраняется как `stopped`. `Last-Event-ID` не
-поддерживается: после обрыва клиент перечитывает сообщения диалога ([ADR-019](adr/0019-answer-generation-in-api-process.md)).
+**Разрыв соединения не останавливает генерацию** (изменено в 1.2, [ADR-039](adr/0039-background-answer-generation.md);
+до этого ответ сохранялся как `stopped` с `error_code = client_disconnected`). Ответ пишется фоновой задачей процесса
+API до конца, до остановки или до жёсткого таймаута и сохраняется в диалоге; события хранятся в Redis ещё 10 минут
+после окончания. Остановить генерацию можно только `stop`.
+
+Дочитать поток — `GET /api/v1/chat/runs/{generation_run_id}/stream` (`Accept: text/event-stream`, только владелец
+диалога). Без заголовка `Last-Event-ID` отдаются все события с `message_start`, с ним — следующие после указанного
+`id` (формат `<число>-<число>`, иначе `422`). Поток идёт вживую до `message_complete` или `error` (и
+`conversation_title`, если он будет). Если событий нет дольше 30 с и генерация уже не `running`, поток закрывается
+без события — ответ сохранён, клиент читает сообщения; если событий нет дольше жёсткого таймаута плюс 60 с — событие
+`error` `interrupted`. Ответ готов, а события истекли → `409 generation_finished`.
+
+Пока в диалоге пишется ответ, новое сообщение в него получает `409 generation_in_progress` до сохранения вопроса.
+При штатной остановке процесса API идущие ответы сохраняются со статусом `failed` и `error_code = interrupted`, в
+поток уходит `error` `interrupted`, слот генерации освобождается. Аварийно прерванные ответы переводит в `failed`
+`interrupted` задача очистки ADR-019.
 
 ---
 

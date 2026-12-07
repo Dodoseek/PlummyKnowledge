@@ -12,6 +12,17 @@ separately.
 
 ### Added
 
+- A chat answer is written to the end even when the user leaves the page, switches to another conversation or loses
+  the connection (ADR-039). Only the Stop button stops it (and the 120-second hard timeout, as before). Coming back
+  to the conversation shows the finished answer, or the answer still being written with the text so far, live,
+  with the Stop button. In the sidebar, a conversation whose answer is being written has a spinner. A dropped stream
+  is followed again from its last event. A new message in a conversation that is still being answered is refused
+  with `409 generation_in_progress`. Tokens are spent and counted for the whole answer, also after the user left;
+  spending limits (ADR-031) apply as before. When the API stops, answers being written are saved as failed with the
+  new error code `interrupted`. API: SSE frames have an `id:` line; new route
+  `GET /chat/runs/{generation_run_id}/stream` (owner only, `Last-Event-ID`; `409 generation_finished` when the
+  answer is done and its events expired); conversations have a new field `generating`, messages
+  `generation_run_id`. The answer's events are kept in Redis while it is written and for 10 minutes after.
 - The model can be switched right in the chat, like in Claude.ai (ADR-038). An administrator adds other chat models
   to an assistant ("Other models to choose in the chat"); people see the answering model under the message box and
   pick another one from the list. The choice is kept in the conversation; a model that is disabled or taken off the
@@ -297,6 +308,8 @@ separately.
 
 ### Fixed
 
+- Leaving the chat while an answer was written no longer stops it with "Stopped" and an empty answer, and the next
+  question no longer stays at "Searching your documents…" with the Stop button after the answer is done (ADR-039).
 - The Back button of the source viewer shows one arrow instead of two.
 - Text of PDFs read from the text layer (longer than 100 pages) is clean (ADR-036): paragraphs follow the page
   layout (indents, short last lines, spacing, font size) instead of one block per page; running headers, footers

@@ -54,6 +54,7 @@
 | [ADR-036](0036-pdf-text-quality-and-reparsing.md) | PDF Text Quality and Re-parsing on Reindex | Accepted | 2026-12-06 |
 | [ADR-037](0037-generated-conversation-titles.md) | Generated Conversation Titles | Accepted | 2026-12-06 |
 | [ADR-038](0038-chat-model-choice-and-limit-indicator.md) | Chat Model Choice and Limit Indicator | Accepted | 2026-12-06 |
+| [ADR-039](0039-background-answer-generation.md) | Answer Generation Independent of the Client Connection | Accepted | 2026-12-07 |
 
 ADR-001…004 оформляют решения, уже зафиксированные в blueprint v1.0; новых решений они не вводят. ADR-012 изменяет
 блупринт: инсталляция принадлежит одной организации (multi-tenancy упразднена); ADR-005…008, 010, 011 содержат

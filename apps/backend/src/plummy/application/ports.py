@@ -7,7 +7,7 @@ from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from types import TracebackType
-from typing import TYPE_CHECKING, Protocol, Self
+from typing import TYPE_CHECKING, Any, Final, Protocol, Self
 from uuid import UUID
 
 from plummy.application.ingestion.chunking import ChunkDraft
@@ -143,6 +143,43 @@ class RateLimiterUnavailableError(Exception):
 
 class GenerationControlUnavailableError(Exception):
     """The coordination store is unreachable; no generation starts without its limits (ADR-019 §2)."""
+
+
+class ChatEventLogUnavailableError(Exception):
+    """The store of a generation's events is unreachable (ADR-039)."""
+
+
+@dataclass(frozen=True, slots=True)
+class LoggedChatEvent:
+    """One event of a generation as the stream sends it: its position, SSE event name and data."""
+
+    id: str
+    name: str
+    data: dict[str, Any]
+
+
+class ChatEventLog(Protocol):
+    """The events of each generation, shared by every API process (ADR-039 §1): the generation appends them
+    in the background, any number of readers follow them from the start or after a position. Holds the text
+    of the answer: kept only while the generation runs and a short while after."""
+
+    async def append(self, run_id: UUID, name: str, data: dict[str, Any]) -> str:
+        """Adds an event; returns its position."""
+        ...
+
+    async def finish(self, run_id: UUID, *, ttl_seconds: int) -> None:
+        """Marks the end of the events (readers stop there) and lets them expire after ``ttl_seconds``."""
+        ...
+
+    async def read(self, run_id: UUID, *, after: str, block_ms: int) -> list[LoggedChatEvent]:
+        """Events after the position ``after`` (``"0"``: from the start), waiting up to ``block_ms`` for the
+        first one; the end mark comes back as an event named :data:`END_OF_EVENTS`."""
+        ...
+
+    async def exists(self, run_id: UUID) -> bool: ...
+
+
+END_OF_EVENTS: Final = "end"
 
 
 class SlotOutcome(enum.Enum):
@@ -852,6 +889,20 @@ class GenerationRunRepository(Protocol):
 
     async def get_owned(self, run_id: UUID, user_id: UUID) -> GenerationRun | None:
         """Only a run of a live conversation of ``user_id``."""
+        ...
+
+    async def get(self, run_id: UUID) -> GenerationRun | None:
+        """Any run, whoever owns it: only for checks of the process itself (ADR-039 §5)."""
+        ...
+
+    async def running_in(self, conversation_id: UUID, *, started_after: datetime) -> UUID | None:
+        """A ``running`` run of the conversation started after ``started_after``."""
+        ...
+
+    async def running_conversations(
+        self, conversation_ids: Sequence[UUID], *, started_after: datetime
+    ) -> set[UUID]:
+        """Those of the conversations with a ``running`` run started after ``started_after``."""
         ...
 
     async def finish(self, run: GenerationRun) -> None:

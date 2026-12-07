@@ -102,6 +102,8 @@ class Message:
     citations: tuple[MessageCitation, ...] = field(default=())
     finish_reason: RunFinishReason | None = None
     """Why the generation of this answer ended (from its run); ``None`` for a question or a running answer."""
+    generation_run_id: UUID | None = None
+    """The run that wrote this answer (ADR-039 §2: a ``streaming`` answer is followed by it)."""
 
 
 @dataclass(slots=True)

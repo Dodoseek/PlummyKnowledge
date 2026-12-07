@@ -1831,6 +1831,10 @@
             "title": "Created At",
             "type": "string"
           },
+          "generating": {
+            "title": "Generating",
+            "type": "boolean"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -1872,6 +1876,7 @@
           "title_source",
           "assistant",
           "model_config_id",
+          "generating",
           "created_at",
           "updated_at",
           "last_message_at"
@@ -4311,6 +4316,19 @@
             ],
             "description": "Why the answer ended, as in `message_complete`: `length` means it was cut at the assistant's answer token limit. `null` for a question, a running or a failed answer.",
             "title": "Finish Reason"
+          },
+          "generation_run_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The run that wrote this answer; a `streaming` answer is followed again with `GET /chat/runs/{id}/stream` (ADR-039). `null` for a question.",
+            "title": "Generation Run Id"
           },
           "id": {
             "format": "uuid",
@@ -9867,6 +9885,59 @@
           }
         },
         "summary": "Stop Generation",
+        "tags": [
+          "chat"
+        ]
+      }
+    },
+    "/api/v1/chat/runs/{run_id}/stream": {
+      "get": {
+        "description": "The events of a generation again, from the start or after ``Last-Event-ID`` (ADR-039 §2).",
+        "operationId": "follow_generation_api_v1_chat_runs__run_id__stream_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "last-event-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Last-Event-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Follow Generation",
         "tags": [
           "chat"
         ]

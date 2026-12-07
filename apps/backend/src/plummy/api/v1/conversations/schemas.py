@@ -57,6 +57,8 @@ class ConversationResponse(BaseModel):
     assistant: ConversationAssistant
     #: The model chosen in this conversation (ADR-038); null: the assistant's main model.
     model_config_id: UUID | None
+    #: An answer is being written in it now, even with nobody reading it (ADR-039 §4).
+    generating: bool
     created_at: datetime
     updated_at: datetime
     last_message_at: datetime
@@ -72,6 +74,7 @@ class ConversationResponse(BaseModel):
                 id=c.assistant_id, name=view.assistant_name, available=view.assistant_available
             ),
             model_config_id=c.model_config_id,
+            generating=view.generating,
             created_at=c.created_at,
             updated_at=c.updated_at,
             last_message_at=c.last_message_at,
@@ -142,6 +145,13 @@ class MessageResponse(BaseModel):
         ),
     )
     citations: list[CitationResponse]
+    generation_run_id: UUID | None = Field(
+        default=None,
+        description=(
+            "The run that wrote this answer; a `streaming` answer is followed again with "
+            "`GET /chat/runs/{id}/stream` (ADR-039). `null` for a question."
+        ),
+    )
     created_at: datetime
     completed_at: datetime | None
 
@@ -159,6 +169,7 @@ class MessageResponse(BaseModel):
                 _FINISH_REASONS.get(message.finish_reason) if message.finish_reason is not None else None
             ),
             citations=[CitationResponse.build(citation) for citation in message.citations],
+            generation_run_id=message.generation_run_id,
             created_at=message.created_at,
             completed_at=message.completed_at,
         )

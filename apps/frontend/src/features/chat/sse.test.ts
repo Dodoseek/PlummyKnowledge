@@ -22,7 +22,7 @@ describe('SseParser', () => {
   it('parses named events with JSON data', () => {
     const parser = new SseParser();
     expect(parser.feed('event: token\ndata: {"delta":"Hi"}\n\n')).toEqual([
-      { event: 'token', data: '{"delta":"Hi"}' },
+      { event: 'token', data: '{"delta":"Hi"}', id: '' },
     ]);
   });
 
@@ -38,19 +38,30 @@ describe('SseParser', () => {
     const parser = new SseParser();
     // A CR at the very end may be half of a CRLF: the event completes with the next piece.
     expect(parser.feed('data: one\rdata: two\r\r')).toEqual([]);
-    expect(parser.feed(': next')).toEqual([{ event: 'message', data: 'one\ntwo' }]);
+    expect(parser.feed(': next')).toEqual([{ event: 'message', data: 'one\ntwo', id: '' }]);
   });
 
-  it('skips comments (heartbeats), ids and events without data', () => {
+  it('skips comments (heartbeats) and events without data', () => {
     const parser = new SseParser();
     expect(parser.feed(': heartbeat\n\nid: 7\nretry: 10\n\nevent: ping\n\n')).toEqual([]);
     // The name of the empty event does not leak into the next one.
-    expect(parser.feed('data: x\n\n')).toEqual([{ event: 'message', data: 'x' }]);
+    expect(parser.feed('data: x\n\n')).toEqual([{ event: 'message', data: 'x', id: '7' }]);
+  });
+
+  it('keeps the last id for the events after it (Last-Event-ID, ADR-039)', () => {
+    const parser = new SseParser();
+    expect(parser.feed('id: 1-0\nevent: token\ndata: a\n\n: heartbeat\n\nevent: token\ndata: b\n\n')).toEqual(
+      [
+        { event: 'token', data: 'a', id: '1-0' },
+        { event: 'token', data: 'b', id: '1-0' },
+      ],
+    );
+    expect(parser.feed('id: 2-0\ndata: c\n\n')).toEqual([{ event: 'message', data: 'c', id: '2-0' }]);
   });
 
   it('keeps the value after the first colon only once trimmed of one space', () => {
     const parser = new SseParser();
-    expect(parser.feed('data:  a: b\n\n')).toEqual([{ event: 'message', data: ' a: b' }]);
+    expect(parser.feed('data:  a: b\n\n')).toEqual([{ event: 'message', data: ' a: b', id: '' }]);
   });
 });
 
@@ -65,12 +76,12 @@ describe('readSse', () => {
         controller.close();
       },
     });
-    expect(await collect(body)).toEqual([{ event: 'message', data: 'привет' }]);
+    expect(await collect(body)).toEqual([{ event: 'message', data: 'привет', id: '' }]);
   });
 
   it('drops an event cut off by the end of the stream', async () => {
     expect(await collect(streamOf('data: whole\n\n', 'event: token\ndata: half'))).toEqual([
-      { event: 'message', data: 'whole' },
+      { event: 'message', data: 'whole', id: '' },
     ]);
   });
 

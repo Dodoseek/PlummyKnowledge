@@ -13,6 +13,7 @@ import logging
 import time
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
@@ -20,6 +21,7 @@ from uuid import UUID, uuid4
 import httpx
 import pytest
 
+from plummy.api.v1.chat.schemas import event_payload
 from plummy.application.ai.ports import (
     CancellationToken,
     ChatRequest,
@@ -61,7 +63,8 @@ QUESTION = "Сколько дней отпуска можно перенести
 
 @dataclass
 class ScriptedLLM:
-    """Streams ``deltas``, then finishes; ``hold`` waits after the first delta until it is cancelled.
+    """Streams ``deltas``, then finishes; ``hold`` waits after the first delta until it is cancelled, ``gate``
+    until the event is set.
 
     A conversation title request (ADR-037) is recorded apart in ``title_requests`` and answered with
     ``title``; ``title_error`` fails it, ``title_gate`` makes it wait until the event is set."""
@@ -71,6 +74,7 @@ class ScriptedLLM:
     usage: UsageReport = field(default_factory=lambda: UsageReport(input_tokens=11, output_tokens=7))
     error: ProviderError | None = None
     hold: bool = False
+    gate: asyncio.Event | None = None
     requests: list[ChatRequest] = field(default_factory=list)
     started: asyncio.Event = field(default_factory=asyncio.Event)
     cancelled: bool = False
@@ -109,6 +113,8 @@ class ScriptedLLM:
         try:
             for number, delta in enumerate(self.deltas):
                 yield TextDelta(delta)
+                if self.gate is not None and number == 0:
+                    await self.gate.wait()
                 if self.hold and number == 0:
                     await asyncio.Event().wait()  # until cancelled
             if self.error is not None:
@@ -194,7 +200,9 @@ def events(response: httpx.Response) -> list[tuple[str, dict[str, Any]]]:
         if not raw.strip():
             continue
         lines = dict(line.split(": ", 1) for line in raw.split("\n"))
-        assert set(lines) == {"event", "data"}, raw  # no ``id:`` (ADR-019 §5)
+        # Logged events have their position, for Last-Event-ID (ADR-039 §2); heartbeats never do.
+        allowed = {"event", "data"} if lines.get("event") == "heartbeat" else {"id", "event", "data"}
+        assert {"event", "data"} <= set(lines) <= allowed, raw
         parsed.append((lines["event"], json.loads(lines["data"])))
     return parsed
 
@@ -227,6 +235,7 @@ async def test_answer_streams_with_validated_citations(chat: Chat) -> None:
     response = await send(chat)
     assert response.headers["content-type"].startswith("text/event-stream")
     assert response.headers["x-accel-buffering"] == "no"
+    assert response.text.startswith("id: ")  # positions for Last-Event-ID (ADR-039 §2)
     assert "no-store" in response.headers["cache-control"]
     stream = events(response)
     names = [event for event, _ in stream]
@@ -661,9 +670,9 @@ async def test_stop_ends_the_answer_and_keeps_the_partial_text(chat: Chat) -> No
     assert (await chat.member.post(stop)).status_code == 202
 
 
-async def test_a_client_that_goes_away_cancels_the_generation(chat: Chat) -> None:
-    """The response is cancelled or closed by the server when the connection drops; the same happens here
-    by closing the event stream after the first token."""
+async def test_a_stopping_process_keeps_the_answer_as_interrupted(chat: Chat) -> None:
+    """Only the end of the process cancels a generation now (ADR-039 §5): the partial answer is kept as
+    ``failed`` with ``interrupted``, the provider call is cancelled and the slot freed."""
     chat.llm.hold = True
     member = context(chat.member_id, "chat.use")
     generation = await chat.env.harness.resources.chat.send.prepare(
@@ -679,32 +688,41 @@ async def test_a_client_that_goes_away_cancels_the_generation(chat: Chat) -> Non
         await reading
     [row] = await wait_for(
         lambda: chat.env.harness.sql(
-            "SELECT m.status, m.content, r.status, r.error_code FROM messages m "
+            "SELECT m.status, m.content, m.error_code, r.status, r.error_code FROM messages m "
             "JOIN generation_runs r ON r.message_id = m.id WHERE m.status <> 'streaming'"
         )
     )
-    assert row == ("stopped", "До пяти дней [c1]", "stopped", "client_disconnected")
+    assert row == ("failed", "До пяти дней [c1]", "interrupted", "failed", "interrupted")
     [(status, error_code)] = await chat.env.harness.sql(
         "SELECT e.status, e.error_code FROM generation_runs r "
         "JOIN ai_usage_events e ON e.id = r.usage_event_id"
     )
-    assert (status, error_code) == ("cancelled", None)
+    assert (status, error_code) == ("failed", "interrupted")
     assert chat.llm.cancelled
     redis = chat.env.harness.resources.redis
     assert await redis.zcard(f"{CHAT_PREFIX}active:{UUID(chat.member_id).hex}") == 0
 
 
-async def test_closing_the_stream_between_events_saves_it_too(chat: Chat) -> None:
+async def test_shutdown_interrupts_background_answers_and_tells_their_readers(chat: Chat) -> None:
+    chat.llm.hold = True
+    resources = chat.env.harness.resources
     member = context(chat.member_id, "chat.use")
-    generation = await chat.env.harness.resources.chat.send.prepare(
+    generation = await resources.chat.send.prepare(
         member, SendCommand(None, UUID(chat.assistant), QUESTION, uuid4())
     )
-    stream = generation.events()
-    await anext(stream)
-    await anext(stream)
-    await stream.aclose()  # type: ignore[attr-defined]
-    [row] = await chat.env.harness.sql("SELECT status, content FROM messages WHERE role = 'assistant'")
-    assert row == ("stopped", "До пяти дней [c1]")
+    resources.chat.background.start(generation, partial(event_payload, correlation_id=None))
+    await asyncio.wait_for(chat.llm.started.wait(), 5)
+    await asyncio.sleep(0.1)
+    await resources.chat.background.shutdown()
+    assert resources.chat.background.running == 0
+    seen = [event async for event in resources.chat.follow.events(generation.run_id) if event is not None]
+    assert [event.name for event in seen][:3] == ["message_start", "token", "citation"]
+    assert seen[-1].name == "error"
+    assert seen[-1].data["code"] == "interrupted"
+    [(status, error_code)] = await chat.env.harness.sql(
+        "SELECT status, error_code FROM generation_runs WHERE id = :id", id=generation.run_id
+    )
+    assert (status, error_code) == ("failed", "interrupted")
 
 
 # --- maintenance ------------------------------------------------------------------------------------------
@@ -760,10 +778,12 @@ async def test_without_generation_slots_nothing_starts(chat: Chat, monkeypatch: 
     assert await chat.env.harness.sql("SELECT count(*) FROM messages") == [(0,)]
 
 
-async def test_over_a_real_connection_heartbeats_flow_and_a_disconnect_stops_the_answer(
+async def test_over_a_real_connection_leaving_does_not_stop_the_answer(
     chat: Chat, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """uvicorn and a socket instead of the in-process transport, which buffers the whole response."""
+    """uvicorn and a socket instead of the in-process transport, which buffers the whole response. The client
+    leaves after the first token; the answer is written to the end anyway (ADR-039 §1) and can be followed
+    again, from the start or after the last event seen."""
     import socket
 
     import uvicorn
@@ -772,7 +792,7 @@ async def test_over_a_real_connection_heartbeats_flow_and_a_disconnect_stops_the
     from tests.integration.conftest import TEST_ORIGIN
 
     monkeypatch.setattr(chat_router, "HEARTBEAT_SECONDS", 0.2)
-    chat.llm.hold = True
+    chat.llm.gate = asyncio.Event()
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
@@ -785,28 +805,53 @@ async def test_over_a_real_connection_heartbeats_flow_and_a_disconnect_stops_the
         cookies = "; ".join(f"{name}={value}" for name, value in chat.member.cookies.items())
         headers = {**chat.member.headers, "Origin": TEST_ORIGIN, "Cookie": cookies}
         seen: list[str] = []
+        first_id = None
         async with (
             httpx.AsyncClient(base_url=f"http://127.0.0.1:{port}", headers=headers) as client,
             client.stream("POST", URL, json=body(chat)) as response,
         ):
             assert response.status_code == 200
             async for line in response.aiter_lines():
+                if line.startswith("id: ") and first_id is None:
+                    first_id = line[4:]
                 if line.startswith("event: "):
                     seen.append(line[7:])
                 if seen.count("heartbeat") == 2:
                     break  # leaving the block closes the connection
-        assert seen[:3] == ["message_start", "token", "citation"]
+        assert seen[:4] == ["message_start", "token", "citation", "heartbeat"]
+        await asyncio.sleep(0.3)
+        [(status,)] = await chat.env.harness.sql("SELECT status FROM messages WHERE role = 'assistant'")
+        assert status == "streaming"  # still being written with nobody reading
+        assert not chat.llm.cancelled
+        chat.llm.gate.set()
         [row] = await wait_for(
             lambda: chat.env.harness.sql(
-                "SELECT m.status, m.content, r.error_code FROM messages m "
+                "SELECT m.status, m.content, r.error_code, r.id FROM messages m "
                 "JOIN generation_runs r ON r.message_id = m.id WHERE m.status <> 'streaming'"
             )
         )
-        assert row == ("stopped", "До пяти дней [c1]", "client_disconnected")
-        assert chat.llm.cancelled
+        assert row[:3] == ("completed", "До пяти дней [c1] можно перенести.", None)
     finally:
         server.should_exit = True
         await asyncio.wait_for(serving, 10)
+    # Back on the page: the whole answer again, then only what came after the first event.
+    run_id = row[3]
+    follow = f"/api/v1/chat/runs/{run_id}/stream"
+    again = events(await wait_for_end(chat, follow))
+    assert [event for event, _ in again][:2] == ["message_start", "token"]
+    assert "message_complete" in [event for event, _ in again]
+    after = events(await chat.member.get(follow, headers={"Last-Event-ID": first_id or ""}))
+    assert next(event for event, _ in after) == "token"
+
+
+async def wait_for_end(chat: Chat, url: str) -> httpx.Response:
+    """The follow-up stream once the background generation logged its end (the title may still come)."""
+    for _ in range(100):
+        response = await chat.member.get(url)
+        if response.status_code == 200 and "message_complete" in response.text:
+            return response
+        await asyncio.sleep(0.05)
+    raise AssertionError("the generation did not finish")
 
 
 async def test_a_citation_opens_in_the_viewer_only_while_access_lasts(chat: Chat) -> None:
@@ -1010,3 +1055,96 @@ async def test_an_injected_title_is_cut_to_one_short_line(chat: Chat) -> None:
     assert "\n" not in title
     assert "Second line" not in title
     assert "[c1]" not in title
+
+
+# --- answers written in the background (ADR-039) ----------------------------------------------------------
+
+
+async def test_a_second_message_waits_for_the_answer_being_written(chat: Chat) -> None:
+    """One answer at a time in a conversation (ADR-039 §4); the list shows it as generating meanwhile."""
+    chat.llm.gate = asyncio.Event()
+    first = asyncio.ensure_future(send(chat))
+    await asyncio.wait_for(chat.llm.started.wait(), 5)
+    [(conversation_id, run_id)] = await chat.env.harness.sql(
+        "SELECT conversation_id, id FROM generation_runs WHERE status = 'running'"
+    )
+    listed = (await chat.member.get("/api/v1/conversations")).json()["items"]
+    assert [(item["id"], item["generating"]) for item in listed] == [(str(conversation_id), True)]
+    assert (await chat.member.get(f"/api/v1/conversations/{conversation_id}")).json()["generating"] is True
+    response = await send(chat, conversation_id=str(conversation_id), assistant_id=None)
+    payload = problem(response, 409, "generation_in_progress")
+    assert payload["generation_run_id"] == str(run_id)
+    # The streaming answer names its run, to be followed again.
+    messages = (await chat.member.get(f"/api/v1/conversations/{conversation_id}/messages")).json()["items"]
+    answer = next(item for item in messages if item["role"] == "assistant")
+    assert (answer["status"], answer["generation_run_id"]) == ("streaming", str(run_id))
+    question = next(item for item in messages if item["role"] == "user")
+    assert question["generation_run_id"] is None
+    chat.llm.gate.set()
+    events(await first)
+    listed = (await chat.member.get("/api/v1/conversations")).json()["items"]
+    assert listed[0]["generating"] is False
+    # The next message is accepted once the answer is written.
+    assert named(
+        events(await send(chat, conversation_id=str(conversation_id), assistant_id=None)), "message_start"
+    )
+
+
+async def test_only_the_owner_follows_a_generation(chat: Chat) -> None:
+    start = named(events(await send(chat)), "message_start")[0]
+    url = f"/api/v1/chat/runs/{start['generation_run_id']}/stream"
+    other, other_id = await signed_in(chat.env, "other@example.com", ["member"])
+    await grant_read(chat.env, chat.env.hr, chat.member_id, other_id)
+    problem(await other.get(url), 404, "not_found")
+    problem(await chat.env.admin.get(url), 404, "not_found")
+    problem(await chat.member.get(f"/api/v1/chat/runs/{uuid4()}/stream"), 404, "not_found")
+    # The owner gets it while the events are kept; then the messages hold the answer.
+    assert "message_complete" in (await chat.member.get(url)).text
+    await chat.env.harness.resources.redis.delete(
+        f"{CHAT_PREFIX}events:{UUID(start['generation_run_id']).hex}"
+    )
+    problem(await chat.member.get(url), 409, "generation_finished")
+
+
+async def test_a_reader_of_a_lost_generation_ends_with_interrupted(
+    chat: Chat, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The process writing it died: no events, the run still ``running`` (ADR-039 §5)."""
+    start = named(events(await send(chat)), "message_start")[0]
+    await chat.env.harness.sql(
+        "UPDATE generation_runs SET status = 'running', finish_reason = NULL WHERE id = :id",
+        id=start["generation_run_id"],
+    )
+    await chat.env.harness.resources.redis.delete(
+        f"{CHAT_PREFIX}events:{UUID(start['generation_run_id']).hex}"
+    )
+    monkeypatch.setattr(chat.env.harness.resources.chat.follow, "stale_after_seconds", 0.5)
+    stream = events(await chat.member.get(f"/api/v1/chat/runs/{start['generation_run_id']}/stream"))
+    assert [event for event, _ in stream if event != "heartbeat"] == ["error"]
+    [error] = named(stream, "error")
+    assert (error["code"], error["retryable"]) == ("interrupted", True)
+
+
+async def test_a_lost_event_log_does_not_lose_the_answer(chat: Chat, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Redis fails while the answer is written: the answer is still saved; readers fall back to the
+    messages."""
+    from plummy.application.ports import ChatEventLogUnavailableError
+
+    background = chat.env.harness.resources.chat.background
+
+    async def broken(*_: Any, **__: Any) -> str:
+        raise ChatEventLogUnavailableError("down")
+
+    monkeypatch.setattr(background._log, "append", broken)
+    response = await chat.member.post(URL, json=body(chat))
+    assert response.status_code == 200
+    assert named(events(response), "token") == []  # nothing to read: the client reloads the messages
+    await wait_for(
+        lambda: chat.env.harness.sql(
+            "SELECT 1 FROM messages WHERE role = 'assistant' AND status = 'completed'"
+        )
+    )
+    [(status, content)] = await chat.env.harness.sql(
+        "SELECT status, content FROM messages WHERE role = 'assistant'"
+    )
+    assert (status, content) == ("completed", "До пяти дней [c1] можно перенести.")
