@@ -3978,6 +3978,38 @@
         "title": "LastTest",
         "type": "object"
       },
+      "LatestReleaseResponse": {
+        "properties": {
+          "published_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published At"
+          },
+          "release_url": {
+            "description": "The release page on GitHub, built from the version.",
+            "title": "Release Url",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "published_at",
+          "release_url"
+        ],
+        "title": "LatestReleaseResponse",
+        "type": "object"
+      },
       "LimitScope": {
         "enum": [
           "instance",
@@ -7392,6 +7424,75 @@
           }
         },
         "title": "UpdateProviderRequest",
+        "type": "object"
+      },
+      "UpdateStatusResponse": {
+        "description": "ADR-041 §7: the installed version and, with UPDATE_CHECK_ENABLED, the newest release.",
+        "properties": {
+          "check_enabled": {
+            "description": "UPDATE_CHECK_ENABLED: without it nothing is requested.",
+            "title": "Check Enabled",
+            "type": "boolean"
+          },
+          "checked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The last check; null before the first one.",
+            "title": "Checked At"
+          },
+          "current_version": {
+            "title": "Current Version",
+            "type": "string"
+          },
+          "last_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`egress_denied`, `unavailable`, `rate_limited` or `invalid_response` of the last check.",
+            "title": "Last Error"
+          },
+          "latest": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LatestReleaseResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "major_upgrade": {
+            "description": "The newest release is a new major version (read its notes).",
+            "title": "Major Upgrade",
+            "type": "boolean"
+          },
+          "update_available": {
+            "title": "Update Available",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "current_version",
+          "check_enabled",
+          "checked_at",
+          "latest",
+          "update_available",
+          "major_upgrade",
+          "last_error"
+        ],
+        "title": "UpdateStatusResponse",
         "type": "object"
       },
       "UpdateUsageLimitRequest": {
@@ -14496,6 +14597,27 @@
           }
         },
         "summary": "Get Instance Settings",
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/api/v1/system/updates": {
+      "get": {
+        "operationId": "get_update_status_api_v1_system_updates_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpdateStatusResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Update Status",
         "tags": [
           "system"
         ]

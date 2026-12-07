@@ -10,7 +10,34 @@ separately.
 
 ## [Unreleased]
 
+### Upgrade notes
+
+- 1.1.0 has no upgrade script yet: check out the new release first (`git fetch --tags && git checkout v1.2.0`),
+  then run `sudo sh deploy/scripts/upgrade.sh 1.2.0 --backup-dir /srv/plummy-backups`
+  ([docs/guides/upgrade.md](docs/guides/upgrade.md)).
+
 ### Added
+
+- Upgrade with one command (ADR-041): `sudo sh deploy/scripts/upgrade.sh X.Y.Z --backup-dir DIR` reads the running
+  version and refuses a downgrade, the same version or a path from before 0.5.0, gets the new images while the old
+  version still serves, checks the configuration of every service in the new images, prints the release notes
+  between the two versions, then stops Nginx, the workers and the scheduler, backs up, migrates and starts the new
+  version. A failure or an interruption after the backup rolls back by itself: the previous code, `.env` and images,
+  and the database from the backup. `--check` runs the checks and prints the notes without changing anything.
+  New CLI commands: `upgrade check-path`, `upgrade notes`, `upgrade record-version`.
+- Release images: every release publishes `backend`, `worker-ingestion`, `web`, `postgres`, `redis` and `versitygw`
+  to `ghcr.io/dodoseek/plummyknowledge` with tags `X.Y.Z` and `X.Y`, signed with cosign (keyless) and with build
+  provenance; `upgrade.sh` pulls them and verifies the signatures when `cosign` is installed
+  (`PLUMMY_IMAGE_SOURCE=build` builds from the tag instead). `compose.prod.yaml` takes the images from
+  `PLUMMY_IMAGE_PREFIX` and `PLUMMY_IMAGE_TAG`.
+- New version notice (off by default): with `UPDATE_CHECK_ENABLED=true` a background task asks the GitHub API for
+  the newest stable release every 6 hours, and administrators with `system.settings.read` see a banner on the
+  Settings page and a dot on the account menu. API: `GET /api/v1/system/updates`. The Settings page also shows the
+  installed version.
+- The installed version is recorded in the database by `migrate` (migration `0035`, `instance_state.installed_version`
+  and `installed_at`); a version change is the audit event `system.upgraded` with `from` and `to`.
+- CI upgrades the latest release with data to every change and checks that the data is still there, after a
+  deliberately failed upgrade has rolled back.
 
 - The interface and the emails speak 17 languages (ADR-029): besides English and Russian, Spanish, German, French,
   Portuguese (Brazil), Japanese, Italian, Dutch, Polish, Turkish, Ukrainian, Korean, Chinese (Simplified `zh-Hans`

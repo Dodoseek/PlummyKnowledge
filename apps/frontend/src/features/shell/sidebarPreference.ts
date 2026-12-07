@@ -1,6 +1,6 @@
 /**
- * Whether the desktop sidebar is collapsed: the only thing the app keeps in browser storage (a UI preference,
- * no session data). Storage may be unavailable (private mode, blocked site data): the sidebar is then expanded.
+ * Whether the desktop sidebar is collapsed: a UI preference in browser storage (no session data), like the
+ * dismissed release notice. Storage may be unavailable (private mode, blocked site data): the sidebar is then expanded.
  */
 const KEY = 'plummy.ui.sidebar';
 

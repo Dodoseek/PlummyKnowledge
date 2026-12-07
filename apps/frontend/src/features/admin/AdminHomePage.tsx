@@ -15,6 +15,7 @@ import { Link as RouterLink } from 'react-router';
 import { useI18n } from '../../i18n/context';
 import { authApi } from '../auth/authApi';
 import { SystemStatusCard } from '../health/SystemStatusCard';
+import { UpdateBanner, UpdateStatusCard } from '../updates/UpdateNotice';
 import type { MessageKey } from '../../i18n/catalogs';
 import {
   BookIcon,
@@ -107,6 +108,7 @@ export function AdminHomePage() {
         </Heading>
         <Text color="fg.muted">{t('admin.subtitle')}</Text>
       </Stack>
+      <UpdateBanner />
       <GettingStartedCard permissions={permissions} />
       {sections.length === 0 ? (
         <Text color="fg.muted" data-testid="no-admin-sections">
@@ -130,7 +132,10 @@ export function AdminHomePage() {
           )}
         </>
       )}
-      <SystemStatusCard />
+      <SimpleGrid columns={{ base: 1, lg: 2 }} spacing={4} alignItems="start">
+        <SystemStatusCard />
+        <UpdateStatusCard />
+      </SimpleGrid>
     </Stack>
   );
 }

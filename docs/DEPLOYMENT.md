@@ -238,6 +238,7 @@ docker compose -f compose.prod.yaml --env-file deploy/prod/.env run --rm migrate
 | Коннекторы | `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` / `GOOGLE_OAUTH_CLIENT_SECRET_FILE` (Фаза 9, §7.4, [ADR-020](adr/0020-google-drive-connector.md)); `MICROSOFT_OAUTH_TENANT_ID`, `MICROSOFT_OAUTH_CLIENT_ID`, `MICROSOFT_OAUTH_CLIENT_SECRET` / `MICROSOFT_OAUTH_CLIENT_SECRET_FILE` (Фаза 10, §7.5, [ADR-021](adr/0021-microsoft-365-connector.md)) | да (secret) |
 | Вход через IdP (Фаза 14) | `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET_FILE`, `OIDC_DISPLAY_NAME`, `OIDC_SCOPES`, `OIDC_PROVISIONING` (`link_only` \| `auto`), `OIDC_ALLOWED_EMAIL_DOMAINS`, `PASSWORD_LOGIN_ENABLED` (§7.6, [ADR-026](adr/0026-oidc-single-sign-on.md)) | да (secret) |
 | Сеть | `[[network.allowlist]]` в `CONFIG_FILE` (ADR-007, реализовано; заменяет черновое `PLUMMY_CONFIG_FILE`) | — |
+| Обновления ([ADR-041](adr/0041-upgrade-of-existing-installations.md)) | `UPDATE_CHECK_ENABLED` (`false` по умолчанию: проверка релизов на GitHub раз в 6 часов, §9); `PLUMMY_IMAGE_TAG`, `PLUMMY_IMAGE_PREFIX` — образы стека (записывает `upgrade.sh`) | — |
 
 Изменение Instance Settings → перезапуск `api` и worker-сервисов. Через web-интерфейс Instance Settings не меняются.
 
@@ -696,12 +697,45 @@ Nginx ограничивает число одновременных запро�
 
 - `GET /api/v1/health/live`, `GET /api/v1/health/ready` используются healthcheck Compose; readiness не проходит, пока
   не применены миграции.
-- Обновление (реализовано, шаг 11.3): backup (§10) → `git checkout` новой версии → `docker compose up -d --build
-  --wait` (сервис `migrate` применяет миграции до head, остальные ждут его завершения) → проверка readiness, входа и
-  поиска. Откат — restore из backup, сделанного перед обновлением: миграции вниз не поддерживаются.
-- Upgrade path проверяется в CI (job «Production stack»): схему БД предыдущего релиза (`UPGRADE_FROM`, сейчас
-  `v0.5.0`) создают его миграции; `split-db-roles.sh` (§6.1) на ней ничего не меняет; стек текущего коммита мигрирует её
-  до head и проходит весь smoke-сценарий, проверки ролей (`checks.sh`) и restore drill.
+- Обновление ([ADR-041](adr/0041-upgrade-of-existing-installations.md), руководство —
+  [guides/upgrade.md](guides/upgrade.md)): одна команда на хосте, от root (файлы секретов принадлежат сервисам):
+
+  ```bash
+  sudo sh deploy/scripts/upgrade.sh X.Y.Z --backup-dir /srv/plummy-backups   # --check — только preflight и заметки
+  ```
+
+  Скрипт читает версию работающего backend и отказывает в downgrade, повторной установке той же версии,
+  dev-версиях и пути из версии старше `MIN_UPGRADE_FROM` (0.5.0; CLI `upgrade check-path`); переход через major
+  разрешён с предупреждением. Дальше: код тега `vX.Y.Z` (продолжает скрипт новой версии) → образы новой версии, пока
+  старая обслуживает пользователей (`PLUMMY_IMAGE_SOURCE=registry` — подписанные образы из
+  `ghcr.io/dodoseek/plummyknowledge` с проверкой cosign; `build` — сборка из тега) → `init-secrets.sh` (только новые
+  секреты) → preflight в новых образах (путь обновления и конфигурация каждого сервиса) → заметки релизов между
+  версиями (CLI `upgrade notes`) и подтверждение (`--yes`) → окно обслуживания: остановка Nginx, worker-сервисов и
+  scheduler, `backup.sh` (вместе с прежним `.env`) → `split-db-roles.sh`, `migrate` → новый стек и проверка его
+  версии. Ошибка или прерывание после начала окна откатывает код, `.env` и образы, а если миграции начались —
+  заменяет volume `postgres-data` копией (`restore.sh --no-deletions`: после дампа данные никто не менял). Внешняя БД
+  не удаляется: скрипт печатает шаги отката. `--no-rollback` оставляет неудачное обновление для разбора.
+- `migrate` после миграций выполняет `upgrade record-version`: версия и время записываются в
+  `instance_state.installed_version`/`installed_at` (миграция `0035`), смена версии — событие аудита
+  `system.upgraded`.
+- Ручное обновление (без скрипта): backup (§10) → `git checkout` новой версии → `docker compose up -d --build --wait`
+  → проверка readiness, входа и поиска. Миграции вниз не поддерживаются: откат — restore из backup.
+- Уведомление о новой версии (выключено по умолчанию): `UPDATE_CHECK_ENABLED=true` — задача
+  `plummy.maintenance.check_updates` в `worker` (очередь `maintenance`, beat раз в 6 часов) запрашивает
+  `https://api.github.com/repos/Dodoseek/PlummyKnowledge/releases` через `SafeHttpClient` с назначением `updates`
+  (публичный адрес, запись allowlist не нужна) и хранит результат в Redis (`plummy:updates:status`, 7 дней).
+  `GET /api/v1/system/updates` (`system.settings.read`) отдаёт его странице «Настройки».
+- Образы релиза публикует `release.yml` (job `images`, только при push тега): `backend`, `worker-ingestion`, `web`,
+  `postgres`, `redis`, `versitygw` с тегами `X.Y.Z` и `X.Y`, подпись cosign keyless и build provenance. Новые пакеты
+  GHCR создаются приватными — после первого релиза их нужно один раз сделать публичными.
+- Upgrade path проверяется в CI:
+  - job «Production stack»: схему БД предыдущего релиза (`UPGRADE_FROM`, сейчас `v0.5.0`) создают его миграции;
+    `split-db-roles.sh` (§6.1) на ней ничего не меняет; стек текущего коммита мигрирует её до head и проходит весь
+    smoke-сценарий, проверки ролей (`checks.sh`) и restore drill;
+  - job «Upgrade from the latest release»: последний тег `vX.Y.Z` ставится и наполняется данными (smoke `run`
+    этого тега), затем `upgrade.sh --here` с `PLUMMY_UPGRADE_FAULT=after-migrate` должен упасть и откатиться
+    (версия и данные прежние — `smoke.py verify-upgrade`), после чего настоящее обновление до текущего коммита
+    проходит `verify-upgrade` и `checks.sh`, а повторный запуск отказывает.
 
 ### 9.1 Масштабирование (шаг 11.5)
 

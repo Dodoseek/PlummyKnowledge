@@ -54,6 +54,19 @@ docker compose -f compose.prod.yaml --env-file deploy/prod/.env --profile s3 up 
 Сразу сохраните `deploy/prod/secrets/keyring.json` в защищённое место. Установка, обновление, backup и restore —
 [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
+### Обновление
+
+Одна команда делает backup, проверяет новую версию на вашей конфигурации, применяет миграции, запускает её и сама
+откатывается при ошибке ([руководство](docs/guides/upgrade.md), [DEPLOYMENT.md §9](docs/DEPLOYMENT.md)):
+
+```bash
+sudo sh deploy/scripts/upgrade.sh X.Y.Z --backup-dir /srv/plummy-backups   # --check: только проверки и заметки
+```
+
+С версии 1.1.0 сначала перейдите на новый релиз (`git fetch --tags && git checkout vX.Y.Z`). Чтобы интерфейс
+сообщал о новых релизах, задайте `UPDATE_CHECK_ENABLED=true` (по умолчанию выключено: инсталляция никуда не
+обращается).
+
 ## Документация
 
 Спецификации и ADR — на русском: [продукт](docs/PRODUCT_SPEC.md), [архитектура](docs/ARCHITECTURE.md),

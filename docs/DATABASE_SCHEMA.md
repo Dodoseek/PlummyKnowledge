@@ -128,6 +128,8 @@ erDiagram
 | `setup_code_requested_at` | `timestamptz` | Последний запрос кода: повтор — не раньше чем через 60 секунд; nonce задачи worker |
 | `setup_code_delivery` | `text` | `pending` \| `sent` \| `failed` (CHECK) |
 | `setup_mail_verified_at` | `timestamptz` | Тестовое письмо мастера ушло с текущими настройками почты |
+| `installed_version` | `text` | Версия, которую последней записал `migrate` (`0035`, [ADR-041](adr/0041-upgrade-of-existing-installations.md) §6): `upgrade record-version` после миграций; CHECK `X.Y.Z` или `X.Y.Z-dev.N`; NULL до первого запуска |
+| `installed_at` | `timestamptz` | Когда записана эта версия; смена версии — событие аудита `system.upgraded` |
 | `updated_at` | `timestamptz` | |
 
 `CHECK (initialized_at IS NULL OR initialized_by_user_id IS NOT NULL)`. Строка создаётся миграцией.
@@ -899,7 +901,8 @@ Blueprint требует **определить** lifecycle и сроки; ко�
   `system.mail.manage` администратору, ADR-028), `0022` (`instance_state.setup_admin_locale`, ADR-029), `0029`
   (`connector_settings`, право `system.connectors.manage` администратору, ADR-034), `0033` (тип `yandex_disk` в
   CHECK `data_sources` и `connector_settings`, ADR-040; downgrade отказывает, если такие строки есть), `0034` (CHECK
-  тегов языка с письменностью `zh-Hant`, ADR-029).
+  тегов языка с письменностью `zh-Hant`, ADR-029), `0035` (`instance_state.installed_version`/`installed_at`,
+  ADR-041).
 
 ## 10. Открытые вопросы
 

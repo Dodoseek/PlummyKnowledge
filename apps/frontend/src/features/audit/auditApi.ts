@@ -116,6 +116,7 @@ export const AUDIT_ACTIONS = [
   'maintenance.deletion_reapplied',
   'maintenance.audit_pruned',
   'maintenance.usage_pruned',
+  'system.upgraded',
   'usage.price.created',
   'usage.price.updated',
   'usage.recalculate.requested',

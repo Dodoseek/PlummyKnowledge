@@ -12,6 +12,7 @@ from plummy.application.ingestion.pipeline import RunOutcome
 from plummy.workers.app import (
     BILLING_SCHEDULE_TASK,
     BILLING_SYNC_TASK,
+    CHECK_UPDATES_TASK,
     CLEANUP_QUARANTINE_TASK,
     CONNECTORS_QUEUE,
     EMBEDDINGS_QUEUE,
@@ -116,6 +117,7 @@ def test_tasks_are_routed_to_their_queues() -> None:
         USAGE_ROLLUP_TASK: {"queue": MAINTENANCE_QUEUE},
         USAGE_RECALCULATE_TASK: {"queue": MAINTENANCE_QUEUE},
         BILLING_SCHEDULE_TASK: {"queue": MAINTENANCE_QUEUE},
+        CHECK_UPDATES_TASK: {"queue": MAINTENANCE_QUEUE},  # the worker with egress (ADR-041 §7)
         BILLING_SYNC_TASK: {"queue": CONNECTORS_QUEUE},  # the admin key and the network (ADR-031 §6)
         SYNC_TASK: {"queue": CONNECTORS_QUEUE},  # the worker with network and secrets (ADR-020 §8)
         MAIL_TASK: {"queue": MAIL_QUEUE},  # worker-mail, the SMTP relay (ADR-028 §4)
@@ -135,8 +137,10 @@ def test_beat_sends_only_maintenance_tasks_that_expire() -> None:
         PRUNE_VERSIONS_TASK,
         USAGE_ROLLUP_TASK,
         BILLING_SCHEDULE_TASK,
+        CHECK_UPDATES_TASK,
     }
     for name, entry in schedule.items():
         assert entry["task"] == name
-        assert 60 <= entry["schedule"] <= 3600
+        # Releases are checked every 6 hours (ADR-041 §7); everything else at least hourly.
+        assert 60 <= entry["schedule"] <= (6 * 3600 if name == CHECK_UPDATES_TASK else 3600)
         assert entry["options"]["expires"] == entry["schedule"]

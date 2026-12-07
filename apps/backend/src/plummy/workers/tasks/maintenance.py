@@ -13,10 +13,16 @@ from uuid import UUID
 
 from celery import shared_task
 
-from plummy.composition import MaintenanceServices, maintenance_runner, vector_index_runner
+from plummy.composition import (
+    MaintenanceServices,
+    maintenance_runner,
+    update_check_runner,
+    vector_index_runner,
+)
 from plummy.core.config import get_settings
 from plummy.workers.app import (
     BILLING_SCHEDULE_TASK,
+    CHECK_UPDATES_TASK,
     CLEANUP_QUARANTINE_TASK,
     PRUNE_VERSIONS_TASK,
     PURGE_TASK,
@@ -114,6 +120,20 @@ def _billing_schedule(task: Any) -> int:
     return _retrying(task, lambda: _maintenance(lambda s: s.billing_schedule.execute()), countdown=60)
 
 
+def _check_updates(task: Any) -> str | None:
+    """ADR-041 §7: the newest release on GitHub, only with UPDATE_CHECK_ENABLED (otherwise no request).
+    Network errors are part of the result, not retries: the next run comes in a few hours."""
+    return _retrying(task, _updates, countdown=300)
+
+
+async def _updates() -> str | None:
+    async with update_check_runner(get_settings()) as use_case:
+        result = await use_case.execute()
+    if result is None:
+        return None
+    return result.error.value if result.error is not None else "ok"
+
+
 run_ensure_vector_index = shared_task(
     name=VECTOR_INDEX_TASK, bind=True, max_retries=10, soft_time_limit=60 * 60, time_limit=61 * 60
 )(_ensure_vector_index)
@@ -131,3 +151,4 @@ run_usage_recalculate = shared_task(
     name=USAGE_RECALCULATE_TASK, bind=True, max_retries=3, soft_time_limit=60 * 60, time_limit=61 * 60
 )(_usage_recalculate)
 run_billing_schedule = shared_task(name=BILLING_SCHEDULE_TASK, bind=True, max_retries=1)(_billing_schedule)
+run_check_updates = shared_task(name=CHECK_UPDATES_TASK, bind=True, max_retries=1)(_check_updates)

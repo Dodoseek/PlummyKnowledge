@@ -886,6 +886,17 @@ class SqlInstanceStateRepository:
             )
         )
 
+    async def record_installed_version(self, version: str, *, at: datetime) -> str | None:
+        row = await self._load(for_update=True)
+        previous = row.installed_version
+        if previous != version:
+            await self._db.execute(
+                update(InstanceStateModel)
+                .where(InstanceStateModel.id == INSTANCE_STATE_ID)
+                .values(installed_version=version, installed_at=at, updated_at=func.now())
+            )
+        return previous
+
     @staticmethod
     def _domain(row: InstanceStateModel) -> InstanceState:
         return InstanceState(

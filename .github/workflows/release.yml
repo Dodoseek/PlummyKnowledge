@@ -1,4 +1,8 @@
-# GitHub Release for a release tag (ADR-025 §5). The text is the tag's section of CHANGELOG.md.
+# GitHub Release for a release tag (ADR-025 §5). The text is the tag's section of CHANGELOG.md. The images of the
+# production stack go to GHCR, signed with cosign (keyless) and with build provenance (ADR-041 §2):
+#   ghcr.io/<owner>/plummyknowledge/{backend,worker-ingestion,web,postgres,redis,versitygw}:X.Y.Z and :X.Y
+# deploy/scripts/upgrade.sh pulls and verifies them. A new package is private on GHCR: make it public once
+# (package settings → visibility) after the first release that publishes it.
 #
 # - push of a tag vX.Y.Z (after `python3 scripts/version.py release` and `git push origin HEAD vX.Y.Z`);
 # - workflow_dispatch with an existing tag: notes are taken from CHANGELOG.md of the branch the workflow runs
@@ -53,3 +57,77 @@ jobs:
           else
             gh release create "$TAG" --verify-tag --title "PlummyKnowledge $TAG" --notes-file "$RUNNER_TEMP/notes.md"
           fi
+
+  images:
+    name: Image ${{ matrix.name }} (GHCR, signed, provenance)
+    # Only for a pushed tag: the signature names release.yml at refs/tags/vX.Y.Z, which upgrade.sh verifies.
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: write
+      id-token: write # keyless signing and the provenance attestation
+      attestations: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: backend, context: ., file: apps/backend/Dockerfile, target: prod }
+          - { name: worker-ingestion, context: ., file: apps/backend/Dockerfile, target: ingestion }
+          - { name: web, context: ., file: apps/frontend/Dockerfile, target: web }
+          - { name: postgres, context: deploy/postgres, file: deploy/postgres/Dockerfile, target: "" }
+          - { name: redis, context: deploy/redis, file: deploy/redis/Dockerfile, target: "" }
+          - { name: versitygw, context: deploy/versitygw, file: deploy/versitygw/Dockerfile, target: "" }
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+      OWNER: ${{ github.repository_owner }}
+      IMAGE_NAME: ${{ matrix.name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Image name and tags
+        id: names
+        run: |
+          printf '%s\n' "$TAG" | grep -Eqx 'v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)' \
+            || { echo "not a release tag: $TAG" >&2; exit 1; }
+          test "$(cat VERSION)" = "${TAG#v}" || { echo "VERSION is not ${TAG#v}" >&2; exit 1; }
+          version=${TAG#v}
+          image="ghcr.io/$(printf '%s' "$OWNER" | tr '[:upper:]' '[:lower:]')/plummyknowledge/$IMAGE_NAME"
+          {
+            echo "image=$image"
+            echo "tags=$image:$version,$image:${version%.*}"
+          } >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Build and push
+        id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.file }}
+          target: ${{ matrix.target }}
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.names.outputs.tags }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.version=${{ env.TAG }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.licenses=Apache-2.0
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - name: Sign (cosign keyless, by digest)
+        env:
+          IMAGE: ${{ steps.names.outputs.image }}@${{ steps.build.outputs.digest }}
+        run: cosign sign --yes "$IMAGE"
+      - name: Build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ steps.names.outputs.image }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true

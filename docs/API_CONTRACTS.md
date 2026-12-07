@@ -1186,6 +1186,7 @@ SECURITY_MODEL.md §11).
 | Метод | Путь | Назначение | Permission | Scope | Idem | Audit | RL |
 |---|---|---|---|---|---|---|---|
 | GET | `/api/v1/system/settings` | Instance Settings только на чтение (без секретов), включая network allowlist | `system.settings.read` | auth | — | — | general |
+| GET | `/api/v1/system/updates` | Установленная версия и новый релиз ([ADR-041](adr/0041-upgrade-of-existing-installations.md) §7) | `system.settings.read` | auth | — | — | general |
 
 Endpoints для **изменения** Instance Settings и allowlist **не существуют**: они меняются конфигурацией сервера и
 перезапуском. Секретные значения представлены как `{ "configured": true }`.
@@ -1235,6 +1236,30 @@ redirect URI для регистрации в Google Cloud ([ADR-020](adr/0020-g
 пароля и имени пользователя; настройки из БД (ADR-028) показывает `GET /mail/settings` (§2.18): `{ "configured": true, "host": "smtp.example.test", "port": 587, "security": "starttls",
 "sender": "PlummyKnowledge <kb@example.test>", "auth": { "configured": true } }`; без `SMTP_HOST` — `configured:
 false` и `null` в остальных полях (`configured` требует ещё `SMTP_FROM` и `PUBLIC_URL`).
+
+`GET /system/updates` (добавлено после 1.1.0, без ломающих изменений; [ADR-041](adr/0041-upgrade-of-existing-installations.md) §7) —
+установленная версия и результат последней проверки релизов. Сам запрос никуда не обращается: проверку делает
+задача worker `plummy.maintenance.check_updates` раз в 6 часов и только при `UPDATE_CHECK_ENABLED=true` (по
+умолчанию выключено — тогда `check_enabled: false`, `latest: null`, `update_available: false`). Учитываются только
+стабильные релизы (без draft, prerelease и `-dev`).
+
+```json
+{
+  "current_version": "1.1.0",
+  "check_enabled": true,
+  "checked_at": "2026-12-07T10:00:00Z",
+  "latest": { "version": "1.2.0", "published_at": "2026-12-06T10:00:00Z",
+              "release_url": "https://github.com/Dodoseek/PlummyKnowledge/releases/tag/v1.2.0" },
+  "update_available": true,
+  "major_upgrade": false,
+  "last_error": null
+}
+```
+
+`major_upgrade` — новый релиз меняет major (ломающие изменения, ADR-025). `last_error` — причина неудачной последней
+проверки (`egress_denied`, `unavailable`, `rate_limited`, `invalid_response`); `latest` при этом остаётся от
+предыдущей удачной проверки. Аудит обновления — событие `system.upgraded` (actor `system`, `details`:
+`{"from", "to"}`), его пишет `migrate` командой `upgrade record-version`.
 
 Дополнительные разделы (**Вне 1.0**; появятся как новые поля — minor, по мере появления лимитов
 и storage):

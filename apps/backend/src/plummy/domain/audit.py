@@ -120,6 +120,8 @@ class AuditAction(StrEnum):
     USAGE_LIMIT_CREATED = "usage.limit.created"
     USAGE_LIMIT_UPDATED = "usage.limit.updated"
     USAGE_LIMIT_DELETED = "usage.limit.deleted"
+    # The migrations of another version ran (ADR-041 §6): details ``from`` (absent the first time) and ``to``.
+    SYSTEM_UPGRADED = "system.upgraded"
 
 
 @dataclass(frozen=True, slots=True)

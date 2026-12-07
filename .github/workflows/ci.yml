@@ -267,6 +267,95 @@ jobs:
         if: always()
         run: docker compose down --volumes
 
+  # Upgrade path with data (ADR-041 §8): the latest release is installed and filled by its own smoke test, then
+  # deploy/scripts/upgrade.sh upgrades it to this commit, first with a fault after the migrations (the rollback
+  # must restore the release with its data), then for real.
+  upgrade:
+    name: Upgrade from the latest release (data, rollback)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      COMPOSE_PROJECT_NAME: plummy-upgrade
+      COMPOSE_FILE: compose.prod.yaml:deploy/prod/smoke/compose.smoke.yaml
+      COMPOSE_PROFILES: s3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # the release tags
+      - name: The latest release and this commit
+        run: |
+          from=$(git tag --list 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -n 1)
+          test -n "$from"
+          {
+            echo "UPGRADE_FROM=$from"
+            echo "TARGET_COMMIT=$(git rev-parse HEAD)"
+            echo "TARGET_VERSION=$(cat VERSION)"
+          } >> "$GITHUB_ENV"
+          # The checks of this commit, kept outside the checkout that moves between versions.
+          cp deploy/prod/smoke/smoke.py "$RUNNER_TEMP/smoke.py"
+      - name: Install the latest release (its compose file, images, secrets and smoke data)
+        run: |
+          git -c advice.detachedHead=false checkout --quiet "$UPGRADE_FROM"
+          sudo sh deploy/prod/init-secrets.sh
+          openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=localhost \
+            -addext "subjectAltName=DNS:localhost" \
+            -keyout "$RUNNER_TEMP/privkey.pem" -out "$RUNNER_TEMP/fullchain.pem" 2>/dev/null
+          sudo chown 101:101 "$RUNNER_TEMP/privkey.pem" && sudo chmod 0400 "$RUNNER_TEMP/privkey.pem"
+          cat > "$RUNNER_TEMP/prod.env" <<EOF
+          PUBLIC_URL=https://localhost:8443
+          PLUMMY_SERVER_NAME=localhost
+          PLUMMY_BIND_ADDRESS=127.0.0.1
+          PLUMMY_HTTP_PORT=8080
+          PLUMMY_HTTPS_PORT=8443
+          PLUMMY_TLS_CERT=$RUNNER_TEMP/fullchain.pem
+          PLUMMY_TLS_KEY=$RUNNER_TEMP/privkey.pem
+          EOF
+          echo "COMPOSE_ENV_FILES=$RUNNER_TEMP/prod.env" >> "$GITHUB_ENV"
+          export COMPOSE_ENV_FILES="$RUNNER_TEMP/prod.env"
+          docker compose up --detach --build --wait --wait-timeout 900
+          docker compose run --rm --no-deps -T migrate cat /var/lib/plummy/bootstrap/setup-token \
+            > "$RUNNER_TEMP/setup-token"
+          python3 deploy/prod/smoke/smoke.py run --base-url https://localhost:8443 --http-url http://localhost:8080 \
+            --ca-file "$RUNNER_TEMP/fullchain.pem" --setup-token-file "$RUNNER_TEMP/setup-token" \
+            --state-file "$RUNNER_TEMP/smoke-state.json"
+      - name: A failed upgrade rolls back to the release with its data
+        run: |
+          git -c advice.detachedHead=false checkout --quiet "$TARGET_COMMIT"
+          if sudo --preserve-env=COMPOSE_PROJECT_NAME,COMPOSE_FILE,COMPOSE_PROFILES,COMPOSE_ENV_FILES \
+            PLUMMY_IMAGE_SOURCE=build PLUMMY_UPGRADE_FAULT=after-migrate \
+            sh deploy/scripts/upgrade.sh --here --previous-ref "$UPGRADE_FROM" --allow-dev \
+            --backup-dir "$RUNNER_TEMP/backups" --yes; then
+            echo "the upgrade with an injected fault succeeded" >&2; exit 1
+          fi
+          test "$(git rev-parse HEAD)" = "$(git rev-parse "$UPGRADE_FROM^{commit}")"
+          test "$(docker compose exec -T backend cat /VERSION)" = "${UPGRADE_FROM#v}"
+          python3 "$RUNNER_TEMP/smoke.py" verify-upgrade --base-url https://localhost:8443 \
+            --ca-file "$RUNNER_TEMP/fullchain.pem" --state-file "$RUNNER_TEMP/smoke-state.json"
+      - name: Upgrade to this commit (backup, migrations, roles, new stack)
+        run: |
+          git -c advice.detachedHead=false checkout --quiet "$TARGET_COMMIT"
+          sudo --preserve-env=COMPOSE_PROJECT_NAME,COMPOSE_FILE,COMPOSE_PROFILES,COMPOSE_ENV_FILES \
+            PLUMMY_IMAGE_SOURCE=build \
+            sh deploy/scripts/upgrade.sh --here --previous-ref "$UPGRADE_FROM" --allow-dev \
+            --backup-dir "$RUNNER_TEMP/backups" --yes
+          test "$(docker compose exec -T backend cat /VERSION)" = "$TARGET_VERSION"
+          python3 deploy/prod/smoke/smoke.py verify-upgrade --base-url https://localhost:8443 \
+            --ca-file "$RUNNER_TEMP/fullchain.pem" --state-file "$RUNNER_TEMP/smoke-state.json"
+          sh deploy/prod/smoke/checks.sh
+          # A second run is refused: the same version is installed, nothing is stopped.
+          if sudo --preserve-env=COMPOSE_PROJECT_NAME,COMPOSE_FILE,COMPOSE_PROFILES,COMPOSE_ENV_FILES \
+            PLUMMY_IMAGE_SOURCE=build sh deploy/scripts/upgrade.sh --here --allow-dev --check; then
+            echo "an upgrade to the installed version was accepted" >&2; exit 1
+          fi
+          test "$(docker compose exec -T backend cat /VERSION)" = "$TARGET_VERSION"
+      - name: Service logs
+        if: failure()
+        run: docker compose logs --no-color --tail 200
+      - name: Stop the stack
+        if: always()
+        run: docker compose down --volumes
+
   dependencies:
     name: Dependency audit (pip-audit, npm audit)
     runs-on: ubuntu-latest

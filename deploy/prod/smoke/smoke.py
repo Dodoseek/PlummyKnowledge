@@ -6,6 +6,7 @@ Standard library only. Runs on the host against the published ports:
         --http-url http://localhost:8080 --ca-file <cert.pem> --setup-token-file <file> --state-file <file>
     python3 deploy/prod/smoke/smoke.py delete-document --base-url ... --ca-file ... --state-file <file>
     python3 deploy/prod/smoke/smoke.py verify-restore --base-url ... --ca-file ... --state-file <file>
+    python3 deploy/prod/smoke/smoke.py verify-upgrade --base-url ... --ca-file ... --state-file <file>
 
 ``run`` checks the HTTP → HTTPS redirect, the security headers and CSP, readiness, that Swagger UI is off,
 then the core scenario as an administrator would run it: setup → provider (the fake OpenAI-compatible server)
@@ -15,7 +16,9 @@ with a verified citation → logout. The identifiers and the generated password 
 The restore drill (DEPLOYMENT.md §10) continues from there: backup → ``delete-document`` (the second document,
 deleted after the dump) → export of the deletions → the volumes are dropped → restore → ``verify-restore``:
 the kept document is found and reindexed from the restored stored object, the deleted one is gone again, the
-answer still carries a verified citation. Prints step names only: no tokens, passwords or document text.
+answer still carries a verified citation. The upgrade job (ADR-041 §8) runs ``run`` on the previous release and
+``verify-upgrade`` after the upgrade and after a rollback: both documents, search and a cited answer. Prints step
+names only: no tokens, passwords or document text.
 """
 
 from __future__ import annotations
@@ -281,6 +284,28 @@ def verify_restore(args: argparse.Namespace) -> None:
     client.json("POST", "/auth/logout", expect=204)
 
 
+def verify_upgrade(args: argparse.Namespace) -> None:
+    """After an upgrade (or its rollback): the data written by ``run`` of the previous version is all there."""
+    state = read_state(args.state_file)
+    step("sign in with the account created before the upgrade")
+    client = login(args, state)
+    kb_id = state["knowledge_base_id"]
+
+    step("both documents are there and found")
+    for key in ("kept_document_id", "deleted_document_id"):
+        status, _, _ = client.request("GET", f"/api/v1/documents/{state[key]}")
+        if status != 200:
+            raise Failure(f"document {key} is missing after the upgrade: {status}")
+    if state["kept_document_id"] not in search_hits(client, kb_id, "hotel limit"):
+        raise Failure("the kept document is not found")
+    if state["deleted_document_id"] not in search_hits(client, kb_id, "parking permits"):
+        raise Failure("the second document is not found")
+
+    step("the assistant answers with a verified citation")
+    answer_with_citation(client, state["assistant_id"])
+    client.json("POST", "/auth/logout", expect=204)
+
+
 def run(args: argparse.Namespace) -> None:
     context = ssl.create_default_context(cafile=args.ca_file)
     client = Client(args.base_url.rstrip("/"), context)
@@ -430,7 +455,7 @@ def run(args: argparse.Namespace) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     commands = parser.add_subparsers(dest="command", required=True)
-    for name in ("run", "delete-document", "verify-restore"):
+    for name in ("run", "delete-document", "verify-restore", "verify-upgrade"):
         command = commands.add_parser(name)
         command.add_argument("--base-url", required=True)
         command.add_argument("--ca-file", required=True)
@@ -443,7 +468,12 @@ def main() -> int:
         "http://"
     ):
         parser.error("--base-url must be https:// and --http-url http://")
-    actions = {"run": run, "delete-document": delete_document, "verify-restore": verify_restore}
+    actions = {
+        "run": run,
+        "delete-document": delete_document,
+        "verify-restore": verify_restore,
+        "verify-upgrade": verify_upgrade,
+    }
     try:
         actions[args.command](args)
     except Failure as failure:

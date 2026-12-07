@@ -46,6 +46,7 @@ PRUNE_VERSIONS_TASK = "plummy.maintenance.prune_document_versions"
 USAGE_ROLLUP_TASK = "plummy.maintenance.usage_rollup"  # ADR-031 §3
 USAGE_RECALCULATE_TASK = "plummy.maintenance.usage_recalculate"  # ADR-031 §4
 BILLING_SCHEDULE_TASK = "plummy.maintenance.billing_schedule"  # ADR-031 §6: one sync per provider
+CHECK_UPDATES_TASK = "plummy.maintenance.check_updates"  # ADR-041 §7: the worker has the egress network
 MAINTENANCE_TASKS = (
     VECTOR_INDEX_TASK,
     PURGE_TASK,
@@ -58,6 +59,7 @@ MAINTENANCE_TASKS = (
     USAGE_ROLLUP_TASK,
     USAGE_RECALCULATE_TASK,
     BILLING_SCHEDULE_TASK,
+    CHECK_UPDATES_TASK,
 )
 # (task, interval in seconds). A run that is still waiting when the next one is due is dropped (``expires``).
 BEAT_SCHEDULE = (
@@ -69,6 +71,7 @@ BEAT_SCHEDULE = (
     (PRUNE_VERSIONS_TASK, 60 * 60),
     (USAGE_ROLLUP_TASK, 5 * 60),
     (BILLING_SCHEDULE_TASK, 60 * 60),
+    (CHECK_UPDATES_TASK, 6 * 60 * 60),
 )
 RESULT_TTL_SECONDS = 24 * 60 * 60
 # Hard ceiling for any task; long-running tasks set their own limits explicitly.

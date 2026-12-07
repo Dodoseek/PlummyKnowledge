@@ -107,7 +107,8 @@ services:
       - -c
       - >-
         python -m plummy.cli secrets init-keyring && alembic upgrade head &&
-        python -m plummy.cli db grant-runtime && python -m plummy.cli setup init-token
+        python -m plummy.cli db grant-runtime && python -m plummy.cli upgrade record-version &&
+        python -m plummy.cli setup init-token
     environment:
       <<: *backend-env
       PROCESS_ROLE: migrate

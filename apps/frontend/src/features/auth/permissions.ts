@@ -34,6 +34,7 @@ export const PERMISSIONS = {
   jobsManage: 'jobs.manage',
   assistantsManage: 'assistants.manage',
   auditRead: 'audit.read',
+  systemSettingsRead: 'system.settings.read',
   systemMailManage: 'system.mail.manage',
   systemConnectorsManage: 'system.connectors.manage',
   usageRead: 'usage.read',

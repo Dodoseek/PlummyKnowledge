@@ -166,7 +166,9 @@ class ReleaseWorkflowTest(unittest.TestCase):
         self.assertIn('tags: ["v*.*.*"]', self.workflow)
         self.assertIn("workflow_dispatch:", self.workflow)
         self.assertRegex(self.workflow, r"(?m)^permissions: \{\}$")
-        self.assertEqual(re.findall(r"(?m)^\s+contents: (\w+)$", self.workflow), ["write"])
+        # The release job writes the GitHub Release; the image job only reads the code (ADR-041 §2).
+        self.assertEqual(re.findall(r"(?m)^\s+contents: (\w+)$", self.workflow), ["write", "read"])
+        self.assertEqual(re.findall(r"(?m)^\s+packages: (\w+)$", self.workflow), ["write"])
         self.assertIn("persist-credentials: false", self.workflow)
 
     def test_actions_are_pinned_by_digest(self) -> None:
@@ -175,7 +177,7 @@ class ReleaseWorkflowTest(unittest.TestCase):
                 self.assertRegex(use, r"@[0-9a-f]{40}$")
 
     def test_inputs_reach_shell_only_through_validated_env(self) -> None:
-        run_blocks = re.findall(r"(?ms)run: (?:\|\n(.*?)(?=\n      - |\Z)|(.*?)$)", self.workflow)
+        run_blocks = re.findall(r"(?ms)run: (?:\|\n(.*?)(?=\n      - |\n  \S|\Z)|(.*?)$)", self.workflow)
         for block in ("".join(parts) for parts in run_blocks):
             self.assertNotIn("${{", block)
         self.assertIn("grep -Eqx", self.workflow)

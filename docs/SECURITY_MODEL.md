@@ -162,7 +162,7 @@ review как изменения кода.
 |---|---|---|
 | Без сессии | `health/*`, `setup/*`, `auth/login`, `auth/logout`, `auth/activate`, `auth/password/reset-request`, `auth/password/reset`, `data-sources/oauth/callback` | bootstrap token (§4.5), токен активации (§4.6), токен сброса пароля (ADR-027), OAuth state, привязанный к сессии (§15), или ничего (health) |
 | Своё (`own`) | `auth/me`, `auth/sessions*`, `auth/password/change`, `conversations*`, `chat/*`, `me/usage/*`, `me/notifications*` | Данные владельца сессии, чужие — `404`; диалоги и чат — ещё `chat.use` и доступность ассистента (§6.3). Администратор чужие диалоги тоже не видит |
-| Право (`permission`) | `users*`, `groups*`, `roles*`, `providers*`, `embedding-profiles*`, `data-sources*`, `jobs*`, `usage/*`, `system/settings`, `POST`/`DELETE knowledge-bases` | `require_permission` в маршруте (ранний отказ) и повторно в use case; отказ — `403 permission_denied` |
+| Право (`permission`) | `users*`, `groups*`, `roles*`, `providers*`, `embedding-profiles*`, `data-sources*`, `jobs*`, `usage/*`, `system/settings`, `system/updates`, `POST`/`DELETE knowledge-bases` | `require_permission` в маршруте (ранний отказ) и повторно в use case; отказ — `403 permission_denied` |
 | Доступ к KB | Остальные `knowledge-bases/*`, `documents/*` | Уровень доступа к KB (§3.4) в use case: без доступа — `404 not_found`, `read` вместо `manage` — `403 permission_denied`; список KB — только доступные |
 | Ассистент | `assistants*`, `GET me/usage/limits` | ADR-005 (§6.3); `me/usage/limits` — ещё `chat.use`, суммы чужих лимитов без `usage.read` не отдаются ([ADR-038](adr/0038-chat-model-choice-and-limit-indicator.md)) |
 
@@ -508,6 +508,11 @@ OpenAI/Anthropic). Полный алгоритм — в ADR-007; здесь — 
   адресов, подключение к проверенному IP); TLS обязателен (`STARTTLS` или implicit TLS, TLS ≥ 1.2, проверка
   сертификата по имени `SMTP_HOST`), отказ relay от `STARTTLS` — ошибка, а не переход на открытый канал. Ответы
   relay наружу и в логи не передаются — только типизированная причина и код SMTP.
+- Проверка новых релизов ([ADR-041](adr/0041-upgrade-of-existing-installations.md) §7) выключена по умолчанию
+  (`UPDATE_CHECK_ENABLED`). Включённая — задача worker раз в 6 часов делает один анонимный `GET` к фиксированному
+  адресу GitHub API через `SafeHttpClient` с назначением `updates`. Запрос не несёт данных инсталляции, ответ
+  ограничен 2 МиБ, из него берутся только тег, дата и признаки draft/prerelease. Результат читает только
+  `system.settings.read` (`GET /system/updates`); ссылка на релиз строится из версии, а не берётся из ответа.
 - Парсер не выполняет сетевых запросов (внешние ресурсы в документах не загружаются).
 - Тела ответов внешних сервисов ограничены по размеру и времени.
 - **Второй рубеж** — сегментация Docker networks и egress-фильтрация на уровне хоста ([DEPLOYMENT.md](DEPLOYMENT.md)).
@@ -848,7 +853,7 @@ Backend-тесты всех сценариев запускаются одной
 | ID | Чем проверено |
 |---|---|
 | SC-01 | `test_assistant_access.py` (список и карточка), `test_chat_stream.py` (`404`, `403 assistant_unavailable`, до модели не доходит ни один запрос), E2E `access.spec.ts` |
-| SC-02 | `test_route_inventory.py` (кроме `GET /system/settings`, маршрутов `/system` и `/settings` нет), `test_groups_api.py` (`PATCH` → `405`), `test_providers_api.py` (`422 endpoint_not_allowed`). Пункт о `PATCH /settings` → `422` не применим: Application Settings ещё нет, маршрута нет |
+| SC-02 | `test_route_inventory.py` (кроме `GET /system/settings` и `GET /system/updates`, маршрутов `/system` и `/settings` нет), `test_groups_api.py` (`PATCH` → `405`), `test_providers_api.py` (`422 endpoint_not_allowed`). Пункт о `PATCH /settings` → `422` не применим: Application Settings ещё нет, маршрута нет |
 | SC-03 | `test_setup_api.py`: `409` с любым токеном после инициализации, `403` до неё; событие `setup.initialize.rejected` в обоих случаях |
 | SC-04 | `test_setup_api.py`: параллельная инициализация, откат при сбое |
 | SC-05 | `test_documents_api.py`, `test_rbac_matrix.py` (все маршруты KB и документов), `test_source_viewer.py`, `test_retrieval.py`, E2E `access.spec.ts` |

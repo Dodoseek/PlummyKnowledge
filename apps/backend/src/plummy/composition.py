@@ -9,7 +9,7 @@ import importlib.metadata
 import logging
 import socket
 import tempfile
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncIterator, Mapping, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from enum import StrEnum
@@ -185,6 +185,8 @@ from plummy.application.sources.use_cases import (
     UpdateDataSource,
     ValidateDataSource,
 )
+from plummy.application.system.updates import CheckForUpdates, GetUpdateStatus, PublishedRelease
+from plummy.application.system.upgrade import RecordInstalledVersion
 from plummy.application.system.use_cases import (
     AllowlistEntryView,
     GetInstanceSettings,
@@ -253,6 +255,7 @@ from plummy.core.network.addresses import IPAddress
 from plummy.core.network.errors import EgressDeniedError
 from plummy.core.network.policy import EgressPolicy, EgressPurpose
 from plummy.core.network.urls import parse_ip
+from plummy.core.version import get_version
 from plummy.domain.file_types import DocumentFormat
 from plummy.domain.knowledge import DataSourceType
 from plummy.domain.mail import MailSecurity, MailSettingsSource, MailTemplate
@@ -276,6 +279,7 @@ from plummy.infrastructure.http.safe_client import SafeHttpClient
 from plummy.infrastructure.identity.oidc import OidcClient, ProviderMetadata
 from plummy.infrastructure.integrations.ai.factory import HttpProviderGateway
 from plummy.infrastructure.integrations.billing.gateway import HttpBillingGateway
+from plummy.infrastructure.integrations.releases.github import GitHubReleaseFeed
 from plummy.infrastructure.integrations.sources.factory import HttpSourceProviderFactory
 from plummy.infrastructure.mail.smtp import SmtpMailSenderFactory
 from plummy.infrastructure.parsing.isolated import IsolatedParser
@@ -288,6 +292,7 @@ from plummy.infrastructure.redis.generation_control import RedisGenerationContro
 from plummy.infrastructure.redis.oauth_state import RedisOAuthStateStore
 from plummy.infrastructure.redis.rate_limiter import RedisRateLimiter
 from plummy.infrastructure.redis.sign_in_state import RedisSignInStateStore
+from plummy.infrastructure.redis.update_status import RedisUpdateStatusStore
 from plummy.infrastructure.security.bootstrap_store import FileBootstrapTokenStore
 from plummy.infrastructure.security.passwords import Argon2PasswordHasher
 from plummy.infrastructure.security.secret_cipher import AesGcmSecretCipher, KeyRingError, load_keyring
@@ -543,6 +548,7 @@ class AdminServices:
     roles: ListRoles
     permissions: ListPermissions
     instance_settings: GetInstanceSettings
+    update_status: GetUpdateStatus
     mail: MailServices
     connectors: ConnectorServices
 
@@ -723,6 +729,35 @@ async def billing_sync_runner(settings: Settings) -> AsyncIterator[RunBillingSyn
         jobs.close()
         await http.aclose()
         await engine.dispose()
+
+
+@asynccontextmanager
+async def update_check_runner(settings: Settings) -> AsyncIterator[CheckForUpdates]:
+    """The release check (the worker on the ``maintenance`` queue, ADR-041 §7): GitHub through
+    ``SafeHttpClient`` with the ``updates`` purpose, the result on Redis. Off: no client is even built."""
+    redis = create_redis_client(settings)
+    store = RedisUpdateStatusStore(redis)
+    clock = SystemClock()
+    if not settings.update_check_enabled:
+        try:
+            yield CheckForUpdates(_NoReleaseFeed(), store, clock, enabled=False)
+        finally:
+            await redis.aclose()
+        return
+    engine = create_engine(settings, application_name="plummy-worker")
+    uow = SqlAlchemyUnitOfWorkFactory(create_session_factory(engine))
+    http = SafeHttpClient(load_egress_policy(settings), on_denied=EgressDenialAuditor(uow))
+    try:
+        yield CheckForUpdates(GitHubReleaseFeed(http), store, clock, enabled=True)
+    finally:
+        await http.aclose()
+        await engine.dispose()
+        await redis.aclose()
+
+
+class _NoReleaseFeed:
+    async def releases(self) -> Sequence[PublishedRelease]:  # pragma: no cover - never called when off
+        raise RuntimeError("the release check is off")
 
 
 @asynccontextmanager
@@ -1281,6 +1316,11 @@ def build_resources(
         instance_settings=GetInstanceSettings(
             instance_settings_view(settings, cipher, egress_policy), providers
         ),
+        update_status=GetUpdateStatus(
+            RedisUpdateStatusStore(redis),
+            current_version=get_version(),
+            enabled=settings.update_check_enabled,
+        ),
         mail=MailServices(
             get=GetMailSettings(mail),
             update=UpdateMailSettings(uow, clock, vault, hasher, throttle, mail),
@@ -1517,6 +1557,7 @@ class CliServices:
     public_url: str | None
     secrets_status: GetSecretsStatus
     rotate_secrets: RotateSecrets | None
+    record_installed_version: RecordInstalledVersion
 
     async def aclose(self) -> None:
         await self.engine.dispose()
@@ -1541,4 +1582,5 @@ def build_cli_services(
         public_url=settings.public_url,
         secrets_status=GetSecretsStatus(uow, cipher),
         rotate_secrets=RotateSecrets(uow, cipher, clock) if cipher is not None else None,
+        record_installed_version=RecordInstalledVersion(uow, clock),
     )

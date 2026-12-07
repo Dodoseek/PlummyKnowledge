@@ -17,6 +17,9 @@
     maintenance prune-audit       delete audit records older than AUDIT_RETENTION_DAYS (schema owner role)
     maintenance prune-usage       delete AI usage events and daily sums past their retention (schema owner)
     db grant-runtime              grant the runtime role of the services exactly its privileges (ADR-024)
+    upgrade check-path --from X   may this version start on data of version X (ADR-041 §4); no connections
+    upgrade notes --from X        the CHANGELOG (stdin) sections an upgrade from X brings; no connections
+    upgrade record-version        record this version as installed after the migrations (migrate, ADR-041 §6)
 
 Secrets are never accepted as arguments (they would end up in shell history and ``ps``) and never printed:
 passwords are read with a hidden prompt or from stdin (``--password-stdin``), and the bootstrap token is only
@@ -58,6 +61,7 @@ from plummy.application.retrieval.model import (
 )
 from plummy.application.setup.use_cases import TokenIssueOutcome
 from plummy.application.setup.validation import AdministratorInput, validate_email
+from plummy.application.system.release_notes import release_notes
 from plummy.application.usage.retention import PruneUsage
 from plummy.composition import (
     CliServices,
@@ -71,7 +75,9 @@ from plummy.composition import (
     check_mail,
 )
 from plummy.core.config import ConfigurationError, Settings, get_settings
+from plummy.core.version import get_version
 from plummy.domain.secrets import is_valid_key_id
+from plummy.domain.versions import InvalidVersionError, Version, check_upgrade_path
 from plummy.infrastructure.db.engine import create_engine
 from plummy.infrastructure.db.errors import DATABASE_UNAVAILABLE_ERRORS
 from plummy.infrastructure.db.roles import RuntimeRoleError, grant_ingestion, grant_runtime
@@ -95,6 +101,7 @@ class MaintenanceFactory(Protocol):
 
 CeleryAppFactory = Callable[[Settings], Any]
 INSUFFICIENT_PRIVILEGE = "42501"
+REPOSITORY_URL = "https://github.com/Dodoseek/PlummyKnowledge"
 
 
 class CliError(Exception):
@@ -191,6 +198,20 @@ def _parser() -> argparse.ArgumentParser:
         "grant-runtime",
         help="reset the privileges of DATABASE_RUNTIME_ROLE (and DATABASE_INGESTION_ROLE); run by migrate",
     )
+    upgrade = groups.add_parser("upgrade", help="upgrade of an installation (ADR-041)")
+    upgrade_commands = upgrade.add_subparsers(dest="command", required=True)
+    check_path = upgrade_commands.add_parser(
+        "check-path", help="refuse a downgrade, a skipped major or an unsupported source version"
+    )
+    check_path.add_argument("--from", dest="from_version", required=True, help="the installed version")
+    check_path.add_argument("--to", dest="to_version", help="the target version (default: this version)")
+    check_path.add_argument("--allow-dev", action="store_true", help="accept development versions (CI)")
+    upgrade_commands.add_parser("record-version", help="record this version as the installed one")
+    notes = upgrade_commands.add_parser(
+        "notes", help="CHANGELOG sections since a version (CHANGELOG on stdin)"
+    )
+    notes.add_argument("--from", dest="from_version", required=True, help="the installed version")
+    notes.add_argument("--to", dest="to_version", help="the target version (default: this version)")
     oidc = groups.add_parser("oidc", help="sign-in through the identity provider (ADR-026)")
     oidc.add_subparsers(dest="command", required=True).add_parser(
         "check", help="read the provider's discovery document through the network policy"
@@ -501,6 +522,29 @@ def _sqlstate(exc: DBAPIError) -> str | None:
     return code if isinstance(code, str) else None
 
 
+def _check_path(args: argparse.Namespace, out: TextIO) -> None:
+    try:
+        current = Version.parse(args.from_version)
+        target = Version.parse(args.to_version or get_version())
+    except InvalidVersionError as exc:
+        raise CliError(str(exc)) from None
+    path = check_upgrade_path(current, target, allow_dev=args.allow_dev)
+    if not path.allowed:
+        raise CliError(f"upgrade refused ({path.refusal}): {path.message}")
+    print(f"Upgrade path: {path.message}", file=out)
+    if path.crosses_major:
+        print(f"Major upgrade: read the notes of {target.major}.0.0 before you continue.", file=out)
+
+
+def _notes(args: argparse.Namespace, out: TextIO, stdin: TextIO) -> None:
+    try:
+        current = Version.parse(args.from_version)
+        target = Version.parse(args.to_version or get_version())
+    except InvalidVersionError as exc:
+        raise CliError(str(exc)) from None
+    print(release_notes(stdin.read(), current, target, repository_url=REPOSITORY_URL), file=out)
+
+
 async def _grant_runtime(settings: Settings, out: TextIO) -> None:
     role = settings.database_runtime_role
     if role is None:
@@ -673,6 +717,14 @@ async def _run(args: argparse.Namespace, services: CliServices, out: TextIO, std
                 print("PUBLIC_URL is not set: open /setup on the address of this instance.", file=out)
             if result.expires_at is not None:
                 print(f"Expires at {result.expires_at.isoformat()}", file=out)
+        case ("upgrade", "record-version"):
+            installed = await services.record_installed_version.execute(get_version())
+            if not installed.changed:
+                print(f"Installed version: {installed.current} (unchanged)", file=out)
+            elif installed.previous is None:
+                print(f"Installed version: {installed.current}", file=out)
+            else:
+                print(f"Installed version: {installed.previous} → {installed.current}", file=out)
         case ("setup", "status"):
             status = await services.setup_status.execute()
             print(f"initialized: {'yes' if status.initialized else 'no'}", file=out)
@@ -752,6 +804,12 @@ def main(
     try:
         if (args.group, args.command) == ("secrets", "generate-key"):
             _generate_key(args, out, err)
+            return 0
+        if (args.group, args.command) == ("upgrade", "check-path"):
+            _check_path(args, out)
+            return 0
+        if (args.group, args.command) == ("upgrade", "notes"):
+            _notes(args, out, inp)
             return 0
         resolved = settings if settings is not None else get_settings()
         if (args.group, args.command) == ("secrets", "init-keyring"):

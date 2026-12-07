@@ -1,5 +1,7 @@
 import {
   Avatar,
+  AvatarBadge,
+  Badge,
   HStack,
   Menu,
   MenuButton,
@@ -17,6 +19,7 @@ import { VersionLine } from '../../shared/components/Attribution';
 import { ThemeMenuRow } from '../../shared/components/ThemeSwitcher';
 import { FolderIcon, LogoutIcon, PersonIcon, SettingsIcon } from '../../shared/components/icons';
 import { allowedAdminSections } from '../admin/adminSections';
+import { useUpdateAvailable } from '../updates/useUpdateStatus';
 import { authApi, useLogoutMutation } from './authApi';
 
 /**
@@ -31,6 +34,8 @@ export function UserMenu({ compact = false, onNavigate }: { compact?: boolean; o
   const [logout, { isLoading }] = useLogoutMutation();
   // The language chooser is a dialog of its own: the menu closes and keeps its size and place.
   const languages = useDisclosure();
+  // A newer release (ADR-041 §7): only sessions with system.settings.read ask for it.
+  const updateAvailable = useUpdateAvailable();
 
   if (session === undefined || isError) {
     return null;
@@ -60,7 +65,11 @@ export function UserMenu({ compact = false, onNavigate }: { compact?: boolean; o
           data-testid="current-user"
         >
           <HStack spacing={3} minW={0}>
-            <Avatar name={name} size="sm" bg="bg.active" color="fg.accent" fontWeight={700} />
+            <Avatar name={name} size="sm" bg="bg.active" color="fg.accent" fontWeight={700}>
+              {updateAvailable && (
+                <AvatarBadge boxSize="0.9em" bg="status.warning" data-testid="update-dot" />
+              )}
+            </Avatar>
             {!compact && (
               <Text fontSize="sm" fontWeight={700} noOfLines={1} textAlign="start">
                 {name}
@@ -83,6 +92,11 @@ export function UserMenu({ compact = false, onNavigate }: { compact?: boolean; o
           {admin && (
             <MenuItem as={RouterLink} to="/admin" icon={<SettingsIcon boxSize={4} />} onClick={onNavigate}>
               {t('menu.administration')}
+              {updateAvailable && (
+                <Badge ms={2} colorScheme="orange">
+                  {t('updates.badge')}
+                </Badge>
+              )}
             </MenuItem>
           )}
           <MenuDivider />

@@ -192,8 +192,20 @@ docker compose -f compose.prod.yaml --env-file deploy/prod/.env --profile s3 up 
 
 Then copy `deploy/prod/secrets/keyring.json` to a safe place: without it, stored provider keys and connector
 tokens cannot be decrypted. The [installation guide](docs/guides/installation.md) walks through every step;
-upgrades, backup and restore have their own [guides](docs/guides/README.md). An installation created before 0.5.0 needs a one-time
-`deploy/scripts/split-db-roles.sh` when upgrading (§6.1).
+upgrades, backup and restore have their own [guides](docs/guides/README.md).
+
+### Upgrade
+
+One command backs up, checks the new version against your configuration, migrates and starts it, and rolls back by
+itself if anything fails ([upgrade guide](docs/guides/upgrade.md)):
+
+```bash
+sudo sh deploy/scripts/upgrade.sh X.Y.Z --backup-dir /srv/plummy-backups   # --check: checks and notes only
+```
+
+From 1.1.0, check out the new release first (`git fetch --tags && git checkout vX.Y.Z`). To see in the interface when
+a new release is out, set `UPDATE_CHECK_ENABLED=true` (off by default: nothing leaves your network). An
+installation created before 0.5.0 needs a one-time `deploy/scripts/split-db-roles.sh` when upgrading (§6.1).
 
 ## Technology
 

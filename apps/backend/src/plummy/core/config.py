@@ -292,6 +292,10 @@ class Settings(BaseSettings):
     # False: users sign in through the identity provider only (ADR-026 §6).
     password_login_enabled: bool = True
 
+    # Daily check of the GitHub releases for a newer version (ADR-041 §7). Off: no request at all (air-gapped
+    # installations, no telemetry).
+    update_check_enabled: bool = False
+
     # Outgoing mail through the organization's SMTP relay (ADR-027 §1): password reset links. Unset host: no
     # mail. TLS is mandatory; SMTP_CA_FILE adds trusted CAs (an internal relay), it never disables checks.
     smtp_host: str | None = Field(default=None, max_length=253)

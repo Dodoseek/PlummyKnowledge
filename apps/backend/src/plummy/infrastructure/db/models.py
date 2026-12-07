@@ -91,6 +91,10 @@ class InstanceStateModel(Base):
         CheckConstraint(
             "setup_admin_locale ~ '^[a-z]{2,3}(-[A-Z][a-z]{3})?(-[A-Z]{2})?$'", name="setup_admin_locale"
         ),
+        CheckConstraint(
+            r"installed_version ~ '^[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}(-dev\.[0-9]{1,9})?$'",
+            name="installed_version",
+        ),
     )
 
     id: Mapped[int] = mapped_column(SmallInteger(), primary_key=True, autoincrement=False)
@@ -112,6 +116,9 @@ class InstanceStateModel(Base):
     setup_code_requested_at: Mapped[datetime | None] = _ts()
     setup_code_delivery: Mapped[str | None] = mapped_column(Text(), nullable=True)
     setup_mail_verified_at: Mapped[datetime | None] = _ts()
+    # The version whose migrations ran last (ADR-041 §6), written by ``migrate``.
+    installed_version: Mapped[str | None] = mapped_column(Text(), nullable=True)
+    installed_at: Mapped[datetime | None] = _ts()
     updated_at: Mapped[datetime] = _ts(nullable=False, default_now=True)
 
 

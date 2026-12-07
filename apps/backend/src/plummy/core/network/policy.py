@@ -28,6 +28,7 @@ class EgressPurpose(StrEnum):
     IDENTITY = "identity"  # the OpenID Connect provider of the sign-in (ADR-026)
     MAIL = "mail"  # the SMTP relay of outgoing mail (ADR-027)
     BILLING = "billing"  # the billing APIs of AI providers, with an admin key (ADR-031 §6)
+    UPDATES = "updates"  # the list of releases on GitHub, only with UPDATE_CHECK_ENABLED (ADR-041 §7)
 
 
 @dataclass(frozen=True, slots=True)

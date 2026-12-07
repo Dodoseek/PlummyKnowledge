@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends
@@ -166,4 +167,43 @@ def _auth(view: InstanceSettingsView) -> AuthSettings:
             redirect_uri=oidc.redirect_uri,
             client_secret=ClientSecretState(configured=oidc.client_secret_configured),
         ),
+    )
+
+
+class LatestReleaseResponse(BaseModel):
+    version: str
+    published_at: datetime | None
+    release_url: str = Field(description="The release page on GitHub, built from the version.")
+
+
+class UpdateStatusResponse(BaseModel):
+    """ADR-041 §7: the installed version and, with UPDATE_CHECK_ENABLED, the newest release."""
+
+    current_version: str
+    check_enabled: bool = Field(description="UPDATE_CHECK_ENABLED: without it nothing is requested.")
+    checked_at: datetime | None = Field(description="The last check; null before the first one.")
+    latest: LatestReleaseResponse | None
+    update_available: bool
+    major_upgrade: bool = Field(description="The newest release is a new major version (read its notes).")
+    last_error: str | None = Field(
+        description="`egress_denied`, `unavailable`, `rate_limited` or `invalid_response` of the last check."
+    )
+
+
+@router.get("/updates", response_model=UpdateStatusResponse)
+async def get_update_status(context: Reader, resources: ResourcesDep) -> UpdateStatusResponse:
+    view = await resources.admin.update_status.execute(context)
+    latest = None
+    if view.latest is not None and view.release_url is not None:
+        latest = LatestReleaseResponse(
+            version=view.latest.version, published_at=view.latest.published_at, release_url=view.release_url
+        )
+    return UpdateStatusResponse(
+        current_version=view.current_version,
+        check_enabled=view.check_enabled,
+        checked_at=view.checked_at,
+        latest=latest,
+        update_available=view.update_available,
+        major_upgrade=view.major_upgrade,
+        last_error=view.last_error.value if view.last_error is not None else None,
     )

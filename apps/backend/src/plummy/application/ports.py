@@ -489,6 +489,10 @@ class InstanceStateRepository(Protocol):
 
     async def save(self, state: InstanceState) -> None: ...
 
+    async def record_installed_version(self, version: str, *, at: datetime) -> str | None:
+        """Set the installed version (ADR-041 §6) under a row lock; return the previous one."""
+        ...
+
 
 class MailSettingsRepository(Protocol):
     """The singleton row ``mail_settings`` (ADR-028 §1); absent until the relay is configured."""

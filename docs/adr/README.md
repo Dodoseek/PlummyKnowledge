@@ -56,6 +56,7 @@
 | [ADR-038](0038-chat-model-choice-and-limit-indicator.md) | Chat Model Choice and Limit Indicator | Accepted | 2026-12-06 |
 | [ADR-039](0039-background-answer-generation.md) | Answer Generation Independent of the Client Connection | Accepted | 2026-12-07 |
 | [ADR-040](0040-yandex-disk-connector.md) | Yandex Disk Connector | Accepted | 2026-12-07 |
+| [ADR-041](0041-upgrade-of-existing-installations.md) | Upgrade of Existing Installations | Accepted | 2026-12-07 |
 
 ADR-001…004 оформляют решения, уже зафиксированные в blueprint v1.0; новых решений они не вводят. ADR-012 изменяет
 блупринт: инсталляция принадлежит одной организации (multi-tenancy упразднена); ADR-005…008, 010, 011 содержат

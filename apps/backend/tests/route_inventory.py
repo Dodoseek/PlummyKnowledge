@@ -186,6 +186,7 @@ ROUTES: dict[tuple[str, str], Rule] = {
     ("POST", "/jobs/{job_type}/{job_id}/cancel"): perm(P.JOBS_MANAGE),
     # Instance Settings are read-only through the API (ADR-006).
     ("GET", "/system/settings"): perm(P.SYSTEM_SETTINGS_READ),
+    ("GET", "/system/updates"): perm(P.SYSTEM_SETTINGS_READ),
     # Outgoing mail (ADR-028 §2): a change also needs the administrator's password.
     ("GET", "/mail/settings"): perm(P.SYSTEM_MAIL_MANAGE),
     ("PUT", "/mail/settings"): perm(P.SYSTEM_MAIL_MANAGE),

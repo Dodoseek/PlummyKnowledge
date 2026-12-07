@@ -7,6 +7,10 @@
 #   docker compose -f compose.prod.yaml --env-file deploy/prod/.env run --rm migrate \
 #     cat /var/lib/plummy/bootstrap/setup-token
 #
+# Upgrade (ADR-041, docs/guides/upgrade.md): sudo sh deploy/scripts/upgrade.sh X.Y.Z --backup-dir /srv/plummy-backups
+# Images are built from this checkout (PLUMMY_IMAGE_TAG=local) or, after an upgrade, pulled from GHCR and tagged
+# with the version (PLUMMY_IMAGE_PREFIX / PLUMMY_IMAGE_TAG in deploy/prod/.env, written by upgrade.sh).
+#
 # Nginx is the only service with published ports. No code is mounted, application filesystems are read-only,
 # secrets are files (Docker secrets), never environment values. Profile `s3` adds the bundled S3 server
 # (versitygw) and its init step; without it STORAGE_BACKEND=s3 points at an external S3 (ADR-022).
@@ -75,6 +79,8 @@ x-api-env: &api-env
   SMTP_SECURITY: ${SMTP_SECURITY:-}
   SMTP_USERNAME: ${SMTP_USERNAME:-}
   SMTP_FROM: ${SMTP_FROM:-}
+  # The check for new releases on GitHub (ADR-041 §7): off unless set, no data about the installation is sent.
+  UPDATE_CHECK_ENABLED: ${UPDATE_CHECK_ENABLED:-false}
 
 x-app-depends: &app-depends
   migrate:
@@ -256,8 +262,9 @@ services:
         condition: service_healthy
     restart: "no"
 
-  # One-shot: migrations, the privileges of the runtime and ingestion roles (ADR-024 §2, ADR-033), then the
-  # setup token while the instance is not initialized (ADR-006). The only service with the schema owner's credentials; no key ring,
+  # One-shot: migrations, the privileges of the runtime and ingestion roles (ADR-024 §2, ADR-033), the installed
+  # version (ADR-041 §6), then the setup token while the instance is not initialized (ADR-006). The only service
+  # with the schema owner's credentials; no key ring,
   # SECRET_KEY or storage access. Also runs the audit retention from the host's timer (DEPLOYMENT.md §6.1):
   #   docker compose run --rm migrate python -m plummy.cli maintenance prune-audit
   migrate:
@@ -267,7 +274,7 @@ services:
       - -c
       - >-
         alembic upgrade head && python -m plummy.cli db grant-runtime &&
-        python -m plummy.cli setup init-token
+        python -m plummy.cli upgrade record-version && python -m plummy.cli setup init-token
     environment:
       <<: *common-env
       PROCESS_ROLE: migrate

@@ -144,7 +144,9 @@ def test_sc02_no_route_changes_instance_settings(routes: list[Found]) -> None:
     """SC-02: Instance Settings, the network allowlist among them, are read-only through the API (ADR-006)."""
     for route in routes:
         if route.path.startswith((f"{V1}/system", f"{V1}/settings")):
-            assert (route.method, route.path) == ("GET", f"{V1}/system/settings")
+            # Read-only: the settings and the release check result (ADR-041 §7).
+            assert route.method == "GET"
+            assert route.path in (f"{V1}/system/settings", f"{V1}/system/updates")
 
 
 def test_routes_without_a_session_are_limited_per_address(routes: list[Found]) -> None:
