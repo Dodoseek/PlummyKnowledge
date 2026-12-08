@@ -10,6 +10,8 @@ separately.
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-08
+
 ### Changed
 
 - A cited source no longer opens over the chat. On a wide screen (from 992 px) the source panel takes its own
@@ -608,7 +610,8 @@ separately.
   citations and an in-app document viewer.
 - Retrieval evaluation (`plummy.cli eval run`), audit of security events, README and quick start.
 
-[Unreleased]: https://github.com/Dodoseek/PlummyKnowledge/compare/v1.2.2...HEAD
+[Unreleased]: https://github.com/Dodoseek/PlummyKnowledge/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/Dodoseek/PlummyKnowledge/compare/v1.2.2...v1.3.0
 [1.2.2]: https://github.com/Dodoseek/PlummyKnowledge/compare/v1.2.1...v1.2.2
 [1.2.1]: https://github.com/Dodoseek/PlummyKnowledge/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/Dodoseek/PlummyKnowledge/compare/v1.1.0...v1.2.0
