@@ -10,6 +10,8 @@ separately.
 
 ## [Unreleased]
 
+## [1.2.2] - 2026-12-08
+
 ### Fixed
 
 - On a phone, the empty message box under the chat is no longer about 200 px tall after opening a conversation
@@ -595,7 +597,8 @@ separately.
   citations and an in-app document viewer.
 - Retrieval evaluation (`plummy.cli eval run`), audit of security events, README and quick start.
 
-[Unreleased]: https://github.com/Dodoseek/PlummyKnowledge/compare/v1.2.1...HEAD
+[Unreleased]: https://github.com/Dodoseek/PlummyKnowledge/compare/v1.2.2...HEAD
+[1.2.2]: https://github.com/Dodoseek/PlummyKnowledge/compare/v1.2.1...v1.2.2
 [1.2.1]: https://github.com/Dodoseek/PlummyKnowledge/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/Dodoseek/PlummyKnowledge/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/Dodoseek/PlummyKnowledge/compare/v1.0.1...v1.1.0
