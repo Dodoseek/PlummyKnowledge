@@ -35,7 +35,7 @@ All commands run from the repository root. Check out a release tag, not a branch
 
 ```bash
 git clone https://github.com/Dodoseek/PlummyKnowledge.git /opt/plummy && cd /opt/plummy
-git checkout v1.2.1   # the latest release from the Releases page
+git checkout v1.2.2   # the latest release from the Releases page
 ```
 
 ### 1. Secrets
