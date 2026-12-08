@@ -342,6 +342,7 @@
   "chat.setUpLead": "Effectuez ces étapes, et la conversation sera prête :",
   "place.pages": "p. {pages}",
   "viewer.close": "Fermer la source",
+  "viewer.resize": "Redimensionner le panneau de la source",
   "viewer.source": "Source",
   "viewer.openSeparately": "Ouvrir dans une page distincte",
   "viewer.incomplete": "Le lien vers la source est incomplet.",

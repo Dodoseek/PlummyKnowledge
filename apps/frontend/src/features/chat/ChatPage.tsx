@@ -18,7 +18,7 @@ import {
   useToast,
 } from '@chakra-ui/react';
 import { keyframes } from '@emotion/react';
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Link as RouterLink, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 
 import type { MessageKey } from '../../i18n/catalogs';
@@ -41,7 +41,7 @@ import { useGetAssistantQuery, useListAssistantsQuery, type Assistant } from '..
 import { SetupHints } from '../assistants/SetupHints';
 import { useSetupStatus } from '../assistants/setupStatus';
 import { PERMISSIONS, useHasPermission } from '../auth/permissions';
-import { SourcePanel } from '../viewer/SourcePanel';
+import { SOURCE_PANEL_TRANSITION_MS, SourceSplit } from '../viewer/SourcePanel';
 import { SourcePanelContext } from '../viewer/sourcePanelContext';
 import { AnswerMarkdown } from './AnswerMarkdown';
 import { ChatModelBar } from './ChatModelBar';
@@ -56,6 +56,7 @@ import { CitationCards } from './CitationCards';
 import { splitQuote, withQuote } from './quote';
 import { COPIED_TOAST_ID, QUOTABLE_ATTRIBUTE, SelectionToolbar } from './SelectionToolbar';
 import { useChatTurn, type Turn } from './useChatTurn';
+import { useScrollAnchor } from './useScrollAnchor';
 
 /** The backend limit for a message (API_CONTRACTS.md §3.1). */
 const MAX_LENGTH = 8000;
@@ -670,6 +671,25 @@ export function ChatPage() {
   }
   const bottom = useRef<HTMLDivElement>(null);
   const transcript = useRef<HTMLDivElement>(null);
+  const scroller = useRef<HTMLDivElement>(null);
+  // The chat column narrows and widens with the source panel: the place being read stays where it is.
+  const { hold, release } = useScrollAnchor(scroller);
+  const opener = useRef<HTMLElement | null>(null);
+  const openSource = useCallback(
+    (address: SourceAddress, from: HTMLElement) => {
+      hold(from, SOURCE_PANEL_TRANSITION_MS + 100);
+      opener.current = from;
+      setSource(address);
+    },
+    [hold],
+  );
+  const closeSource = useCallback(() => {
+    hold(opener.current, SOURCE_PANEL_TRANSITION_MS + 100);
+    setSource(null);
+  }, [hold]);
+  const holdPlace = useCallback(() => {
+    hold();
+  }, [hold]);
 
   // A new chat defaults to the requested or the first available assistant.
   const available = assistants.data?.items.filter((assistant) => assistant.availability.available) ?? [];
@@ -867,7 +887,7 @@ export function ChatPage() {
             </Text>
           </Flex>
         )}
-        <Box flex="1" overflowY="auto" minH={0}>
+        <Box ref={scroller} flex="1" overflowY="auto" minH={0}>
           <Stack ref={transcript} spacing={6} maxW={COLUMN} mx="auto" px={4} py={6} data-testid="transcript">
             {conversationId !== undefined && (
               <History
@@ -944,16 +964,16 @@ export function ChatPage() {
   }
 
   return (
-    <SourcePanelContext.Provider value={setSource}>
-      <Flex direction="column" flex="1" minH={0}>
-        {content}
-      </Flex>
-      <SourcePanel
+    <SourcePanelContext.Provider value={openSource}>
+      <SourceSplit
         address={source}
-        onClose={() => {
-          setSource(null);
-        }}
-      />
+        onClose={closeSource}
+        opener={opener}
+        onResizeStart={holdPlace}
+        onResizeEnd={release}
+      >
+        {content}
+      </SourceSplit>
     </SourcePanelContext.Provider>
   );
 }

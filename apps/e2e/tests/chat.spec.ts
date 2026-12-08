@@ -46,8 +46,34 @@ test.describe('signed out', () => {
       .getByRole('link', { name: /^Source 1: handbook\.md$/ })
       .click();
     const panel = page.getByTestId('source-panel');
-    await expect(panel.getByTestId('cited-passage')).toContainText('Vacation requests are filed two weeks ahead');
+    await expect(panel.getByTestId('cited-passage')).toContainText(
+      'Vacation requests are filed two weeks ahead',
+    );
     await expect(page).toHaveURL(/\/chat\/[0-9a-f-]{36}$/);
+    // Beside the chat, not over it: the conversation narrows and the message box stays usable.
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    const message = page.getByRole('textbox', { name: 'Message' });
+    await expect(message).toBeVisible();
+    const panelBox = await panel.boundingBox();
+    const transcriptBox = await page.getByTestId('transcript').boundingBox();
+    const messageBox = await message.boundingBox();
+    expect(panelBox).not.toBeNull();
+    expect(transcriptBox).not.toBeNull();
+    expect(messageBox).not.toBeNull();
+    if (panelBox !== null && transcriptBox !== null && messageBox !== null) {
+      expect(transcriptBox.x + transcriptBox.width).toBeLessThanOrEqual(panelBox.x + 1);
+      expect(messageBox.x + messageBox.width).toBeLessThanOrEqual(panelBox.x + 1);
+    }
+    // Esc closes it; the link opens it again.
+    await page.keyboard.press('Escape');
+    await expect(panel).toHaveCount(0);
+    await page
+      .getByTestId('answer')
+      .getByRole('link', { name: /^Source 1: handbook\.md$/ })
+      .click();
+    await expect(panel.getByTestId('cited-passage')).toContainText(
+      'Vacation requests are filed two weeks ahead',
+    );
     await panel.getByRole('link', { name: 'Open on a separate page' }).click();
     await expect(page).toHaveURL(/\/viewer\/documents\/.+\/versions\/.+\?chunk=/);
     await expect(page.getByTestId('cited-passage')).toContainText(

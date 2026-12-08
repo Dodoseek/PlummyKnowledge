@@ -439,10 +439,13 @@ Layout: app shell; the content area is centered vertically on an empty chat.
   conversation" (e.g. "It no longer exists or was never there.").
 - **Long content**: very long answer, wide table, long unbroken URL, 10+ citations.
 
-### B2.3 Source panel (drawer over the chat)
+### B2.3 Source panel (beside the chat)
 
-Opens from a citation. Right drawer (~480 px desktop, full screen mobile), header "Source", close button "Close
-source". Body = the source viewer content (B2.4) with the cited passage highlighted. Footer link "Open on a separate
+Opens from a citation. On a wide screen (from 992 px) a column at the inline end of the chat (on the left in
+Arabic), about 42 % of the page beside the sidebar (at least 320 px, leaving the chat at least 380 px): the chat
+column narrows with it and stays usable, nothing is covered. Its start edge is a resize handle "Resize source panel";
+the width is remembered. Narrower screens: a drawer over the chat (full screen on a phone). Header "Source", close
+button "Close source". Body = the source viewer content (B2.4) with the cited passage highlighted. Footer link "Open on a separate
 page". States: loading, unavailable (amber "The source is not available: the document was deleted or you no longer
 have access to it."), error "Cannot open the source".
 

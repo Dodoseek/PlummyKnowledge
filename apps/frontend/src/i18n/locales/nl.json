@@ -342,6 +342,7 @@
   "chat.setUpLead": "Voer deze stappen uit en de chat is klaar voor gebruik:",
   "place.pages": "p. {pages}",
   "viewer.close": "Bron sluiten",
+  "viewer.resize": "Breedte van het bronpaneel aanpassen",
   "viewer.source": "Bron",
   "viewer.openSeparately": "Openen op een aparte pagina",
   "viewer.incomplete": "De koppeling naar de bron is onvolledig.",

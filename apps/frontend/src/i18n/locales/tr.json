@@ -342,6 +342,7 @@
   "chat.setUpLead": "Şu adımları tamamlayın, sohbet hazır olsun:",
   "place.pages": "s. {pages}",
   "viewer.close": "Kaynağı kapat",
+  "viewer.resize": "Kaynak panelinin genişliğini değiştir",
   "viewer.source": "Kaynak",
   "viewer.openSeparately": "Ayrı sayfada aç",
   "viewer.incomplete": "Kaynak bağlantısı eksik.",

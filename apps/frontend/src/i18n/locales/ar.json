@@ -342,6 +342,7 @@
   "chat.setUpLead": "أكمل هذه الخطوات لتصبح المحادثة جاهزة:",
   "place.pages": "ص {pages}",
   "viewer.close": "إغلاق المصدر",
+  "viewer.resize": "تغيير عرض لوحة المصدر",
   "viewer.source": "المصدر",
   "viewer.openSeparately": "فتح في صفحة منفصلة",
   "viewer.incomplete": "رابط المصدر غير مكتمل.",

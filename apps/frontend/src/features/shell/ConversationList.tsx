@@ -64,6 +64,8 @@ function RenameInput({ conversation, onDone }: { conversation: Conversation; onD
       event.preventDefault();
       save();
     } else if (event.key === 'Escape') {
+      // Esc cancels the renaming only, not the source panel beside the chat too.
+      event.preventDefault();
       done.current = true;
       onDone();
     }

@@ -342,6 +342,7 @@
   "chat.setUpLead": "Completa estos pasos y el chat estará listo:",
   "place.pages": "págs. {pages}",
   "viewer.close": "Cerrar fuente",
+  "viewer.resize": "Cambiar el ancho del panel de la fuente",
   "viewer.source": "Fuente",
   "viewer.openSeparately": "Abrir en una página aparte",
   "viewer.incomplete": "El vínculo a la fuente está incompleto.",

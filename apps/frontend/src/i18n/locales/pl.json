@@ -342,6 +342,7 @@
   "chat.setUpLead": "Wykonaj te kroki, a czat będzie gotowy:",
   "place.pages": "s. {pages}",
   "viewer.close": "Zamknij źródło",
+  "viewer.resize": "Zmień szerokość panelu źródła",
   "viewer.source": "Źródło",
   "viewer.openSeparately": "Otwórz na osobnej stronie",
   "viewer.incomplete": "Link do źródła jest niekompletny.",

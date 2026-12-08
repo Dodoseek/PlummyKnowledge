@@ -342,6 +342,7 @@
   "chat.setUpLead": "다음 단계를 설정하면 채팅을 사용할 수 있습니다.",
   "place.pages": "{pages}페이지",
   "viewer.close": "출처 닫기",
+  "viewer.resize": "출처 패널 너비 조절",
   "viewer.source": "출처",
   "viewer.openSeparately": "별도 페이지에서 열기",
   "viewer.incomplete": "출처 링크가 불완전합니다.",

@@ -10,6 +10,15 @@ separately.
 
 ## [Unreleased]
 
+### Changed
+
+- A cited source no longer opens over the chat. On a wide screen (from 992 px) the source panel takes its own
+  column beside the conversation: the chat narrows smoothly and stays readable, the message box stays in use, and
+  the passage being read keeps its place. Drag the panel's edge (or use the arrow keys on it) to change its width;
+  the browser remembers it, and a double click restores the default. Another citation switches the panel's content
+  without closing it; Esc or the close button closes it and returns the focus to the citation. In Arabic the panel
+  opens on the left. On narrower screens the panel still opens over the chat, full screen on a phone.
+
 ## [1.2.2] - 2026-12-08
 
 ### Fixed

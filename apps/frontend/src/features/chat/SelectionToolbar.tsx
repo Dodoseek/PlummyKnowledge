@@ -115,6 +115,8 @@ export function SelectionToolbar({
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
       const inside = toolbar.current?.contains(document.activeElement) ?? false;
       if (event.key === 'Escape') {
+        // Esc closes the toolbar only, not the source panel beside the chat too.
+        event.preventDefault();
         close();
         if (inside) returnFocus.current?.focus();
       } else if (event.key === 'Tab' && !event.shiftKey && !inside) {

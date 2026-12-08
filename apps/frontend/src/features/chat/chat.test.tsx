@@ -18,6 +18,7 @@ import {
   chooseOption,
 } from '../../test/utils';
 import { PHONE_WIDTH, setViewportWidth } from '../../test/viewport';
+import type { Citation } from './chatApi';
 import { CITATION } from './fixtures';
 
 const ASSISTANT_ID = '0190a000-0000-7000-8000-000000000201';
@@ -1071,5 +1072,218 @@ describe('quoting a selection', () => {
     const question = await screen.findByTestId('question');
     expect(question).toHaveTextContent(/^What does it mean\?$/);
     expect(screen.getByTestId('quote').textContent).toBe('Line one\n\nLine two');
+  });
+});
+
+describe('source panel', () => {
+  const SECOND_CHUNK = '0190a000-0000-7000-8000-000000000104';
+  const SECOND: Citation = {
+    ...CITATION,
+    citation_id: 'c2',
+    chunk_id: SECOND_CHUNK,
+    filename: 'policy.pdf',
+    page: 9,
+    section: 'Approval',
+    snippet: 'A manager approves the request.',
+    viewer_route: `/documents/${CITATION.document_id}/versions/${CITATION.document_version_id}/chunks/${SECOND_CHUNK}/view`,
+  };
+  const viewOf = (citation: Citation, content: string) => ({
+    [`GET /documents/${citation.document_id}/versions/${citation.document_version_id}/chunks/${citation.chunk_id}/view`]:
+      jsonResponse({
+        document: { id: citation.document_id, filename: citation.filename, mime_type: 'application/pdf' },
+        version: {
+          id: citation.document_version_id,
+          version_number: 1,
+          is_current: true,
+          original_viewable: false,
+        },
+        chunk: {
+          id: citation.chunk_id,
+          content,
+          page_start: citation.page,
+          page_end: citation.page,
+          section_path: [citation.section],
+          sheet_name: null,
+          row_start: null,
+          row_end: null,
+        },
+        context: { before: [], after: [] },
+      }),
+  });
+
+  function renderCited(session: unknown = MEMBER_SESSION) {
+    return renderAt(
+      `/chat/${CONVERSATION_ID}`,
+      {
+        [`GET /conversations/${CONVERSATION_ID}/messages`]: page([
+          message('m2', 'assistant', 'Two weeks [c1], approved by a manager [c2].', {
+            citations: [CITATION, SECOND],
+          }),
+          message('m1', 'user', 'When?'),
+        ]),
+        ...viewOf(CITATION, 'Vacation requests are filed two weeks ahead.'),
+        ...viewOf(SECOND, 'A manager approves the request.'),
+      },
+      session,
+    );
+  }
+
+  async function openFirst() {
+    const user = userEvent.setup();
+    const link = await screen.findByRole('link', { name: 'Source 1: handbook.pdf' });
+    await user.click(link);
+    const panel = await screen.findByTestId('source-panel');
+    expect(await within(panel).findByTestId('cited-passage')).toHaveTextContent('two weeks ahead');
+    return { user, link, panel };
+  }
+
+  it('opens beside the chat: the conversation and the message box stay in use', async () => {
+    const { router } = renderCited();
+    const { user, panel } = await openFirst();
+
+    // A column of the page, not a dialog over it: nothing of the chat is hidden or blocked.
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByRole('complementary', { name: 'Source' })).toContainElement(panel);
+    expect(screen.getByTestId('transcript')).toBeVisible();
+    expect(screen.getByTestId('source-panel-space')).toHaveAttribute('data-state', 'open');
+    expect(within(panel).getByRole('button', { name: 'Close source' })).toHaveFocus();
+    const box = screen.getByRole('textbox', { name: 'Message' });
+    expect(box).toBeEnabled();
+    await user.type(box, 'And sick leave?');
+    expect(box).toHaveValue('And sick leave?');
+    expect(screen.getByTestId('source-panel')).toBe(panel);
+    expect(router.state.location.pathname).toBe(`/chat/${CONVERSATION_ID}`);
+  });
+
+  it('closes with its button and gives the focus back to the link that opened it', async () => {
+    renderCited();
+    const { user, link, panel } = await openFirst();
+    await user.click(within(panel).getByRole('button', { name: 'Close source' }));
+    expect(screen.getByTestId('source-panel-space')).toHaveAttribute('data-state', 'closed');
+    expect(link).toHaveFocus();
+    // The passage stays while the panel slides away, then goes.
+    await waitFor(() => {
+      expect(screen.queryByTestId('source-panel')).toBeNull();
+    });
+    expect(screen.queryByRole('complementary', { name: 'Source' })).toBeNull();
+  });
+
+  it('closes with Esc, but not when Esc closes something above it first', async () => {
+    renderCited();
+    const { user, link } = await openFirst();
+    // The selection toolbar takes Esc first (it calls preventDefault): the panel stays.
+    const used = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+    used.preventDefault();
+    window.dispatchEvent(used);
+    expect(screen.getByTestId('source-panel-space')).toHaveAttribute('data-state', 'open');
+
+    await user.keyboard('{Escape}');
+    expect(screen.getByTestId('source-panel-space')).toHaveAttribute('data-state', 'closed');
+    expect(link).toHaveFocus();
+    await waitFor(() => {
+      expect(screen.queryByTestId('source-panel')).toBeNull();
+    });
+  });
+
+  it('switches to another source without closing', async () => {
+    const { fetchMock } = renderCited();
+    const { user, panel } = await openFirst();
+    await user.click(screen.getByRole('link', { name: 'Source 2: policy.pdf' }));
+    await waitFor(() => {
+      expect(within(panel).getByTestId('cited-passage')).toHaveTextContent('A manager approves the request.');
+    });
+    // The same panel, never closed in between.
+    expect(screen.getByTestId('source-panel')).toBe(panel);
+    expect(screen.getByTestId('source-panel-space')).toHaveAttribute('data-state', 'open');
+    expect(requests(fetchMock, 'GET', `/chunks/${SECOND_CHUNK}/view`)).toHaveLength(1);
+  });
+
+  it('opens over the chat, full screen, on a phone', async () => {
+    setViewportWidth(PHONE_WIDTH);
+    renderCited();
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('link', { name: 'Source 1: handbook.pdf' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveAttribute('data-testid', 'source-panel');
+    expect(await within(dialog).findByTestId('cited-passage')).toHaveTextContent('two weeks ahead');
+    // No room for two columns: the chat waits behind the panel.
+    expect(screen.queryByRole('textbox', { name: 'Message' })).toBeNull();
+    expect(screen.queryByTestId('source-panel-space')).toBeNull();
+    await user.keyboard('{Escape}');
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+    expect(screen.getByRole('textbox', { name: 'Message' })).toBeInTheDocument();
+  });
+
+  it('resizes with the keyboard and remembers the width', async () => {
+    renderCited();
+    const { user } = await openFirst();
+    const handle = screen.getByRole('separator', { name: 'Resize source panel' });
+    expect(handle).toHaveAttribute('aria-valuenow', '42');
+    handle.focus();
+    // The handle sits at the panel's start: left makes the panel wider.
+    await user.keyboard('{ArrowLeft}{ArrowLeft}');
+    expect(handle).toHaveAttribute('aria-valuenow', '46');
+    await user.keyboard('{ArrowRight}');
+    expect(handle).toHaveAttribute('aria-valuenow', '44');
+    await user.keyboard('{End}');
+    expect(handle).toHaveAttribute('aria-valuenow', '70');
+    expect(window.localStorage.getItem('plummy.ui.sourcePanelWidth')).toBe('0.700');
+    // Double click: back to the default.
+    await user.dblClick(handle);
+    expect(handle).toHaveAttribute('aria-valuenow', '42');
+  });
+
+  it('opens at the width remembered earlier', async () => {
+    window.localStorage.setItem('plummy.ui.sourcePanelWidth', '0.5');
+    renderCited();
+    await openFirst();
+    expect(screen.getByRole('separator', { name: 'Resize source panel' })).toHaveAttribute(
+      'aria-valuenow',
+      '50',
+    );
+  });
+
+  it('resizes by dragging the handle', async () => {
+    renderCited();
+    await openFirst();
+    const handle = screen.getByRole('separator', { name: 'Resize source panel' });
+    // jsdom has no layout: the page beside the sidebar is 1000px wide here.
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(
+      DOMRect.fromRect({ x: 0, y: 0, width: 1000, height: 800 }),
+    );
+    fireEvent.pointerDown(handle, { button: 0, pointerId: 1, clientX: 580 });
+    fireEvent.pointerMove(handle, { pointerId: 1, clientX: 450 });
+    expect(handle).toHaveAttribute('aria-valuenow', '55');
+    // Not past the narrowest chat column (380px of 1000px).
+    fireEvent.pointerMove(handle, { pointerId: 1, clientX: 100 });
+    expect(handle).toHaveAttribute('aria-valuenow', '62');
+    fireEvent.pointerUp(handle, { pointerId: 1, clientX: 100 });
+    expect(window.localStorage.getItem('plummy.ui.sourcePanelWidth')).toBe('0.620');
+    // Moving the pointer after the button is released resizes nothing.
+    fireEvent.pointerMove(handle, { pointerId: 1, clientX: 700 });
+    expect(handle).toHaveAttribute('aria-valuenow', '62');
+  });
+
+  it('mirrors the panel in Arabic: it opens at the left and grows to the right', async () => {
+    try {
+      renderCited({ ...MEMBER_SESSION, user: { ...MEMBER_SESSION.user, locale: 'ar' } });
+      await waitFor(() => {
+        expect(document.documentElement.dir).toBe('rtl');
+      });
+      const user = userEvent.setup();
+      const [marker] = await screen.findAllByRole('link', { name: /handbook\.pdf/ });
+      await user.click(marker!);
+      const handle = await screen.findByRole('separator');
+      handle.focus();
+      await user.keyboard('{ArrowRight}');
+      expect(handle).toHaveAttribute('aria-valuenow', '44');
+      await user.keyboard('{ArrowLeft}{ArrowLeft}');
+      expect(handle).toHaveAttribute('aria-valuenow', '40');
+    } finally {
+      document.documentElement.dir = '';
+      document.documentElement.lang = '';
+    }
   });
 });

@@ -342,6 +342,7 @@
   "chat.setUpLead": "Completa questi passaggi e la chat sarà pronta:",
   "place.pages": "pp. {pages}",
   "viewer.close": "Chiudi fonte",
+  "viewer.resize": "Ridimensiona il pannello della fonte",
   "viewer.source": "Fonte",
   "viewer.openSeparately": "Apri in una pagina separata",
   "viewer.incomplete": "Il link alla fonte è incompleto.",

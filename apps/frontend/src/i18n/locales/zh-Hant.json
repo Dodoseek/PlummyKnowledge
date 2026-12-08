@@ -342,6 +342,7 @@
   "chat.setUpLead": "完成下列步驟後，即可開始對話：",
   "place.pages": "第 {pages} 頁",
   "viewer.close": "關閉來源",
+  "viewer.resize": "調整來源面板寬度",
   "viewer.source": "來源",
   "viewer.openSeparately": "在獨立頁面中開啟",
   "viewer.incomplete": "來源的連結不完整。",

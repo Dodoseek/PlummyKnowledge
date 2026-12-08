@@ -342,6 +342,7 @@
   "chat.setUpLead": "Выполните эти шаги, и чат заработает:",
   "place.pages": "с. {pages}",
   "viewer.close": "Закрыть источник",
+  "viewer.resize": "Изменить ширину панели источника",
   "viewer.source": "Источник",
   "viewer.openSeparately": "Открыть на отдельной странице",
   "viewer.incomplete": "Ссылка на источник неполная.",

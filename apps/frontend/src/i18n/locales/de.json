@@ -342,6 +342,7 @@
   "chat.setUpLead": "Führen Sie diese Schritte aus, dann ist der Chat bereit:",
   "place.pages": "S. {pages}",
   "viewer.close": "Quelle schließen",
+  "viewer.resize": "Breite des Quellenbereichs ändern",
   "viewer.source": "Quelle",
   "viewer.openSeparately": "Auf separater Seite öffnen",
   "viewer.incomplete": "Der Link zur Quelle ist unvollständig.",

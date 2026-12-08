@@ -342,6 +342,7 @@
   "chat.setUpLead": "Selesaikan langkah-langkah ini, dan chat siap digunakan:",
   "place.pages": "hlm. {pages}",
   "viewer.close": "Tutup sumber",
+  "viewer.resize": "Ubah lebar panel sumber",
   "viewer.source": "Sumber",
   "viewer.openSeparately": "Buka di halaman terpisah",
   "viewer.incomplete": "Tautan ke sumber tidak lengkap.",

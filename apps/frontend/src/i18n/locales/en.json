@@ -342,6 +342,7 @@
   "chat.setUpLead": "Set up these steps, and the chat is ready:",
   "place.pages": "pp. {pages}",
   "viewer.close": "Close source",
+  "viewer.resize": "Resize source panel",
   "viewer.source": "Source",
   "viewer.openSeparately": "Open on a separate page",
   "viewer.incomplete": "The link to the source is incomplete.",

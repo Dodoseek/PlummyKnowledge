@@ -342,6 +342,7 @@
   "chat.setUpLead": "次の手順を設定すると、チャットを使用できるようになります:",
   "place.pages": "{pages} ページ",
   "viewer.close": "出典を閉じる",
+  "viewer.resize": "出典パネルの幅を変更",
   "viewer.source": "出典",
   "viewer.openSeparately": "別のページで開く",
   "viewer.incomplete": "出典へのリンクが不完全です。",
