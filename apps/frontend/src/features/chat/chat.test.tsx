@@ -143,6 +143,42 @@ async function ask(question: string) {
   return user;
 }
 
+/** jsdom has no ResizeObserver: a stand-in that reports a resize when the test says so. */
+function stubResizeObserver() {
+  const observed: { target: Element; observer: ResizeObserver; callback: ResizeObserverCallback }[] = [];
+  class FakeResizeObserver implements ResizeObserver {
+    constructor(private readonly callback: ResizeObserverCallback) {}
+    observe(target: Element) {
+      observed.push({ target, observer: this, callback: this.callback });
+    }
+    unobserve(target: Element) {
+      observed.splice(0, observed.length, ...observed.filter((item) => item.target !== target));
+    }
+    disconnect() {
+      observed.splice(0, observed.length, ...observed.filter((item) => item.observer !== this));
+    }
+  }
+  vi.stubGlobal('ResizeObserver', FakeResizeObserver);
+  return (target: Element) => {
+    for (const item of observed.filter((entry) => entry.target === target)) item.callback([], item.observer);
+  };
+}
+
+/** jsdom has no layout: the message box measures what `measure` says. */
+function stubComposerLayout(measure: { scrollHeight: () => number; clientWidth?: () => number }) {
+  vi.spyOn(HTMLTextAreaElement.prototype, 'scrollHeight', 'get').mockImplementation(measure.scrollHeight);
+  if (measure.clientWidth !== undefined) {
+    vi.spyOn(HTMLTextAreaElement.prototype, 'clientWidth', 'get').mockImplementation(measure.clientWidth);
+  }
+}
+
+const nextFrame = () =>
+  new Promise<void>((resolve) => {
+    requestAnimationFrame(() => {
+      resolve();
+    });
+  });
+
 afterEach(() => {
   vi.unstubAllGlobals();
 });
@@ -741,6 +777,49 @@ describe('chat', () => {
     });
     const body = (await requests(fetchMock, 'POST', '/chat/stream')[0]?.json()) as Record<string, unknown>;
     expect(body.content).toBe('line one\nline two');
+  });
+
+  it('opens an empty message box one line tall on a phone, without the desktop sidebar squeezing it', async () => {
+    setViewportWidth(PHONE_WIDTH);
+    // With the desktop sidebar beside it the box is a few pixels wide and the placeholder wraps into many lines.
+    stubComposerLayout({ scrollHeight: () => (document.querySelector('aside') === null ? 42 : 600) });
+    renderAt(`/chat/${CONVERSATION_ID}`);
+    const box = await screen.findByRole('textbox', { name: 'Message' });
+    await screen.findByRole('heading', { name: 'Vacation rules' });
+    expect(screen.getByRole('button', { name: 'Open menu' })).toBeVisible();
+    expect(box.style.height).toBe('42px');
+  });
+
+  it('fits the message box again when its width changes, but not when only its height does', async () => {
+    const resize = stubResizeObserver();
+    let width = 120;
+    let lines = 3;
+    stubComposerLayout({ clientWidth: () => width, scrollHeight: () => 16 + 26 * lines });
+    renderAt(`/chat/${CONVERSATION_ID}`);
+    const box = await screen.findByRole('textbox', { name: 'Message' });
+    expect(box.style.height).toBe('94px');
+
+    // Wider: the placeholder fits on one line.
+    width = 320;
+    lines = 1;
+    resize(box);
+    await waitFor(() => {
+      expect(box.style.height).toBe('42px');
+    });
+
+    // The box's own new height is reported as a resize too: it does not measure again.
+    lines = 2;
+    resize(box);
+    await nextFrame();
+    expect(box.style.height).toBe('42px');
+
+    // Narrower than ever: the height stays within the limit and the text scrolls.
+    width = 40;
+    lines = 30;
+    resize(box);
+    await waitFor(() => {
+      expect(box.style.height).toBe('220px');
+    });
   });
 
   it('offers a new chat and the chat list only with chat.use', async () => {

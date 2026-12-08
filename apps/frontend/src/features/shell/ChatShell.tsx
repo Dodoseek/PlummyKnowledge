@@ -26,7 +26,9 @@ import { Sidebar } from './Sidebar';
  */
 export function ChatShell() {
   const { t } = useI18n();
-  const narrow = useBreakpointValue({ base: true, md: false }, { fallback: 'md' }) ?? false;
+  // Read on the first render (no server rendering here): a phone never gets a frame of the desktop layout, in
+  // which the page beside the sidebar is a few pixels wide.
+  const narrow = useBreakpointValue({ base: true, md: false }, { ssr: false }) ?? false;
   const [collapsed, setCollapsed] = useState(readSidebarCollapsed);
   const drawer = useDisclosure();
   const canChat = useHasPermission(PERMISSIONS.chatUse);
