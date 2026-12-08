@@ -62,6 +62,14 @@ const MAX_LENGTH = 8000;
 /** The reading column of the chat. */
 const COLUMN = '760px';
 const MARKER = /\s?\[c\d{1,4}\]/g;
+/** The message box grows with the text up to this height, then scrolls. */
+const COMPOSER_MAX_HEIGHT = 220;
+
+/** Fits the message box to its text (with the placeholder when empty) at its current width. */
+function fitComposerHeight(element: HTMLTextAreaElement): void {
+  element.style.height = 'auto';
+  element.style.height = `${Math.min(element.scrollHeight, COMPOSER_MAX_HEIGHT)}px`;
+}
 
 interface Note {
   label: MessageKey;
@@ -430,10 +438,32 @@ function Composer({
   // Grows with the text up to a limit, then scrolls.
   useEffect(() => {
     const element = box.current;
-    if (element === null) return;
-    element.style.height = 'auto';
-    element.style.height = `${Math.min(element.scrollHeight, 220)}px`;
+    if (element !== null) fitComposerHeight(element);
   }, [text]);
+
+  // The height depends on the width too: the text and the placeholder wrap differently when the box gets wider
+  // or narrower (the page settling into the phone layout, a turned phone, a resized window).
+  useEffect(() => {
+    const element = box.current;
+    if (element === null || typeof ResizeObserver === 'undefined') return;
+    let width = element.clientWidth;
+    let frame = 0;
+    const observer = new ResizeObserver(() => {
+      // A new height alone is the box's own fitting: measuring again would loop.
+      if (element.clientWidth === width) return;
+      width = element.clientWidth;
+      // In the next frame: a size changed inside the observer's callback is reported as a resize loop error.
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        fitComposerHeight(element);
+      });
+    });
+    observer.observe(element);
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+    };
+  }, []);
 
   // A new quote: the question about it is typed next.
   useEffect(() => {

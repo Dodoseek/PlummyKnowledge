@@ -10,6 +10,12 @@ separately.
 
 ## [Unreleased]
 
+### Fixed
+
+- On a phone, the empty message box under the chat is no longer about 200 px tall after opening a conversation
+  until something is typed: it fits the placeholder. The box also fits again when the screen is turned or the
+  window is resized.
+
 ## [1.2.1] - 2026-12-07
 
 ### Changed
