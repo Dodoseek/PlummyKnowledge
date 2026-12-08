@@ -18,6 +18,8 @@ separately.
   the browser remembers it, and a double click restores the default. Another citation switches the panel's content
   without closing it; Esc or the close button closes it and returns the focus to the citation. In Arabic the panel
   opens on the left. On narrower screens the panel still opens over the chat, full screen on a phone.
+- The browser tab shows the product mark from the logo — the purple square with the open book — instead of the
+  old round icon.
 
 ## [1.2.2] - 2026-12-08
 
