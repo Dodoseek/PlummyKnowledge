@@ -119,7 +119,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: npm
@@ -393,7 +393,7 @@ jobs:
             --format requirements-txt --output-file "$RUNNER_TEMP/requirements.txt"
           sed -i 's/+cpu / /' "$RUNNER_TEMP/requirements.txt"
           uvx pip-audit==2.10.1 --strict --no-deps --disable-pip --requirement "$RUNNER_TEMP/requirements.txt"
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
       # Runtime (bundled) packages fail on high; build/test tooling fails on critical only. Tooling advisories
