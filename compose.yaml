@@ -51,7 +51,7 @@ x-ingestion-env: &ingestion-env
 
 services:
   postgres:
-    image: pgvector/pgvector:0.8.7-pg17
+    image: pgvector/pgvector:1.0.0-pg17
     environment:
       # Bootstrap superuser: used only by the init script below, never given to the application.
       POSTGRES_USER: postgres
