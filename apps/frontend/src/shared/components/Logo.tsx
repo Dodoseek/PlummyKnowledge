@@ -1,8 +1,8 @@
-import { Box, HStack, Text } from '@chakra-ui/react';
+import { HStack, Text } from '@chakra-ui/react';
 import { Link as RouterLink } from 'react-router';
 
 import { useI18n } from '../../i18n/context';
-import { BookIcon } from './icons';
+import { LogoMark } from './LogoMark';
 
 /** The product mark; links to the start page (the chat for users who can chat). */
 export function Logo({ compact = false, size = 'md' }: { compact?: boolean; size?: 'md' | 'lg' }) {
@@ -17,18 +17,7 @@ export function Logo({ compact = false, size = 'md' }: { compact?: boolean; size
       _hover={{ textDecoration: 'none' }}
       minW={0}
     >
-      <Box
-        bg="brand.500"
-        color="white"
-        borderRadius="md"
-        boxSize={mark}
-        display="flex"
-        alignItems="center"
-        justifyContent="center"
-        flexShrink={0}
-      >
-        <BookIcon boxSize={size === 'lg' ? '20px' : '18px'} />
-      </Box>
+      <LogoMark size={mark} />
       {!compact && (
         <Text fontFamily="heading" fontWeight={600} fontSize="16px" whiteSpace="nowrap" noOfLines={1}>
           PlummyKnowledge

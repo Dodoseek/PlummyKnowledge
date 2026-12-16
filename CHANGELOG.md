@@ -10,6 +10,12 @@ separately.
 
 ## [Unreleased]
 
+### Changed
+
+- New logo: a document with a green dot on a dark tile with a violet-to-mint ring, beside the PlummyKnowledge
+  name. It replaces the purple square with the open book in the app and in the browser tab, and looks the same in
+  the light and dark themes.
+
 ## [1.3.0] - 2026-12-08
 
 ### Changed
