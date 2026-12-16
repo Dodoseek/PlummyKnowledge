@@ -16,6 +16,13 @@ separately.
   name. It replaces the purple square with the open book in the app and in the browser tab, and looks the same in
   the light and dark themes.
 
+### Fixed
+
+- Long PDFs no longer keep part of a footer such as "12 of 2882" in the text. When the text layer listed the
+  footer right after the header, it was not recognized as a running line: its page number was cut off and "of
+  2882" stayed glued to a paragraph. Running lines and page numbers are now found by their place on the page as
+  well. PDFs indexed before are read again when you reindex them (PDF parser revision 3).
+
 ## [1.3.0] - 2026-12-08
 
 ### Changed

@@ -176,6 +176,32 @@ def test_running_headers_and_footers_are_dropped() -> None:
     ]
 
 
+def test_a_footer_listed_after_the_header_is_dropped() -> None:
+    """The text layer may give "Book title", then the footer "12 of 2882", then the body: the footer is the
+    lowest line on the page, so it is a running line (and its number is not cut off alone, leaving "of 4")."""
+    pages = []
+    bodies = ["Leave is 28 days.", "Ask your manager.", "Transfers are possible.", "Questions go to HR."]
+    for number, body in enumerate(bodies, start=1):
+        page = Page().line("War and Peace", end=200)
+        page.line(f"Rule {number} of the handbook says", indent=True).line(body, end=300)
+        page.lines.insert(1, Line(f"{number} of 4", x0=LEFT, x1=120, bottom=40, size=SIZE))
+        pages.append(page.lines)
+    assert [text for text, _, _ in texts(pages)] == [
+        f"Rule {number} of the handbook says {body}" for number, body in enumerate(bodies, start=1)
+    ]
+
+
+def test_a_line_repeated_inside_the_page_is_content() -> None:
+    pages = []
+    for number in range(1, 5):
+        page = Page().line(f"Chapter {number} begins here and goes on", indent=True)
+        page.line("Notice to all staff", end=250)
+        page.line(f"Chapter {number} ends.", indent=True, end=300)
+        page.line(f"Rule {number} closes the page.", indent=True, end=300)
+        pages.append(page.lines)
+    assert sum("Notice to all staff" in text for text, _, _ in texts(pages)) == 4
+
+
 def test_a_short_document_keeps_its_lines() -> None:
     pages = plain("Same line\nBody one.", "Same line\nBody two.")
     assert "Same line" in " ".join(text for text, _, _ in texts(pages))

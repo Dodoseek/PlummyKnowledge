@@ -27,7 +27,7 @@ from plummy.application.ingestion.maintenance import (
     RequeueJobs,
     SweepDeletedDocuments,
 )
-from plummy.application.ingestion.parsing import ParseError
+from plummy.application.ingestion.parsing import EXTRACTION_REVISIONS, ParseError
 from plummy.application.ingestion.pipeline import RunOutcome
 from plummy.application.notifications import Notifier
 from plummy.application.sources.sync import ScheduleSyncs
@@ -36,6 +36,7 @@ from plummy.application.usage.billing import ScheduleBillingSyncs
 from plummy.application.usage.limits import CheckUsageLimits
 from plummy.application.usage.prices import ResendRecalculations, RunRecalculation
 from plummy.composition import MaintenanceServices
+from plummy.domain.file_types import DocumentFormat
 from plummy.infrastructure.clock import SystemClock
 from plummy.infrastructure.db.engine import create_engine, create_session_factory
 from plummy.infrastructure.db.unit_of_work import SqlAlchemyUnitOfWorkFactory
@@ -390,6 +391,9 @@ async def test_reindex_of_an_indexed_version_changes_nothing(env: Env) -> None:
     assert (await counts(env, document_id), embedder.calls) == ((3, 3), [])
 
 
+PDF_REVISION = EXTRACTION_REVISIONS[DocumentFormat.PDF]
+
+
 async def stale_pdf(env: Env) -> str:
     """An indexed PDF whose chunks come from text of an older parser revision (indexed before ADR-036)."""
     job_id, document_id = await uploaded(env, "book.pdf", pdf_bytes([["Old text"]]))
@@ -429,7 +433,7 @@ async def test_reindex_parses_again_a_pdf_read_by_an_older_parser(env: Env) -> N
 
     assert await index(env, job["id"], FakeEmbedder()) is RunOutcome.SUCCEEDED
     assert await state(env, document_id) == ("indexed", "ready", 2, True, None)
-    assert (await extraction(env, document_id))[0] == 2
+    assert (await extraction(env, document_id))[0] == PDF_REVISION
 
     # up to date now: another reindex changes nothing
     again = (await env.admin.post(f"{DOCS}/{document_id}/reindex")).json()["job"]
@@ -457,7 +461,7 @@ async def test_reindex_of_an_up_to_date_pdf_does_not_parse_it_again(env: Env) ->
     job_id, document_id = await uploaded(env, "book.pdf", pdf_bytes([["New text"]]))
     assert await run(env, job_id) is RunOutcome.HANDED_OFF
     assert await index(env, job_id, FakeEmbedder()) is RunOutcome.SUCCEEDED
-    assert (await extraction(env, document_id))[0] == 2
+    assert (await extraction(env, document_id))[0] == PDF_REVISION
     job = (await env.admin.post(f"{DOCS}/{document_id}/reindex")).json()["job"]
     assert job["stage"] == "chunk"
 

@@ -22,7 +22,9 @@ NORMALIZED_VERSION: Final = 1
 # version whose chunks were built from an older revision parses the original again. Formats not listed are
 # at revision 1; a stored extraction without the field is revision 1.
 EXTRACTION_REVISIONS: Final[Mapping[DocumentFormat, int]] = {
-    DocumentFormat.PDF: 2,  # text-layer paragraphs, page numbers, hyphenation, paragraphs across pages
+    # 2: text-layer paragraphs, page numbers, hyphenation, paragraphs across pages; 3: running lines and page
+    # numbers found by their place on the page too (a footer listed right after the header)
+    DocumentFormat.PDF: 3,
 }
 
 

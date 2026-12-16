@@ -123,9 +123,16 @@ def _signature(text: str) -> str:
 
 
 def _edges(lines: Sequence[Line], depth: int) -> set[int]:
-    """Indexes of the first and last ``depth`` lines with text."""
+    """Indexes of the first and last ``depth`` lines with text, in reading order and on the page: the text
+    layer may list a footer right after the header ("War and Peace", then "12 of 2882", then the body), so the
+    lowest and highest lines by position count as edges too."""
     filled = [index for index, line in enumerate(lines) if line.text]
-    return set(filled[:depth]) | set(filled[-depth:])
+    edges = set(filled[:depth]) | set(filled[-depth:])
+    placed = sorted(
+        (index for index in filled if lines[index].bottom is not None),
+        key=lambda index: lines[index].bottom or 0.0,
+    )
+    return edges | set(placed[:depth]) | set(placed[-depth:])
 
 
 def _drop_running_lines(pages: list[list[Line]]) -> list[list[Line]]:
