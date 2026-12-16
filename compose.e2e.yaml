@@ -238,7 +238,7 @@ services:
   # The bootstrap volume is mounted read-only so that the global setup can open the setup wizard with the token.
   e2e:
     profiles: [e2e]
-    image: mcr.microsoft.com/playwright:v1.65.2-noble
+    image: mcr.microsoft.com/playwright:v1.66.0-noble
     working_dir: /e2e
     command: ["sh", "-c", "npm ci --no-audit --no-fund && npx tsc --noEmit && npx playwright test"]
     environment:
