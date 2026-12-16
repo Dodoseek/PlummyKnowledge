@@ -322,7 +322,7 @@ services:
   # local backend. versitygw over a directory: buckets and objects are plain directories and files in the
   # s3-data volume. Development credentials only; the tests create their own bucket.
   s3:
-    image: versity/versitygw:v1.11.0
+    image: versity/versitygw:v1.12.0
     entrypoint: ["versitygw", "--port", ":7070", "posix", "/data"]
     environment:
       ROOT_ACCESS_KEY: ${S3_DEV_ACCESS_KEY:-plummy-dev}
