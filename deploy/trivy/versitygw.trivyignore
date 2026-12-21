@@ -1,0 +1,15 @@
+# Temporary exceptions for the versitygw image of compose.prod.yaml (deploy/versitygw/Dockerfile:
+# versity/versitygw:v1.11.0 with the Alpine security updates), checked by deploy/scripts/scan-images.sh.
+# Each entry: the reason in a comment above it and an expiry date (exp:YYYY-MM-DD), after which Trivy reports the
+# finding again. Remove entries when the base tag is moved to a build without them.
+
+# usr/local/bin/versitygw is built with Go 1.27.3 and golang.org/x/net v0.62.0; the fixes are in Go 1.26.12/1.27.5
+# and x/net v0.64.0, published in December 2026. No versitygw release is built with them yet (v1.12.0 of 2026-12-07
+# still requires x/net v0.63.0). Unlike gosu, versitygw is an HTTP server, so these findings are not ruled out as
+# unreachable: the exception is short and only bridges the time until upstream ships a rebuilt release. Exposure is
+# limited: the S3 server listens only on the internal `data` network, and its admin API on loopback.
+CVE-2026-97044 exp:2027-01-31
+CVE-2026-97047 exp:2027-01-31
+CVE-2026-97048 exp:2027-01-31
+CVE-2026-97049 exp:2027-01-31
+CVE-2026-97053 exp:2027-01-31
