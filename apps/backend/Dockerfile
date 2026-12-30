@@ -8,6 +8,8 @@
 #   ingestion-dev / ingestion — the worker-ingestion image: the same code plus the parser stack (the
 #          "ingestion" extra: Docling with CPU-only PyTorch) and the Docling models, downloaded at build time
 #          because the container has no network access at runtime (Hugging Face is forced offline).
+#   embeddings-dev / embeddings — the embedding-service image (ADR-043): the same code plus ONNX Runtime and
+#          tokenizers. It contains no model: the administrator downloads it into a volume.
 
 ARG PYTHON_IMAGE=python:3.13-slim
 ARG UV_IMAGE=ghcr.io/astral-sh/uv:0.13.8
@@ -32,10 +34,12 @@ RUN apt-get update \
     && python -m pip uninstall --yes --root-user-action=ignore pip
 RUN groupadd --system --gid 10001 app \
     && useradd --system --uid 10001 --gid app --no-create-home --shell /usr/sbin/nologin app \
-    && install -d -m 0700 -o app -g app /var/lib/plummy/bootstrap /var/lib/plummy/secrets /var/lib/plummy/storage
+    && install -d -m 0700 -o app -g app /var/lib/plummy/bootstrap /var/lib/plummy/secrets /var/lib/plummy/storage \
+        /var/lib/plummy/models
 # /var/lib/plummy/bootstrap: one-time setup token (ADR-006); /var/lib/plummy/secrets: the key ring of stored
-# secrets (ADR-016); /var/lib/plummy/storage: uploaded documents and quarantine. A named volume mounted here inherits the owner and mode 0700, so only the `app` user
-# can read the files.
+# secrets (ADR-016); /var/lib/plummy/storage: uploaded documents and quarantine; /var/lib/plummy/models: the
+# downloaded local embedding model (ADR-043). A named volume mounted here inherits the owner and mode 0700, so
+# only the `app` user can read the files.
 WORKDIR /app
 
 # ---- runtime dependencies (locked) ----
@@ -95,7 +99,8 @@ FROM base AS ingestion-base
 ENV DOCLING_ARTIFACTS_PATH=/opt/docling-models \
     HF_HUB_OFFLINE=1 \
     TRANSFORMERS_OFFLINE=1 \
-    HF_HUB_DISABLE_TELEMETRY=1
+    HF_HUB_DISABLE_TELEMETRY=1 \
+    ORT_DISABLE_TELEMETRY=1
 COPY --from=docling-models /opt/docling-models /opt/docling-models
 
 FROM ingestion-base AS ingestion-dev
@@ -118,3 +123,33 @@ COPY VERSION /VERSION
 USER app
 CMD ["celery", "-A", "plummy.workers.main", "--quiet", "worker", "--loglevel", "INFO", \
      "--queues", "ingestion", "--concurrency", "1", "--without-gossip", "--without-mingle"]
+
+# ---- embedding-service: the local embedding model (ADR-043) ----
+FROM base AS embeddings-deps
+COPY --from=uv /uv /usr/local/bin/uv
+COPY apps/backend/pyproject.toml apps/backend/uv.lock ./
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv sync --locked --no-dev --no-install-project --extra embeddings
+
+FROM base AS embeddings-dev
+COPY --from=uv /uv /usr/local/bin/uv
+COPY apps/backend/pyproject.toml apps/backend/uv.lock ./
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv sync --locked --no-install-project --extra embeddings
+COPY apps/backend/src ./src
+COPY apps/backend/tests ./tests
+COPY VERSION /VERSION
+RUN chown app:app /app
+USER app
+EXPOSE 8080
+CMD ["uvicorn", "--factory", "plummy.embedding_service.app:create_app", "--app-dir", "src", \
+     "--host", "0.0.0.0", "--port", "8080", "--no-access-log", "--no-server-header"]
+
+FROM base AS embeddings
+COPY --from=embeddings-deps /opt/venv /opt/venv
+COPY apps/backend/src ./src
+COPY VERSION /VERSION
+USER app
+EXPOSE 8080
+CMD ["uvicorn", "--factory", "plummy.embedding_service.app:create_app", "--app-dir", "src", \
+     "--host", "0.0.0.0", "--port", "8080", "--no-access-log", "--no-server-header"]

@@ -40,6 +40,12 @@ ingestion = [
     # RapidOCR engine for scanned PDFs (ADR-035); Docling brings rapidocr itself but not its runtime.
     "onnxruntime>=1.22,<2",
 ]
+# The local embedding model (ADR-043): installed only in the embedding-service image.
+embeddings = [
+    "onnxruntime>=1.22,<2",
+    "tokenizers>=0.22,<1",
+    "numpy>=2,<3",
+]
 
 [dependency-groups]
 dev = [
@@ -95,6 +101,11 @@ ignore_missing_imports = true
 module = ["docling", "docling.*", "docling_core", "docling_core.*", "pypdfium2", "pypdfium2.*", "openpyxl", "openpyxl.*"]
 ignore_missing_imports = true
 
+[[tool.mypy.overrides]]
+# Installed only in the embedding-service image (the "embeddings" extra); used by the model process.
+module = ["onnxruntime", "onnxruntime.*", "tokenizers", "tokenizers.*", "numpy", "numpy.*"]
+ignore_missing_imports = true
+
 [tool.pytest.ini_options]
 pythonpath = ["src"]
 testpaths = ["tests"]
@@ -104,6 +115,7 @@ markers = [
     "integration: requires running PostgreSQL and Redis (DATABASE_URL / REDIS_URL)",
     "live: calls real AI provider APIs; runs only with LIVE_PROVIDER_TESTS=1 and API keys (never in CI)",
     "ingestion: needs the parser stack (docling, openpyxl); runs in the worker-ingestion image",
+    "embeddings: needs ONNX Runtime and tokenizers; runs in the embedding-service image",
 ]
 addopts = ["--strict-markers", "-ra"]
 filterwarnings = [
