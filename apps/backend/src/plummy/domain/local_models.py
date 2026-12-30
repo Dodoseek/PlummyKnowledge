@@ -121,7 +121,7 @@ BGE_M3: Final = LocalModelSpec(
 )
 
 DEFAULT_BATCH_SIZE: Final = 8
-MAX_BATCH_SIZE: Final = 64
+MAX_BATCH_SIZE: Final = 16  # a CPU takes the texts one by one: more would only outlast the client's timeout
 DEFAULT_MAX_TOKENS: Final = 1024  # the chunks of the index are up to 512 tokens (ARCHITECTURE.md §8.4)
 MIN_MAX_TOKENS: Final = 512  # less would cut the chunks without a word
 DEFAULT_AUTO_UNLOAD_SECONDS: Final = 600  # 0 turns it off

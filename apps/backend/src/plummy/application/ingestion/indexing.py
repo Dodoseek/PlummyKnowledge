@@ -39,7 +39,13 @@ from plummy.application.ai.embedding import (
     checked_vector,
     embedding_access_for,
 )
-from plummy.application.ai.ports import CancellationToken, ProviderError, ProviderGateway, UsageMeter
+from plummy.application.ai.ports import (
+    CancellationToken,
+    ProviderError,
+    ProviderGateway,
+    ProviderTimeoutError,
+    UsageMeter,
+)
 from plummy.application.errors import UsageLimitReachedError
 from plummy.application.ingestion.chunking import ChunkingError, ChunkingSettings, ChunkingStrategy
 from plummy.application.ingestion.dispatch import publish
@@ -77,8 +83,12 @@ logger = logging.getLogger(__name__)
 MAX_EMBEDDING_BATCH: Final = 64
 MAX_EXTRACTED_BYTES: Final = 256 * 1024 * 1024
 MAX_PROFILE_CHANGES: Final = 3  # knowledge bases switched while one run was embedding
-# Of embedding in one run. The task is stopped after 30 minutes; one call may take 6 (a model that loads).
+# Of embedding in one run; the last call may go on a little longer. Celery stops the task after 30 minutes,
+# and a job stopped that way would stay ``running``: a call with its retries is cut off before that.
 RUN_BUDGET_SECONDS: Final = 20 * 60
+LAST_CALL_SECONDS: Final = 8 * 60
+# For the vectors of a running migration, before a new version becomes searchable.
+AHEAD_BUDGET_SECONDS: Final = 60
 
 
 class _OutOfTimeError(Exception):
@@ -214,9 +224,10 @@ class RunIndexingJob(JobRunner):
 
     async def _embed_ahead(self, work: Work, chunk_set: int, profile: EmbeddingProfile) -> None:
         """Vectors for a migration in progress. Its provider must not hold up the document: search does not
-        use this profile yet, and the migration builds whatever is missing (its own job shows the error)."""
+        use this profile yet, and the migration builds whatever is missing (its own job shows the error). A
+        slow model gets a minute; what it managed by then stays."""
         try:
-            await self._embed(work, chunk_set, profile)
+            await self._embed(work, chunk_set, profile, budget=AHEAD_BUDGET_SECONDS)
         except (PermanentIngestionError, TransientIngestionError, _OutOfTimeError) as exc:
             logger.warning(
                 "document indexed without the vectors of a running migration",
@@ -279,8 +290,14 @@ class RunIndexingJob(JobRunner):
                 "extraction_invalid", "The extracted text could not be read."
             ) from None
 
-    async def _embed(self, work: Work, chunk_set: int, profile: EmbeddingProfile) -> None:
-        """Stage 9 for one profile: the chunks without a vector, batch by batch (a retry resumes)."""
+    async def _embed(
+        self, work: Work, chunk_set: int, profile: EmbeddingProfile, *, budget: float | None = None
+    ) -> None:
+        """Stage 9 for one profile: the chunks without a vector, batch by batch (a retry resumes).
+        ``budget``: less time than the rest of the run, the last call included."""
+        end, cut_off = self._deadline, self._deadline + LAST_CALL_SECONDS
+        if budget is not None:
+            end = cut_off = min(end, self._monotonic() + budget)
         await self._request_index(profile)
         access = await self._provider(profile)
         provider = access.provider
@@ -292,7 +309,8 @@ class RunIndexingJob(JobRunner):
                 )
             if not batch:
                 return
-            if self._monotonic() >= self._deadline:
+            now = self._monotonic()
+            if now >= end:
                 raise _OutOfTimeError
             try:
                 await guard(self._limits, provider_ids=(profile.provider_id,))
@@ -300,7 +318,7 @@ class RunIndexingJob(JobRunner):
                 # ADR-031 §9: failed without retries; an administrator restarts it after raising the limit.
                 raise PermanentIngestionError(exc.code, str(exc)) from None
             try:
-                vectors = await self._embed_batch(work, profile, access, batch)
+                vectors = await self._embed_batch(work, profile, access, batch, seconds=cut_off - now)
             except ProviderError as exc:
                 if exc.retryable:
                     raise TransientIngestionError(exc.code.value) from None
@@ -332,19 +350,29 @@ class RunIndexingJob(JobRunner):
             logger.warning("vector index request not sent", extra={"embedding_profile_id": str(profile.id)})
 
     async def _embed_batch(
-        self, work: Work, profile: EmbeddingProfile, access: EmbeddingAccess, batch: Sequence[ChunkToEmbed]
+        self,
+        work: Work,
+        profile: EmbeddingProfile,
+        access: EmbeddingAccess,
+        batch: Sequence[ChunkToEmbed],
+        *,
+        seconds: float,
     ) -> list[list[float]]:
         """One provider call, recorded whatever its outcome (ADR-031 §2). The key makes a repeated write of
         the same attempt harmless, while a new attempt that calls the provider again is a new event."""
         meter = UsageMeter()
         failure: BaseException | None = None
         try:
-            result = await access.provider.embed(
-                [chunk.content for chunk in batch],
-                model_id=profile.model_id,
-                cancel=CancellationToken(),
-                usage=meter,
-            )
+            try:
+                async with asyncio.timeout(seconds):
+                    result = await access.provider.embed(
+                        [chunk.content for chunk in batch],
+                        model_id=profile.model_id,
+                        cancel=CancellationToken(),
+                        usage=meter,
+                    )
+            except TimeoutError:
+                raise ProviderTimeoutError() from None
         except BaseException as exc:
             failure = exc
             raise

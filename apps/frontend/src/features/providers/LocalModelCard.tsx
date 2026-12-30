@@ -147,7 +147,7 @@ function InferenceSettings({ model }: { model: LocalModel }) {
         <SimpleGrid columns={{ base: 1, md: 2 }} spacing={4}>
           <FormControl isInvalid={fields.batch_size !== undefined}>
             <FormLabel>{t('localModel.batchSize')}</FormLabel>
-            <NumberInput min={1} max={64} value={batchSize} onChange={setBatchSize}>
+            <NumberInput min={1} max={16} value={batchSize} onChange={setBatchSize}>
               <NumberInputField />
             </NumberInput>
             <FormErrorMessage>{fields.batch_size}</FormErrorMessage>

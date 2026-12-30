@@ -104,7 +104,7 @@ async def maintenance(env: Env) -> AsyncIterator[MaintenanceServices]:
             schedule_syncs=ScheduleSyncs(uow, jobs, clock),
             prune_versions=PruneDocumentVersions(uow, env.storage, clock),
             embedding_migrations=AdvanceEmbeddingMigration(uow, jobs, clock),
-            delete_vectors=DeleteProfileVectors(uow, PgVectorIndexManager(engine)),
+            delete_vectors=DeleteProfileVectors(uow, PgVectorIndexManager(engine), jobs),
             resend_model_operation=ResendModelOperation(uow, jobs, clock, BGE_M3),
             usage_rollups=SqlUsageRollups(sessions, clock),
             usage_recalculate=RunRecalculation(uow, SqlUsageCosts(sessions, clock), clock),

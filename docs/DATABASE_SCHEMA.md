@@ -386,7 +386,7 @@ associated data AEAD — `plummy-secret-v1|<id>|<kind>`, поэтому шифр
 | `lease_id`, `lease_expires_at` | `uuid`, `timestamptz` | Запуск worker, который её выполняет: 2 минуты, продлевается вместе с прогрессом |
 | `requested_by` | `uuid` | FK `users` (`SET NULL`) |
 | `installed_at` | `timestamptz` | Есть ровно при `installed` |
-| `batch_size` | `integer` | 1–64, по умолчанию 8 |
+| `batch_size` | `integer` | 1–16, по умолчанию 8 (CHECK допускает до 64 — запас для GPU) |
 | `max_tokens` | `integer` | 512–8192, по умолчанию 1024. Меньше 512 нельзя: такой предел молча обрезал бы chunks |
 | `auto_unload_seconds` | `integer` | 0 (никогда) или 30–604800, по умолчанию 600 |
 | `updated_at` | `timestamptz` | |

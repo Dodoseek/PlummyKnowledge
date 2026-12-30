@@ -1462,7 +1462,8 @@ class IngestionJobRepository(Protocol):
         ...
 
     async def unfinished_for_documents(self, document_ids: Sequence[UUID]) -> set[UUID]:
-        """The documents among ``document_ids`` that have a queued or running job."""
+        """The documents among ``document_ids`` that are being processed: with a queued or running job other
+        than ``embed``, which only adds vectors to the present chunks."""
         ...
 
     async def unfinished_for_document(self, document_id: UUID) -> list[IngestionJob]:

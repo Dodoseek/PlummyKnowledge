@@ -939,7 +939,7 @@ async def maintenance_runner(settings: Settings) -> AsyncIterator[MaintenanceSer
             schedule_syncs=ScheduleSyncs(uow, jobs, clock),
             prune_versions=PruneDocumentVersions(uow, storage, clock),
             embedding_migrations=AdvanceEmbeddingMigration(uow, jobs, clock),
-            delete_vectors=DeleteProfileVectors(uow, PgVectorIndexManager(engine)),
+            delete_vectors=DeleteProfileVectors(uow, PgVectorIndexManager(engine), jobs),
             resend_model_operation=ResendModelOperation(uow, jobs, clock, local_model_spec(settings)),
             usage_rollups=SqlUsageRollups(session_factory, clock),
             usage_recalculate=RunRecalculation(uow, SqlUsageCosts(session_factory, clock), clock),

@@ -23,9 +23,11 @@ from plummy.application.ai.ports import (
     ProviderTimeoutError,
     UsageMeter,
 )
+from plummy.application.ingestion import indexing
 from plummy.application.ingestion.pipeline import RunOutcome
 from plummy.application.knowledge.embedding_migrations import AdvanceEmbeddingMigration
 from plummy.application.knowledge.profiles import DeleteProfileVectors
+from plummy.application.sources.sync import SUPERSEDED
 from plummy.composition import maintenance_runner
 from plummy.domain.embedding_migrations import EmbeddingMigrationStatus
 from plummy.infrastructure.clock import SystemClock
@@ -322,6 +324,63 @@ async def test_the_new_provider_does_not_hold_up_uploads(env: Env, error: Except
     assert await advance(env, body["id"]) is EmbeddingMigrationStatus.COMPLETED
 
 
+async def test_a_slow_new_model_does_not_hold_up_uploads(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    body = await started(env, await new_profile(env))
+    job_id, document_id = await extracted(env)
+
+    async def hang() -> None:
+        await asyncio.sleep(60)
+
+    monkeypatch.setattr(indexing, "AHEAD_BUDGET_SECONDS", 0.2)
+    async with asyncio.timeout(30):
+        assert await index(env, job_id, ModelEmbedder(before={"new": hang})) is RunOutcome.SUCCEEDED
+    assert await state(env, document_id) == ("indexed", "ready", 1, True, None)
+    await advance(env, body["id"])
+    [job] = await embed_jobs(env)
+    assert await index(env, job, FakeEmbedder()) is RunOutcome.SUCCEEDED
+    assert await advance(env, body["id"]) is EmbeddingMigrationStatus.COMPLETED
+
+
+@pytest.mark.parametrize("whole_base", [False, True])
+async def test_reindex_does_not_mistake_an_embed_job_for_itself(env: Env, whole_base: bool) -> None:
+    document_id = await indexed(env)
+    target = await new_profile(env)
+    body = await started(env, target)
+    await advance(env, body["id"])
+    [embed] = await embed_jobs(env)
+    url = f"{KBS}/{env.kb_id}/reindex" if whole_base else f"/api/v1/documents/{document_id}/reindex"
+    response = await env.admin.post(url)
+    assert response.status_code == 202, response.text
+    [(reindex,)] = await env.harness.sql(
+        "SELECT id FROM ingestion_jobs WHERE kind = 'reindex' AND status = 'queued'"
+    )
+    assert await index(env, str(reindex), FakeEmbedder()) is RunOutcome.SUCCEEDED
+    assert await index(env, embed, FakeEmbedder()) is RunOutcome.SUCCEEDED
+    assert await advance(env, body["id"]) is EmbeddingMigrationStatus.COMPLETED
+    assert (await current_profile(env), await lacking(env, target)) == (target, 0)
+
+
+async def test_a_job_replaced_by_a_sync_is_not_a_failed_document(env: Env) -> None:
+    """The newer version may fail: the present one then still needs its vectors."""
+    await indexed(env)
+    body = await started(env, await new_profile(env))
+    await advance(env, body["id"])
+    [job] = await embed_jobs(env)
+    await env.harness.sql(
+        "UPDATE ingestion_jobs SET status = 'cancelled', error_code = :code, finished_at = now() "
+        "WHERE id = :id",
+        id=UUID(job),
+        code=SUPERSEDED,
+    )
+    progress = (await env.admin.get(f"{URL}/{body['id']}")).json()["progress"]
+    assert (progress["documents_failed"], progress["failed_documents"]) == (0, [])
+    assert await advance(env, body["id"]) is EmbeddingMigrationStatus.RUNNING
+    [again] = await embed_jobs(env)
+    assert again != job
+    assert await index(env, again, FakeEmbedder()) is RunOutcome.SUCCEEDED
+    assert await advance(env, body["id"]) is EmbeddingMigrationStatus.COMPLETED
+
+
 async def test_a_switch_while_a_document_is_embedded_does_not_lose_it(env: Env) -> None:
     """The document was read before the switch and activated after it: it must get the new vectors first."""
     target = await new_profile(env)
@@ -553,7 +612,8 @@ async def test_old_vectors_are_deleted_only_on_request_and_only_when_unused(env:
         engine = create_engine(env.harness.settings, application_name="plummy-test-worker")
         try:
             uow = SqlAlchemyUnitOfWorkFactory(create_session_factory(engine))
-            return await DeleteProfileVectors(uow, PgVectorIndexManager(engine)).execute(UUID(profile_id))
+            deletion = DeleteProfileVectors(uow, PgVectorIndexManager(engine), env.harness.resources.jobs)
+            return await deletion.execute(UUID(profile_id))
         finally:
             await engine.dispose()
 
@@ -568,6 +628,33 @@ async def test_old_vectors_are_deleted_only_on_request_and_only_when_unused(env:
     await migrate(env, old)
     assert (await current_profile(env), await lacking(env, old)) == (old, 0)
     problem(await env.admin.delete(f"{PROFILES}/{MISSING}/vectors"), 404, "not_found")
+
+
+async def test_a_profile_taken_back_while_its_index_is_dropped_gets_a_new_one(env: Env) -> None:
+    old = await current_profile(env)
+    await indexed(env)
+    await migrate(env, await new_profile(env))
+
+    def index_requests() -> int:
+        tasks = [m["headers"]["task"] for m in env.harness.queued_messages(MAINTENANCE_QUEUE)]
+        return tasks.count(VECTOR_INDEX_TASK)
+
+    class Dropping(PgVectorIndexManager):
+        async def drop(self, profile_id: UUID) -> bool:
+            await started(env, old)  # and its request for the index still finds the old one
+            self.requests = index_requests()
+            return await super().drop(profile_id)
+
+    engine = create_engine(env.harness.settings, application_name="plummy-test-worker")
+    try:
+        indexes = Dropping(engine)
+        uow = SqlAlchemyUnitOfWorkFactory(create_session_factory(engine))
+        deletion = DeleteProfileVectors(uow, indexes, env.harness.resources.jobs)
+        assert await deletion.execute(UUID(old)) == 0
+    finally:
+        await engine.dispose()
+    assert await vectors(env, old) == 3
+    assert index_requests() == indexes.requests + 1
 
 
 async def test_an_unfinished_upload_is_not_part_of_the_migration(env: Env) -> None:

@@ -229,7 +229,7 @@ async def test_settings(local: ModelEnv) -> None:
     assert local.runtime.calls == [("set_auto_unload", 0)]
     for field, value in (
         ("batch_size", 0),
-        ("batch_size", 65),
+        ("batch_size", 17),
         ("max_tokens", 511),
         ("max_tokens", 8193),
         ("auto_unload_timeout", 29),

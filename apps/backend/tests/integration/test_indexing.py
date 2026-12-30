@@ -32,6 +32,7 @@ from plummy.application.ai.ports import (
     UsageMeter,
     UsageReport,
 )
+from plummy.application.ingestion import indexing
 from plummy.application.ingestion.indexing import RunIndexingJob
 from plummy.application.ingestion.pipeline import RunOutcome
 from plummy.application.knowledge.vector_index import EnsureVectorIndex, index_name, index_spec
@@ -538,3 +539,23 @@ async def test_a_run_out_of_time_goes_on_later_with_the_same_attempt(env: Env) -
     chunks, vectors = await counts(env, document_id)
     assert chunks == vectors == len(embedder.embedded)
     assert await job_row(env, job_id) == ("succeeded", "finalize", "processed", 1, None)
+
+
+async def test_a_call_that_hangs_ends_as_an_error_and_not_with_the_task(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Celery would stop the task and leave the job ``running`` for good."""
+    job_id, document_id = await extracted(env)
+
+    class Hanging(FakeEmbedder):
+        async def embed(self, *args: Any, **kwargs: Any) -> EmbeddingResult:
+            await asyncio.sleep(60)
+            raise AssertionError("not cut off")
+
+    monkeypatch.setattr(indexing, "LAST_CALL_SECONDS", 0.2)
+    assert await index(env, job_id, Hanging(), budget=0.2) is RunOutcome.RETRY
+    status, stage, _, attempt, error = await job_row(env, job_id)
+    assert (status, stage, attempt, error) == ("queued", "embed", 1, "transient_error")
+    assert [event[1:3] for event in await usage_events(env)] == [("failed", "provider_timeout")]
+    assert await index(env, job_id, FakeEmbedder()) is RunOutcome.SUCCEEDED
+    assert (await state(env, document_id))[0] == "indexed"

@@ -272,7 +272,9 @@ class ReindexDocument:
             document, _ = await require_document_access(
                 uow, context, await uow.documents.get_for_update(document_id), KbAccessLevel.MANAGE
             )
-            pending = await uow.ingestion_jobs.unfinished_for_document(document_id)
+            # An ``embed`` job (ADR-042) only adds vectors to the present chunks: it is no reindex.
+            unfinished = await uow.ingestion_jobs.unfinished_for_document(document_id)
+            pending = [job for job in unfinished if job.kind is not JobKind.EMBED]
             if pending:
                 job, created = pending[0], False
             else:

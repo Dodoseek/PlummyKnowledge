@@ -113,8 +113,8 @@ class RequestVectorDeletion:
 class DeleteProfileVectors:
     """The background part. Every batch checks again that nothing started using the profile."""
 
-    def __init__(self, uow: UnitOfWorkFactory, indexes: VectorIndexManager) -> None:
-        self._uow, self._indexes = uow, indexes
+    def __init__(self, uow: UnitOfWorkFactory, indexes: VectorIndexManager, queue: JobQueue) -> None:
+        self._uow, self._indexes, self._queue = uow, indexes, queue
 
     async def execute(self, profile_id: UUID) -> int:
         async with self._uow() as uow:
@@ -130,6 +130,8 @@ class DeleteProfileVectors:
                 if not await uow.embedding_profiles.lock(profile_id) or await uow.embedding_profiles.in_use(
                     profile_id
                 ):
+                    # Taken into use while the index was being dropped: its request may have come before that.
+                    await self._request_index(profile_id)
                     break
                 batch = await uow.embedding_profiles.delete_vectors(profile_id, limit=DELETE_BATCH)
                 await uow.commit()
@@ -141,3 +143,9 @@ class DeleteProfileVectors:
             extra={"embedding_profile_id": str(profile_id), "vectors": deleted},
         )
         return deleted
+
+    async def _request_index(self, profile_id: UUID) -> None:
+        try:
+            await self._queue.enqueue_vector_index(profile_id)
+        except JobQueueUnavailableError:
+            logger.warning("vector index request not sent", extra={"embedding_profile_id": str(profile_id)})

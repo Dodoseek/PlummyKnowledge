@@ -3068,6 +3068,7 @@ class SqlIngestionJobRepository:
             select(IngestionJobModel.document_id).where(
                 IngestionJobModel.document_id.in_(document_ids),
                 IngestionJobModel.status.in_((str(JobStatus.QUEUED), str(JobStatus.RUNNING))),
+                IngestionJobModel.kind != str(JobKind.EMBED),
             )
         )
         return set(rows)

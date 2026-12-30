@@ -73,7 +73,10 @@ LEFT JOIN LATERAL (
   ORDER BY j.queued_at DESC, j.id DESC LIMIT 1
 ) job ON true
 """
-_REFUSED: Final = "job.status IN ('failed', 'dead', 'cancelled')"
+# Not when a sync cancelled it for a newer version: if that one fails, this version still needs its vectors.
+_REFUSED: Final = (
+    "(job.status IN ('failed', 'dead', 'cancelled') AND job.error_code IS DISTINCT FROM 'superseded_by_sync')"
+)
 
 _KNOWLEDGE_BASES = bindparam("knowledge_bases", type_=ARRAY(PG_UUID(as_uuid=True)))
 _PROFILE = bindparam("profile", type_=PG_UUID(as_uuid=True))

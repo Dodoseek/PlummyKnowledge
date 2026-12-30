@@ -125,6 +125,15 @@ class SqlLocalModelRepository:
                 AIProviderModel.provider_type == LOCAL_PROVIDER, EmbeddingProfileModel.model_id == model_id
             )
         )
+        # Before the knowledge bases: one that switches meanwhile is then in at least one of the answers.
+        migrating = await self._db.scalar(
+            select(
+                exists().where(
+                    EmbeddingMigrationModel.status == str(EmbeddingMigrationStatus.RUNNING),
+                    EmbeddingMigrationModel.target_config_id.in_(profiles),
+                )
+            )
+        )
         active = await self._db.scalar(
             select(EmbeddingProfileModel.id)
             .where(EmbeddingProfileModel.id.in_(profiles), EmbeddingProfileModel.status == "active")
@@ -141,14 +150,6 @@ class SqlLocalModelRepository:
         )
         is_default = await self._db.scalar(
             select(exists().where(InstanceStateModel.default_embedding_config_id.in_(profiles)))
-        )
-        migrating = await self._db.scalar(
-            select(
-                exists().where(
-                    EmbeddingMigrationModel.status == str(EmbeddingMigrationStatus.RUNNING),
-                    EmbeddingMigrationModel.target_config_id.in_(profiles),
-                )
-            )
         )
         return ModelUsage(
             profile_id=active,
