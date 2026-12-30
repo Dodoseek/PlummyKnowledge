@@ -10,6 +10,12 @@ separately.
 
 ## [Unreleased]
 
+### Security
+
+- The document parser image (`worker-ingestion`) uses transformers 5.27.1, which fixes CVE-2026-145808, together
+  with huggingface-hub 2.8 and docling-ibm-models 4.0.6. The vulnerable part, the model server of transformers, is
+  never started here, and the container has no internet access.
+
 ## [1.4.0] - 2026-12-21
 
 ### Changed
