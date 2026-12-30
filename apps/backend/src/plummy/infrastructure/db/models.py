@@ -119,6 +119,16 @@ class InstanceStateModel(Base):
     # The version whose migrations ran last (ADR-041 §6), written by ``migrate``.
     installed_version: Mapped[str | None] = mapped_column(Text(), nullable=True)
     installed_at: Mapped[datetime | None] = _ts()
+    # The embedding profile new knowledge bases get when none is named (ADR-043 §6).
+    default_embedding_config_id: Mapped[UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey(
+            "embedding_provider_configs.id",
+            name="fk_instance_state_default_embedding_config_id",
+            ondelete="SET NULL",
+        ),
+        nullable=True,
+    )
     updated_at: Mapped[datetime] = _ts(nullable=False, default_now=True)
 
 
@@ -439,7 +449,8 @@ class AIProviderModel(Base):
     __tablename__ = "ai_providers"
     __table_args__ = (
         CheckConstraint(
-            "provider_type IN ('openai', 'anthropic', 'ollama', 'openai_compatible')", name="provider_type"
+            "provider_type IN ('openai', 'anthropic', 'ollama', 'openai_compatible', 'local_bge_m3')",
+            name="provider_type",
         ),
         CheckConstraint("char_length(name) BETWEEN 1 AND 100", name="name_length"),
         CheckConstraint("char_length(base_url) BETWEEN 1 AND 2048", name="base_url_length"),
@@ -1048,6 +1059,52 @@ class EmbeddingModel(Base):
     dimensions: Mapped[int] = mapped_column(Integer(), nullable=False)
     embedding: Mapped[Any] = mapped_column(Vector(), nullable=False)
     created_at: Mapped[datetime] = _ts(nullable=False, default_now=True)
+
+
+class LocalModelModel(Base):
+    """Installation and settings of the local embedding model (DATABASE_SCHEMA.md §4.5, ADR-043). Whether it
+    is in memory is known to the inference service only."""
+
+    __tablename__ = "local_models"
+    __table_args__ = (
+        CheckConstraint("key ~ '^[a-z0-9-]{1,64}$'", name="key_format"),
+        CheckConstraint(
+            "status IN ('not_downloaded', 'downloading', 'verifying', 'installed', 'deleting', 'error')",
+            name="status",
+        ),
+        CheckConstraint("stage IS NULL OR stage IN ('download', 'checksum', 'trial')", name="stage"),
+        CheckConstraint(
+            "(status IN ('downloading', 'verifying', 'deleting')) = (operation_id IS NOT NULL)",
+            name="operation",
+        ),
+        CheckConstraint("(status = 'installed') = (installed_at IS NOT NULL)", name="installed_at"),
+        CheckConstraint("(status = 'error') = (error_code IS NOT NULL)", name="error"),
+        CheckConstraint(f"error_code IS NULL OR error_code {_ERROR_CODE_CHECK}", name="error_code_format"),
+        CheckConstraint("downloaded_bytes >= 0", name="downloaded_bytes"),
+        CheckConstraint("batch_size BETWEEN 1 AND 64", name="batch_size"),
+        CheckConstraint("max_tokens BETWEEN 512 AND 8192", name="max_tokens"),
+        CheckConstraint(
+            "auto_unload_seconds = 0 OR auto_unload_seconds BETWEEN 30 AND 604800", name="auto_unload_seconds"
+        ),
+    )
+
+    key: Mapped[str] = mapped_column(Text(), primary_key=True)
+    status: Mapped[str] = mapped_column(Text(), nullable=False, server_default=text("'not_downloaded'"))
+    stage: Mapped[str | None] = mapped_column(Text(), nullable=True)
+    revision: Mapped[str | None] = mapped_column(Text(), nullable=True)
+    downloaded_bytes: Mapped[int] = mapped_column(BigInteger(), nullable=False, server_default=text("0"))
+    error_code: Mapped[str | None] = mapped_column(Text(), nullable=True)
+    operation_id: Mapped[UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
+    lease_id: Mapped[UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
+    lease_expires_at: Mapped[datetime | None] = _ts()
+    requested_by: Mapped[UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    installed_at: Mapped[datetime | None] = _ts()
+    batch_size: Mapped[int] = mapped_column(Integer(), nullable=False, server_default=text("8"))
+    max_tokens: Mapped[int] = mapped_column(Integer(), nullable=False, server_default=text("1024"))
+    auto_unload_seconds: Mapped[int] = mapped_column(Integer(), nullable=False, server_default=text("600"))
+    updated_at: Mapped[datetime] = _ts(nullable=False, default_now=True)
 
 
 class EmbeddingMigrationModel(Base):

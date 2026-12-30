@@ -25,6 +25,8 @@ from plummy.workers.app import (
     MAIL_QUEUE,
     MAIL_TASK,
     MAINTENANCE_QUEUE,
+    MODEL_OPERATION_TASK,
+    MODELS_QUEUE,
     PURGE_TASK,
     SYNC_TASK,
     USAGE_RECALCULATE_TASK,
@@ -49,6 +51,9 @@ class CeleryJobQueue:
 
     async def enqueue_embedding_migration(self, migration_id: UUID) -> str:
         return await self._send(EMBEDDING_MIGRATION_TASK, migration_id, MAINTENANCE_QUEUE)
+
+    async def enqueue_model_operation(self, operation_id: UUID) -> str:
+        return await self._send(MODEL_OPERATION_TASK, operation_id, MODELS_QUEUE)
 
     async def enqueue_vector_deletion(self, profile_id: UUID) -> str:
         return await self._send(DELETE_VECTORS_TASK, profile_id, MAINTENANCE_QUEUE)

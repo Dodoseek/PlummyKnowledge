@@ -26,6 +26,7 @@ INGESTION_QUEUE = "ingestion"
 EMBEDDINGS_QUEUE = "embeddings"
 MAINTENANCE_QUEUE = "maintenance"
 CONNECTORS_QUEUE = "connectors"  # sync of external sources: network and secrets, the ``worker`` (ADR-020 §8)
+MODELS_QUEUE = "models"  # files of the local embedding model: the ``worker``, long downloads (ADR-043 §4)
 MAIL_QUEUE = "mail"  # outgoing mail through the SMTP relay: only ``worker-mail`` takes it (ADR-028 §4)
 INGESTION_TASK = "plummy.ingestion.run_job"  # stages 2-7, worker-ingestion (no network)
 INDEXING_TASK = "plummy.ingestion.index_job"  # stages 8-12, worker with egress to embedding providers
@@ -34,6 +35,7 @@ PURGE_TASK = "plummy.maintenance.purge_document"
 EMBEDDING_MIGRATION_TASK = "plummy.maintenance.advance_embedding_migration"  # ADR-042
 DELETE_VECTORS_TASK = "plummy.maintenance.delete_profile_vectors"  # ADR-042 §4
 SYNC_TASK = "plummy.connectors.sync"
+MODEL_OPERATION_TASK = "plummy.models.run_operation"  # ADR-043 §4
 BILLING_SYNC_TASK = "plummy.connectors.billing_sync"  # ADR-031 §6: network and the admin key
 MAIL_TASK = "plummy.mail.send"  # every outgoing message, by template (ADR-028 §4)
 # Messages queued before 1.2 under the reset-only name are still handled (ADR-028 §4).
@@ -93,6 +95,7 @@ TASK_MODULES = (
     "plummy.workers.tasks.maintenance",
     "plummy.workers.tasks.connectors",
     "plummy.workers.tasks.mail",
+    "plummy.workers.tasks.models",
 )
 
 
@@ -130,6 +133,7 @@ def celery_config(
             INDEXING_TASK: {"queue": EMBEDDINGS_QUEUE},
             SYNC_TASK: {"queue": CONNECTORS_QUEUE},
             BILLING_SYNC_TASK: {"queue": CONNECTORS_QUEUE},
+            MODEL_OPERATION_TASK: {"queue": MODELS_QUEUE},
             MAIL_TASK: {"queue": MAIL_QUEUE},
             PASSWORD_RESET_MAIL_TASK: {"queue": MAIL_QUEUE},
             **{task: {"queue": MAINTENANCE_QUEUE} for task in MAINTENANCE_TASKS},

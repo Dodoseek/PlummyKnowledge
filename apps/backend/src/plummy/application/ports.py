@@ -38,6 +38,7 @@ from plummy.domain.identity import (
     UserStatus,
 )
 from plummy.domain.knowledge import DataSource, DataSourceType, KbAccessLevel, KbGrant, KnowledgeBase
+from plummy.domain.local_models import InstallationStatus, InstallStage, LocalModel, ModelUsage
 from plummy.domain.mail import MailSecurity, MailSettings, MailSettingsSource, MailTemplate
 from plummy.domain.secrets import SecretKind, SecretValue
 from plummy.domain.sources import ConnectorSettings, SourceCredentials, SyncJob
@@ -1503,6 +1504,36 @@ class JobQueueUnavailableError(Exception):
     """The broker is unreachable; the job stays ``queued`` in the database and is sent again later."""
 
 
+class LocalModelRepository(Protocol):
+    """The rows of ``local_models`` (ADR-043 §5), created by the migration."""
+
+    async def get(self, key: str) -> LocalModel | None: ...
+
+    async def get_for_update(self, key: str) -> LocalModel | None: ...
+
+    async def save(self, model: LocalModel) -> None: ...
+
+    async def renew(
+        self,
+        key: str,
+        operation_id: UUID,
+        lease_id: UUID,
+        *,
+        status: InstallationStatus,
+        stage: InstallStage | None,
+        downloaded_bytes: int,
+        expires_at: datetime,
+    ) -> bool:
+        """Progress and a longer lease; ``False``: the operation was replaced or somebody else has it."""
+        ...
+
+    async def release(self, key: str, lease_id: UUID) -> None: ...
+
+    async def usage(self, model_id: str) -> ModelUsage:
+        """Who needs the vectors of the local model ``model_id`` (profiles of the local provider only)."""
+        ...
+
+
 class JobQueue(Protocol):
     """Publishes job IDs to the workers. Messages carry only the ID: the worker reloads and re-checks the
     state (ADR-008, Security considerations)."""
@@ -1519,6 +1550,10 @@ class JobQueue(Protocol):
 
     async def enqueue_vector_index(self, profile_id: UUID) -> str:
         """``ensure_vector_index`` on the ``maintenance`` queue (ADR-017 §2)."""
+        ...
+
+    async def enqueue_model_operation(self, operation_id: UUID) -> str:
+        """``run_operation`` of the local model on the ``models`` queue (ADR-043 §4)."""
         ...
 
     async def enqueue_embedding_migration(self, migration_id: UUID) -> str:
@@ -1574,6 +1609,7 @@ class UnitOfWork(Protocol):
     models: ModelConfigRepository
     embedding_profiles: EmbeddingProfileRepository
     embedding_migrations: EmbeddingMigrationRepository
+    local_models: LocalModelRepository
     knowledge_bases: KnowledgeBaseRepository
     assistants: AssistantRepository
     conversations: ConversationRepository

@@ -12,7 +12,7 @@ import json
 from pathlib import Path
 from typing import Any, Final
 
-from plummy.domain.local_models import LocalModelSpec
+from plummy.domain.local_models import LocalModelSpec, ModelFile
 
 MANIFEST: Final = "manifest.json"
 PARTIAL: Final = ".partial"
@@ -64,3 +64,22 @@ def disk_usage(models_path: Path, spec: LocalModelSpec) -> int:
         except OSError:
             continue  # removed meanwhile
     return total
+
+
+def load_model_spec(path: Path) -> LocalModelSpec:
+    """A stand-in for the pinned model (``EMBEDDING_MODEL_SPEC_FILE``): a tiny model and a fake hub for
+    end-to-end tests. Settings refuse the variable when APP_ENV=production."""
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    files = tuple(ModelFile(item["name"], int(item["size"]), item["sha256"]) for item in raw["files"])
+    if any(file.name != Path(file.name).name or file.name.startswith(".") for file in files):
+        raise ValueError("a file of the model must be a plain name")
+    return LocalModelSpec(
+        key=str(raw["key"]),
+        repository=str(raw["repository"]),
+        revision=str(raw["revision"]),
+        folder=str(raw["folder"]),
+        files=files,
+        dimensions=int(raw["dimensions"]),
+        max_tokens=int(raw["max_tokens"]),
+        hub=str(raw["hub"]).rstrip("/"),
+    )

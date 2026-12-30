@@ -130,6 +130,7 @@ async def test_identity_tables_are_created(migrator: Migrator, database_url: str
         "knowledge_base_access",
         "knowledge_base_sources",
         "knowledge_bases",
+        "local_models",
         "mail_settings",
         "message_citations",
         "messages",

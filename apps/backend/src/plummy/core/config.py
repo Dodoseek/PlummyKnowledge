@@ -15,6 +15,7 @@ import secrets
 from datetime import timedelta
 from enum import StrEnum
 from functools import lru_cache
+from ipaddress import ip_network
 from pathlib import Path
 from typing import Annotated, Any, Final, Self
 from urllib.parse import urlsplit
@@ -42,6 +43,7 @@ MAX_BOOTSTRAP_TOKEN_TTL = timedelta(days=30)
 
 DEFAULT_BOOTSTRAP_DIR = Path("/var/lib/plummy/bootstrap")
 DEFAULT_STORAGE_PATH = Path("/var/lib/plummy/storage")
+DEFAULT_MODELS_PATH = Path("/var/lib/plummy/models")
 MIN_QUARANTINE_TTL = timedelta(minutes=10)
 MAX_QUARANTINE_TTL = timedelta(days=7)
 
@@ -296,6 +298,16 @@ class Settings(BaseSettings):
     # installations, no telemetry).
     update_check_enabled: bool = False
 
+    # The optional local embedding model (ADR-043). The service runs only with the Compose profile
+    # `local-embeddings`; without it the URL points to nothing and the interface says how to turn it on. The
+    # network policy lets the `embedding` purpose reach exactly EMBEDDING_SERVICE_CIDR.
+    embedding_service_url: str | None = Field(default=None, max_length=256)
+    embedding_service_cidr: str | None = Field(default=None, max_length=64)
+    # Where the worker puts the downloaded model (a volume shared with the service).
+    embedding_models_path: Path = DEFAULT_MODELS_PATH
+    # End-to-end tests only: a tiny model on a fake hub instead of the pinned one.
+    embedding_model_spec_file: Path | None = None
+
     # Outgoing mail through the organization's SMTP relay (ADR-027 §1): password reset links. Unset host: no
     # mail. TLS is mandatory; SMTP_CA_FILE adds trusted CAs (an internal relay), it never disables checks.
     smtp_host: str | None = Field(default=None, max_length=253)
@@ -465,14 +477,24 @@ class Settings(BaseSettings):
             raise ValueError("must be between 10 minutes and 7 days")
         return value
 
-    @field_validator("storage_path")
+    @field_validator("storage_path", "embedding_models_path")
     @classmethod
     def _check_storage_path(cls, value: Path) -> Path:
         if not value.is_absolute():
             raise ValueError("must be an absolute path")
         return value
 
-    @field_validator("s3_endpoint_url")
+    @field_validator("embedding_service_cidr")
+    @classmethod
+    def _check_embedding_service_cidr(cls, value: str | None) -> str | None:
+        if value is not None:
+            try:
+                ip_network(value, strict=True)
+            except ValueError:
+                raise ValueError("must be a network such as 172.30.202.10/32") from None
+        return value
+
+    @field_validator("s3_endpoint_url", "embedding_service_url")
     @classmethod
     def _check_s3_endpoint(cls, value: str | None) -> str | None:
         if value is None:
@@ -564,6 +586,10 @@ class Settings(BaseSettings):
         if self.session_absolute_ttl < self.session_idle_ttl:
             raise ValueError("SESSION_ABSOLUTE_TTL must not be shorter than SESSION_IDLE_TTL")
         if self.app_env is AppEnv.PRODUCTION:
+            if self.embedding_model_spec_file is not None:
+                raise ValueError("EMBEDDING_MODEL_SPEC_FILE is not allowed when APP_ENV=production")
+            if self.embedding_service_url is not None and self.embedding_service_cidr is None:
+                raise ValueError("EMBEDDING_SERVICE_URL requires EMBEDDING_SERVICE_CIDR")
             if self.app_debug:
                 raise ValueError("APP_DEBUG must be false when APP_ENV=production")
             if not self.session_cookie_secure:
@@ -669,6 +695,7 @@ class Settings(BaseSettings):
             "storage_backend": self.storage_backend.value,
             "s3_endpoint_url": self.s3_endpoint_url if self.storage_backend is StorageBackend.S3 else None,
             "s3_bucket": self.s3_bucket if self.storage_backend is StorageBackend.S3 else None,
+            "embedding_service_url": self.embedding_service_url,
             "quarantine_ttl_seconds": int(self.quarantine_ttl.total_seconds()),
             "upload_max_bytes": self.upload_max_bytes,
             "rate_limit_general_per_minute": self.rate_limit_general_per_minute,

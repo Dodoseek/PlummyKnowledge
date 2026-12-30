@@ -85,7 +85,7 @@ erDiagram
 | Группа (§9) | Таблицы |
 |---|---|
 | Identity | `users`, `user_activation_tokens`, `password_reset_tokens`, `groups`, `user_groups`, `roles`, `permissions`, `role_permissions`, `user_roles`, `group_roles`, `sessions` |
-| AI | `ai_providers`, `embedding_provider_configs`, `model_configs`, `secret_references` |
+| AI | `ai_providers`, `embedding_provider_configs`, `model_configs`, `secret_references`, `local_models` |
 | Knowledge | `knowledge_bases`, `embedding_migrations`, `embedding_migration_items`, `knowledge_base_access`, `assistants`, `assistant_knowledge_bases`, `assistant_models`, `data_sources`, `data_source_credentials`, `knowledge_base_sources`, `documents`, `document_versions`, `document_chunks`, `embeddings` |
 | Chat | `conversations`, `messages`, `message_citations`, `generation_runs` |
 | Jobs / audit | `ingestion_jobs`, `sync_jobs`, `audit_logs`; Фаза 17 — `ai_usage_events` и таблицы учёта стоимости (§7.4) |
@@ -130,6 +130,7 @@ erDiagram
 | `setup_mail_verified_at` | `timestamptz` | Тестовое письмо мастера ушло с текущими настройками почты |
 | `installed_version` | `text` | Версия, которую последней записал `migrate` (`0035`, [ADR-041](adr/0041-upgrade-of-existing-installations.md) §6): `upgrade record-version` после миграций; CHECK `X.Y.Z` или `X.Y.Z-dev.N`; NULL до первого запуска |
 | `installed_at` | `timestamptz` | Когда записана эта версия; смена версии — событие аудита `system.upgraded` |
+| `default_embedding_config_id` | `uuid` | FK `embedding_provider_configs` (`SET NULL`), `0037`: профиль новых KB, если он не назван в запросе ([ADR-043](adr/0043-local-bge-m3-embeddings.md) §6) |
 | `updated_at` | `timestamptz` | |
 
 `CHECK (initialized_at IS NULL OR initialized_by_user_id IS NOT NULL)`. Строка создаётся миграцией.
@@ -323,7 +324,7 @@ associated data AEAD — `plummy-secret-v1|<id>|<kind>`, поэтому шифр
 | Колонка | Тип | Описание |
 |---|---|---|
 | `name` | `citext` | 1–100 символов; уникален среди неудалённых (`uq_ai_providers_name_active`, `WHERE deleted_at IS NULL`) |
-| `provider_type` | `text` | `openai` \| `anthropic` \| `ollama` \| `openai_compatible` (CHECK); не меняется |
+| `provider_type` | `text` | `openai` \| `anthropic` \| `ollama` \| `openai_compatible` \| `local_bge_m3` (`0037`) (CHECK); не меняется |
 | `base_url` | `text` | 1–2048 символов; проходит проверку сетевой политики (§8 п.7, ADR-007) |
 | `secret_ref_id` | `uuid` | FK `secret_references` (`ON DELETE SET NULL`), уникален; NULL — провайдер без ключа |
 | `settings` | `jsonb` | Объект; сейчас `timeout_seconds` (1–600). Заголовков и секретов не содержит |
@@ -367,6 +368,28 @@ associated data AEAD — `plummy-secret-v1|<id>|<kind>`, поэтому шифр
 
 **Profile неизменяем** в части `provider_id`, `model_id`, `dimensions`, `distance_metric`, `normalize`: смена
 модели = новый profile + переиндексация (§5). Изменять можно только `name` и `status`.
+
+### 4.5 `local_models` ([ADR-043](adr/0043-local-bge-m3-embeddings.md)) — реализовано, `0037`
+
+Установка и настройки локальной embedding-модели. Одна строка `bge-m3`, её создаёт миграция; скачивание она не начинает.
+Состояние модели **в памяти** здесь не хранится: его сообщает `embedding-service`.
+
+| Колонка | Тип | Описание |
+|---|---|---|
+| `key` | `text` | PK, каталог модели внутри `EMBEDDING_MODELS_PATH` |
+| `status` | `text` | `not_downloaded` \| `downloading` \| `verifying` \| `installed` \| `deleting` \| `error` |
+| `stage` | `text` | `download` \| `checksum` \| `trial`; NULL вне установки |
+| `revision` | `text` | Commit репозитория у установленных файлов |
+| `downloaded_bytes` | `bigint` | Прогресс; обновляется каждые 2 секунды |
+| `error_code` | `text` | Код последней неудачи, только при `error`; без путей и URL |
+| `operation_id` | `uuid` | Фоновая операция; есть ровно при `downloading`, `verifying`, `deleting`. Отмена и удаление заменяют его |
+| `lease_id`, `lease_expires_at` | `uuid`, `timestamptz` | Запуск worker, который её выполняет: 2 минуты, продлевается вместе с прогрессом |
+| `requested_by` | `uuid` | FK `users` (`SET NULL`) |
+| `installed_at` | `timestamptz` | Есть ровно при `installed` |
+| `batch_size` | `integer` | 1–64, по умолчанию 8 |
+| `max_tokens` | `integer` | 512–8192, по умолчанию 1024. Меньше 512 нельзя: такой предел молча обрезал бы chunks |
+| `auto_unload_seconds` | `integer` | 0 (никогда) или 30–604800, по умолчанию 600 |
+| `updated_at` | `timestamptz` | |
 
 ---
 
@@ -925,7 +948,9 @@ Blueprint требует **определить** lifecycle и сроки; ко�
   (`connector_settings`, право `system.connectors.manage` администратору, ADR-034), `0033` (тип `yandex_disk` в
   CHECK `data_sources` и `connector_settings`, ADR-040; downgrade отказывает, если такие строки есть), `0034` (CHECK
   тегов языка с письменностью `zh-Hant`, ADR-029), `0035` (`instance_state.installed_version`/`installed_at`,
-  ADR-041), `0036` (`embedding_migrations`, `embedding_migration_items`, `kind = 'embed'` в `ingestion_jobs`, ADR-042).
+  ADR-041), `0036` (`embedding_migrations`, `embedding_migration_items`, `kind = 'embed'` в `ingestion_jobs`, ADR-042),
+  `0037` (`local_models`, тип `local_bge_m3` в CHECK `ai_providers`, `instance_state.default_embedding_config_id`,
+  ADR-043; downgrade отказывает, если локальный провайдер уже создан).
 
 ## 10. Открытые вопросы
 

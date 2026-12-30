@@ -83,6 +83,15 @@ class AuditAction(StrEnum):
     EMBEDDING_PROFILE_CREATED = "embedding_profile.created"
     EMBEDDING_PROFILE_UPDATED = "embedding_profile.updated"
     EMBEDDING_PROFILE_VECTORS_DELETED = "embedding_profile.vectors_deleted"
+    EMBEDDING_PROVIDER_ACTIVATED = "embedding_provider.activated"  # the default for new knowledge bases
+    LOCAL_MODEL_DOWNLOAD_REQUESTED = "local_model.download_requested"  # ADR-043
+    LOCAL_MODEL_DOWNLOAD_CANCELLED = "local_model.download_cancelled"
+    LOCAL_MODEL_DOWNLOAD_FAILED = "local_model.download_failed"
+    LOCAL_MODEL_INSTALLED = "local_model.installed"
+    LOCAL_MODEL_DELETED = "local_model.deleted"
+    LOCAL_MODEL_LOADED = "local_model.loaded"
+    LOCAL_MODEL_UNLOADED = "local_model.unloaded"
+    LOCAL_MODEL_SETTINGS_UPDATED = "local_model.settings_updated"
     KB_CREATED = "kb.created"
     KB_UPDATED = "kb.updated"
     KB_DELETED = "kb.deleted"

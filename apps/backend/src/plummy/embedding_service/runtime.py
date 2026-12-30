@@ -71,6 +71,7 @@ class RuntimeState:
     device: str | None
     last_used_at: datetime | None
     auto_unload_seconds: int
+    auto_unload_managed: bool
     memory_bytes: int | None
     active: int
     queued: int
@@ -135,7 +136,9 @@ class ModelRuntime:
         queue_size: int = 32,
         load_timeout: float = 300,
         unload_wait: float = UNLOAD_WAIT_SECONDS,
+        auto_unload: int | None = None,
     ) -> None:
+        """``auto_unload``: the server's own timeout; requests cannot change it then."""
         self._spec, self._models_path, self._command = spec, models_path, command
         self._device, self._threads, self._concurrency = device, threads, concurrency
         self._queue_size, self._load_timeout, self._unload_wait = queue_size, load_timeout, unload_wait
@@ -150,7 +153,8 @@ class ModelRuntime:
         self._idle.set()
         self._used = time.monotonic()
         self._last_used_at: datetime | None = None
-        self._auto_unload = DEFAULT_AUTO_UNLOAD_SECONDS
+        self._auto_unload_managed = auto_unload is not None
+        self._auto_unload = DEFAULT_AUTO_UNLOAD_SECONDS if auto_unload is None else auto_unload
         self._timer_changed = asyncio.Event()
         self._loading: asyncio.Task[None] | None = None
 
@@ -166,6 +170,7 @@ class ModelRuntime:
             device=process.device if process is not None else None,
             last_used_at=self._last_used_at,
             auto_unload_seconds=self._auto_unload,
+            auto_unload_managed=self._auto_unload_managed,
             memory_bytes=process.memory_bytes() if process is not None else None,
             active=self._active,
             queued=self._turns.waiting,
@@ -178,7 +183,7 @@ class ModelRuntime:
         return installed, disk_usage(self._models_path, self._spec)
 
     def set_auto_unload(self, seconds: int) -> None:
-        if seconds != self._auto_unload:
+        if seconds != self._auto_unload and not self._auto_unload_managed:
             self._auto_unload = seconds
             self._timer_changed.set()
 

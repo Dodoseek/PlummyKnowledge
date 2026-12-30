@@ -11,9 +11,11 @@ import socket
 import tempfile
 from collections.abc import AsyncIterator, Mapping, Sequence
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
+from ipaddress import ip_network
 from pathlib import Path
+from typing import Final
 from urllib.parse import urlsplit
 
 from redis.asyncio import Redis
@@ -120,6 +122,7 @@ from plummy.application.knowledge.use_cases import (
     UpdateKnowledgeBase,
 )
 from plummy.application.knowledge.vector_index import EnsureVectorIndex
+from plummy.application.local_models.operation import ResendModelOperation, RunModelOperation
 from plummy.application.mail.dispatch import MAIL_MAX_ATTEMPTS, DispatchMail, param
 from plummy.application.mail.settings import (
     CheckMailSettings,
@@ -264,13 +267,15 @@ from plummy.application.users.use_cases import (
 )
 from plummy.core.config import ConfigurationError, Settings, SetupMode, StorageBackend
 from plummy.core.instance_config import InstanceConfig, build_egress_policy, load_instance_config
+from plummy.core.model_files import load_model_spec
 from plummy.core.network.addresses import IPAddress
 from plummy.core.network.errors import EgressDeniedError
-from plummy.core.network.policy import EgressPolicy, EgressPurpose
-from plummy.core.network.urls import parse_ip
+from plummy.core.network.policy import AllowlistEntry, EgressPolicy, EgressPurpose
+from plummy.core.network.urls import parse_egress_url, parse_ip
 from plummy.core.version import get_version
 from plummy.domain.file_types import DocumentFormat
 from plummy.domain.knowledge import DataSourceType
+from plummy.domain.local_models import BGE_M3, LocalModelSpec
 from plummy.domain.mail import MailSecurity, MailSettingsSource, MailTemplate
 from plummy.domain.secrets import SecretValue
 from plummy.infrastructure.chunking.structured import StructuredChunker
@@ -295,6 +300,9 @@ from plummy.infrastructure.integrations.billing.gateway import HttpBillingGatewa
 from plummy.infrastructure.integrations.releases.github import GitHubReleaseFeed
 from plummy.infrastructure.integrations.sources.factory import HttpSourceProviderFactory
 from plummy.infrastructure.integrations.sources.yandex_common import YandexEndpoints
+from plummy.infrastructure.local_models.files import HubModelFiles
+from plummy.infrastructure.local_models.service import PROVIDER_TYPE as EMBEDDING_SERVICE_PROVIDER
+from plummy.infrastructure.local_models.service import EmbeddingServiceClient
 from plummy.infrastructure.mail.smtp import SmtpMailSenderFactory
 from plummy.infrastructure.parsing.isolated import IsolatedParser
 from plummy.infrastructure.parsing.text import PlainTextParser
@@ -831,6 +839,35 @@ async def mail_dispatcher(settings: Settings) -> AsyncIterator[DispatchMail]:
         await engine.dispose()
 
 
+def local_model_spec(settings: Settings) -> LocalModelSpec:
+    path = settings.embedding_model_spec_file  # refused in production by the settings
+    return load_model_spec(path) if path is not None else BGE_M3
+
+
+@asynccontextmanager
+async def model_operation_runner(settings: Settings) -> AsyncIterator[RunModelOperation]:
+    """Files of the local embedding model (the worker on the ``models`` queue, ADR-043 §4): Hugging Face with
+    the ``models`` purpose, the embedding service with ``embedding``, both through ``SafeHttpClient``."""
+    engine = create_engine(settings, application_name="plummy-worker")
+    uow = SqlAlchemyUnitOfWorkFactory(create_session_factory(engine))
+    http = SafeHttpClient(load_egress_policy(settings), on_denied=EgressDenialAuditor(uow))
+    jobs = CeleryJobQueue(settings)
+    spec = local_model_spec(settings)
+    try:
+        yield RunModelOperation(
+            uow,
+            HubModelFiles(http, settings.embedding_models_path, spec),
+            EmbeddingServiceClient(http, settings.embedding_service_url, spec),
+            jobs,
+            SystemClock(),
+            spec,
+        )
+    finally:
+        jobs.close()
+        await http.aclose()
+        await engine.dispose()
+
+
 @dataclass(frozen=True, slots=True)
 class MaintenanceServices:
     purge: PurgeDocument
@@ -842,6 +879,7 @@ class MaintenanceServices:
     prune_versions: PruneDocumentVersions
     embedding_migrations: AdvanceEmbeddingMigration
     delete_vectors: DeleteProfileVectors
+    resend_model_operation: ResendModelOperation
     usage_rollups: SqlUsageRollups
     usage_recalculate: RunRecalculation
     usage_resend: ResendRecalculations
@@ -869,6 +907,7 @@ async def maintenance_runner(settings: Settings) -> AsyncIterator[MaintenanceSer
             prune_versions=PruneDocumentVersions(uow, storage, clock),
             embedding_migrations=AdvanceEmbeddingMigration(uow, jobs, clock),
             delete_vectors=DeleteProfileVectors(uow, PgVectorIndexManager(engine)),
+            resend_model_operation=ResendModelOperation(uow, jobs, clock, local_model_spec(settings)),
             usage_rollups=SqlUsageRollups(session_factory, clock),
             usage_recalculate=RunRecalculation(uow, SqlUsageCosts(session_factory, clock), clock),
             usage_resend=ResendRecalculations(uow, jobs, clock),
@@ -1156,8 +1195,35 @@ def oidc_policy(settings: Settings) -> OidcPolicy | None:
 def load_egress_policy(settings: Settings) -> EgressPolicy:
     """The outbound network policy from CONFIG_FILE; an invalid file stops the process (ADR-007)."""
     config = load_config(settings)
-    needs_platform_check = any(entry.allowed_cidrs for entry in config.allowlist)
-    return build_egress_policy(config, _platform_addresses(settings) if needs_platform_check else ())
+    service = _embedding_service_entry(settings)
+    needs_platform_check = service is not None or any(entry.allowed_cidrs for entry in config.allowlist)
+    policy = build_egress_policy(config, _platform_addresses(settings) if needs_platform_check else ())
+    return policy if service is None else replace(policy, allowlist=(*policy.allowlist, service))
+
+
+PRIVATE_NETWORKS: Final = tuple(
+    ip_network(text) for text in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7")
+)
+
+
+def _embedding_service_entry(settings: Settings) -> AllowlistEntry | None:
+    """The way to the embedding service of this installation (ADR-043 §7), so CONFIG_FILE needs no change: one
+    URL, one purpose, one provider type. Production names its address (EMBEDDING_SERVICE_CIDR); elsewhere the
+    Docker network has no fixed one, and PostgreSQL and Redis stay forbidden by the policy."""
+    if settings.embedding_service_url is None:
+        return None
+    try:
+        url = parse_egress_url(settings.embedding_service_url)
+    except EgressDeniedError as exc:
+        raise ConfigurationError(f"Invalid configuration: EMBEDDING_SERVICE_URL: {exc}") from None
+    cidr = settings.embedding_service_cidr
+    return AllowlistEntry(
+        name="embedding-service",
+        url=url,
+        purposes=frozenset({EgressPurpose.EMBEDDING}),
+        provider_types=frozenset({EMBEDDING_SERVICE_PROVIDER}),
+        allowed_cidrs=(ip_network(cidr),) if cidr is not None else PRIVATE_NETWORKS,
+    )
 
 
 def instance_settings_view(

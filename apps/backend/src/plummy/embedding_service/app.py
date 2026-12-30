@@ -20,6 +20,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from plummy.core.logging import configure_logging
+from plummy.core.model_files import load_model_spec
 from plummy.domain.local_models import (
     BGE_M3,
     DEFAULT_BATCH_SIZE,
@@ -82,6 +83,7 @@ class StatusAnswer(BaseModel):
     device: str | None
     last_used_at: datetime | None
     auto_unload_seconds: int
+    auto_unload_managed: bool
     memory_bytes: int | None
     active: int
     queued: int
@@ -96,10 +98,13 @@ def _error(status_code: int, code: str) -> JSONResponse:
 def create_app(
     settings: EmbeddingServiceSettings | None = None,
     *,
-    spec: LocalModelSpec = BGE_M3,
+    spec: LocalModelSpec | None = None,
     command: Sequence[str] = CHILD_COMMAND,
 ) -> FastAPI:
     settings = settings or EmbeddingServiceSettings()
+    if spec is None:
+        path = settings.embedding_model_spec_file
+        spec = load_model_spec(path) if path is not None else BGE_M3
     configure_logging(settings.log_level)
     runtime = ModelRuntime(
         spec,
@@ -110,6 +115,7 @@ def create_app(
         concurrency=settings.embedding_max_concurrency,
         queue_size=settings.embedding_queue_size,
         load_timeout=settings.embedding_load_timeout_seconds,
+        auto_unload=settings.model_auto_unload_timeout,
     )
 
     @asynccontextmanager
@@ -136,6 +142,7 @@ def create_app(
             device=state.device,
             last_used_at=state.last_used_at,
             auto_unload_seconds=state.auto_unload_seconds,
+            auto_unload_managed=state.auto_unload_managed,
             memory_bytes=state.memory_bytes,
             active=state.active,
             queued=state.queued,

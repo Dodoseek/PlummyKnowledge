@@ -86,9 +86,10 @@ Workers выполняют parsing, chunking, embeddings, source synchronization
 | `nginx` | TLS termination, раздача собранного SPA, reverse proxy на API, корректная проксировка SSE (без буферизации) | 1+ |
 | `frontend` | Сборка React SPA (в production — статические файлы за Nginx) | — |
 | `api` | HTTP/DTO, аутентификация, вызов use cases, SSE chat streaming. Никаких долгих операций (§11). | Горизонтально, ограниченный DB pool на процесс (§11) |
-| `worker` | Celery tasks: стадии 8–12 ingestion (chunking, embeddings, переключение версии), purge, cleanup; позже sync. `plummy.workers`: фабрика приложения, JSON-only, `acks_late`, журнал жизненного цикла, `plummy.system.ping`. Очереди `default`, `embeddings`, `maintenance`; сеть `edge` для вызова embedding-провайдеров через `SafeHttpClient` | Регулируемое число workers и concurrency (§11) |
+| `worker` | Celery tasks: стадии 8–12 ingestion (chunking, embeddings, переключение версии), purge, cleanup; позже sync. `plummy.workers`: фабрика приложения, JSON-only, `acks_late`, журнал жизненного цикла, `plummy.system.ping`. Очереди `default`, `embeddings`, `maintenance`, `connectors`, `models`; сеть `edge` для вызова embedding-провайдеров через `SafeHttpClient` | Регулируемое число workers и concurrency (§11) |
 | `worker-mail` | Исходящая почта ([ADR-028](adr/0028-setup-wizard-and-mail-settings.md) §4): только очередь `mail`, задача `plummy.mail.send` по шаблонам; сеть `edge`, relay через политику сети ADR-007 | Один процесс-пул на инсталляцию |
 | `worker-ingestion` | Стадии 2–7 ingestion (проверки, тип, безопасность файла, storage, parsing через Docling): отдельный образ с Docling и моделями, очередь `ingestion`, concurrency 1, только сеть `data` (без интернета), без key ring и секретов провайдеров; parser — в дочернем процессе с timeout и rlimits, память ограничена `INGESTION_MEMORY_LIMIT` | Горизонтально, по одному документу на процесс |
+| `embedding-service` | Необязательный ([ADR-043](adr/0043-local-bge-m3-embeddings.md)): локальная модель BGE-M3 на ONNX Runtime за внутренним HTTP API, модель — в дочернем процессе. Профиль Compose `local-embeddings`, внутренняя сеть `embeddings`, веса только на чтение; без БД, Redis и секретов | 1 экземпляр |
 | `scheduler` | Celery beat: периодические задачи `maintenance` — cleanup quarantine (1 ч), повторная публикация jobs, не дошедших до брокера (5 мин), sweep удалённых документов для purge (10 мин), sweep чата — зависшие `streaming`-ответы и удалённые диалоги (5 мин). Позже — расписания sync и reconciliation (§7). Только Redis, без storage и секретов | Ровно 1 экземпляр |
 | `postgres` | Основное хранилище, pgvector, full-text search | Вертикально; backup/restore (§8, §11) |
 | `redis` | Брокер Celery, кэш, rate limiting, распределённые locks | 1 |
@@ -99,9 +100,10 @@ API и worker запускаются независимо (§11). Healthcheck и
 
 **Очереди Celery:** `ingestion` (стадии 2–7, parsing — CPU/память), `embeddings` (стадии 8–12: chunking, I/O к
 провайдеру, сохранение), `maintenance` (purge, cleanup, requeue, vector index), `default` (диагностика), `connectors` (синхронизация
-внешних источников — [ADR-020](adr/0020-google-drive-connector.md)). Разделение позволяет ограничивать ресурсы parser-workers
+внешних источников — [ADR-020](adr/0020-google-drive-connector.md)), `models` (скачивание и удаление файлов локальной
+модели — [ADR-043](adr/0043-local-bge-m3-embeddings.md) §4). Разделение позволяет ограничивать ресурсы parser-workers
 отдельно (§8 п.6). Очереди обслуживают три сервиса: `worker-ingestion` (`ingestion`, без исходящего интернета),
-`worker-mail` (`mail`) и `worker` (`default`, `embeddings`, `maintenance`, `connectors`) — [DEPLOYMENT.md §2](DEPLOYMENT.md). Одноразовый сервис
+`worker-mail` (`mail`) и `worker` (`default`, `embeddings`, `maintenance`, `connectors`, `models`) — [DEPLOYMENT.md §2](DEPLOYMENT.md). Одноразовый сервис
 `migrate` выполняет миграции и генерацию bootstrap token (ADR-006).
 
 ## 5. Слои и правило зависимостей (§3)

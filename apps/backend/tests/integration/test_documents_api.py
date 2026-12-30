@@ -31,6 +31,7 @@ from plummy.application.ingestion.parsing import EXTRACTION_REVISIONS, ParseErro
 from plummy.application.ingestion.pipeline import RunOutcome
 from plummy.application.knowledge.embedding_migrations import AdvanceEmbeddingMigration
 from plummy.application.knowledge.profiles import DeleteProfileVectors
+from plummy.application.local_models.operation import ResendModelOperation
 from plummy.application.notifications import Notifier
 from plummy.application.sources.sync import ScheduleSyncs
 from plummy.application.storage import StorageArea, StorageKey
@@ -39,6 +40,7 @@ from plummy.application.usage.limits import CheckUsageLimits
 from plummy.application.usage.prices import ResendRecalculations, RunRecalculation
 from plummy.composition import MaintenanceServices
 from plummy.domain.file_types import DocumentFormat
+from plummy.domain.local_models import BGE_M3
 from plummy.infrastructure.clock import SystemClock
 from plummy.infrastructure.db.engine import create_engine, create_session_factory
 from plummy.infrastructure.db.unit_of_work import SqlAlchemyUnitOfWorkFactory
@@ -103,6 +105,7 @@ async def maintenance(env: Env) -> AsyncIterator[MaintenanceServices]:
             prune_versions=PruneDocumentVersions(uow, env.storage, clock),
             embedding_migrations=AdvanceEmbeddingMigration(uow, jobs, clock),
             delete_vectors=DeleteProfileVectors(uow, PgVectorIndexManager(engine)),
+            resend_model_operation=ResendModelOperation(uow, jobs, clock, BGE_M3),
             usage_rollups=SqlUsageRollups(sessions, clock),
             usage_recalculate=RunRecalculation(uow, SqlUsageCosts(sessions, clock), clock),
             usage_resend=ResendRecalculations(uow, jobs, clock),

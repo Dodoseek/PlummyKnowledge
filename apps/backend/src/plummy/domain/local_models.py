@@ -7,8 +7,10 @@ from a request. A new revision is a new entry here, with its own directory and i
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
 from enum import StrEnum
 from typing import Final
+from uuid import UUID
 
 
 class InstallationStatus(StrEnum):
@@ -20,6 +22,18 @@ class InstallationStatus(StrEnum):
     INSTALLED = "installed"
     DELETING = "deleting"
     ERROR = "error"
+
+
+WORKING: Final = frozenset(
+    {InstallationStatus.DOWNLOADING, InstallationStatus.VERIFYING, InstallationStatus.DELETING}
+)
+"""A background operation is under way."""
+
+
+class InstallStage(StrEnum):
+    DOWNLOAD = "download"
+    CHECKSUM = "checksum"
+    TRIAL = "trial"  # the inference service loads the model and embeds a text
 
 
 class RuntimeStatus(StrEnum):
@@ -48,6 +62,7 @@ class LocalModelSpec:
     files: tuple[ModelFile, ...]
     dimensions: int
     max_tokens: int
+    hub: str = "https://huggingface.co"
 
     @property
     def size(self) -> int:
@@ -94,7 +109,76 @@ BGE_M3: Final = LocalModelSpec(
 DEFAULT_BATCH_SIZE: Final = 8
 MAX_BATCH_SIZE: Final = 64
 DEFAULT_MAX_TOKENS: Final = 1024  # the chunks of the index are up to 512 tokens (ARCHITECTURE.md §8.4)
-MIN_MAX_TOKENS: Final = 128
+MIN_MAX_TOKENS: Final = 512  # less would cut the chunks without a word
 DEFAULT_AUTO_UNLOAD_SECONDS: Final = 600  # 0 turns it off
 MIN_AUTO_UNLOAD_SECONDS: Final = 30
 MAX_AUTO_UNLOAD_SECONDS: Final = 7 * 24 * 3600
+
+
+@dataclass(slots=True)
+class LocalModel:
+    """A row of ``local_models``: what is known about the files, and the settings of the inference."""
+
+    key: str
+    status: InstallationStatus
+    stage: InstallStage | None
+    revision: str | None
+    downloaded_bytes: int
+    error_code: str | None
+    operation_id: UUID | None  # of the background operation; a cancel or a deletion replaces it
+    lease_id: UUID | None  # of the worker run that is doing it
+    lease_expires_at: datetime | None
+    requested_by: UUID | None
+    installed_at: datetime | None
+    batch_size: int
+    max_tokens: int
+    auto_unload_seconds: int
+    updated_at: datetime
+
+    def begin(self, status: InstallationStatus, operation_id: UUID, *, by: UUID | None) -> None:
+        self.status, self.operation_id, self.requested_by = status, operation_id, by
+        self.stage = InstallStage.DOWNLOAD if status is InstallationStatus.DOWNLOADING else None
+        self.error_code = self.installed_at = None
+        if status is InstallationStatus.DOWNLOADING:
+            self.downloaded_bytes = 0
+
+    def end(self, status: InstallationStatus, *, error_code: str | None = None) -> None:
+        self.status, self.error_code = status, error_code
+        self.stage = self.operation_id = self.lease_id = self.lease_expires_at = None
+        if status is not InstallationStatus.INSTALLED:
+            self.installed_at, self.downloaded_bytes = None, 0
+        if status is InstallationStatus.NOT_DOWNLOADED:
+            self.revision = None
+
+
+@dataclass(frozen=True, slots=True)
+class ModelUsage:
+    """What needs the files of the model: profiles are matched by its ``model_id``."""
+
+    is_default: bool  # new knowledge bases get it
+    knowledge_base_ids: tuple[UUID, ...]
+    migrating: bool  # a running migration builds its vectors
+
+    @property
+    def in_use(self) -> bool:
+        return self.is_default or self.migrating or bool(self.knowledge_base_ids)
+
+
+class InvalidModelSettingError(ValueError):
+    def __init__(self, field: str, message: str) -> None:
+        super().__init__(message)
+        self.field = field
+
+
+def check_model_settings(
+    spec: LocalModelSpec, *, batch_size: int, max_tokens: int, auto_unload_seconds: int
+) -> None:
+    if not 1 <= batch_size <= MAX_BATCH_SIZE:
+        raise InvalidModelSettingError("batch_size", f"Must be 1 to {MAX_BATCH_SIZE}.")
+    if not MIN_MAX_TOKENS <= max_tokens <= spec.max_tokens:
+        raise InvalidModelSettingError("max_tokens", f"Must be {MIN_MAX_TOKENS} to {spec.max_tokens}.")
+    if auto_unload_seconds and not MIN_AUTO_UNLOAD_SECONDS <= auto_unload_seconds <= MAX_AUTO_UNLOAD_SECONDS:
+        raise InvalidModelSettingError(
+            "auto_unload_seconds",
+            f"Must be 0 (never) or {MIN_AUTO_UNLOAD_SECONDS} to {MAX_AUTO_UNLOAD_SECONDS} seconds.",
+        )

@@ -58,6 +58,7 @@ from plummy.application.ports import (
     InstanceStateRepository,
     JobQuery,
     KnowledgeBaseRepository,
+    LocalModelRepository,
     MailSettingsRepository,
     MessageRepository,
     ModelConfigRepository,
@@ -139,6 +140,7 @@ from plummy.infrastructure.db.chat import (
     SqlMessageRepository,
 )
 from plummy.infrastructure.db.embedding_migrations import SqlEmbeddingMigrationRepository
+from plummy.infrastructure.db.local_models import SqlLocalModelRepository
 from plummy.infrastructure.db.models import (
     ActivationTokenModel,
     AIProviderModel,
@@ -3061,6 +3063,7 @@ class SqlAlchemyUnitOfWork:
     models: ModelConfigRepository
     embedding_profiles: EmbeddingProfileRepository
     embedding_migrations: EmbeddingMigrationRepository
+    local_models: LocalModelRepository
     knowledge_bases: KnowledgeBaseRepository
     assistants: AssistantRepository
     conversations: ConversationRepository
@@ -3102,6 +3105,7 @@ class SqlAlchemyUnitOfWork:
         self.models = SqlModelConfigRepository(session)
         self.embedding_profiles = SqlEmbeddingProfileRepository(session)
         self.embedding_migrations = SqlEmbeddingMigrationRepository(session)
+        self.local_models = SqlLocalModelRepository(session)
         self.knowledge_bases = SqlKnowledgeBaseRepository(session)
         self.assistants = SqlAssistantRepository(session)
         self.conversations = SqlConversationRepository(session)

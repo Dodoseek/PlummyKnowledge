@@ -91,7 +91,12 @@ def _cleanup_quarantine(task: Any) -> int:
 
 
 def _requeue_jobs(task: Any) -> int:
-    return _retrying(task, lambda: _maintenance(lambda s: s.requeue.execute()), countdown=60)
+    return _retrying(task, lambda: _maintenance(_lost_work), countdown=60)
+
+
+async def _lost_work(services: MaintenanceServices) -> int:
+    resent = await services.resend_model_operation.execute()  # ADR-043 §4
+    return await services.requeue.execute() + int(resent)
 
 
 def _sweep_deleted(task: Any) -> int:

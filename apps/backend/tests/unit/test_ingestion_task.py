@@ -25,6 +25,8 @@ from plummy.workers.app import (
     MAIL_QUEUE,
     MAIL_TASK,
     MAINTENANCE_QUEUE,
+    MODEL_OPERATION_TASK,
+    MODELS_QUEUE,
     PASSWORD_RESET_MAIL_TASK,
     PRUNE_VERSIONS_TASK,
     PURGE_TASK,
@@ -125,6 +127,7 @@ def test_tasks_are_routed_to_their_queues() -> None:
         BILLING_SCHEDULE_TASK: {"queue": MAINTENANCE_QUEUE},
         CHECK_UPDATES_TASK: {"queue": MAINTENANCE_QUEUE},  # the worker with egress (ADR-041 §7)
         BILLING_SYNC_TASK: {"queue": CONNECTORS_QUEUE},  # the admin key and the network (ADR-031 §6)
+        MODEL_OPERATION_TASK: {"queue": MODELS_QUEUE},  # long downloads (ADR-043 §4)
         SYNC_TASK: {"queue": CONNECTORS_QUEUE},  # the worker with network and secrets (ADR-020 §8)
         MAIL_TASK: {"queue": MAIL_QUEUE},  # worker-mail, the SMTP relay (ADR-028 §4)
         PASSWORD_RESET_MAIL_TASK: {"queue": MAIL_QUEUE},  # messages queued before 1.2

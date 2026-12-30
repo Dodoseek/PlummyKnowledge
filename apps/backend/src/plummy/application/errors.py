@@ -5,6 +5,8 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from uuid import UUID
 
+from plummy.domain.local_models import ModelUsage
+
 
 class ApplicationError(Exception):
     """Base class. ``code`` is the stable machine-readable code; messages never contain secrets."""
@@ -301,6 +303,69 @@ class EmbeddingMigrationGroupError(ConflictError):
             "missing_knowledge_base_ids": [str(item) for item in self.missing],
             "assistant_ids": [str(item) for item in self.assistants],
         }
+
+
+class LocalModelNotInstalledError(ConflictError):
+    """The local embedding model has to be downloaded first."""
+
+    code = "local_model_not_installed"
+
+
+class LocalModelInUseError(ConflictError):
+    """Knowledge bases search with the local model, or new ones would: its files are needed."""
+
+    code = "local_model_in_use"
+
+    def __init__(self, usage: ModelUsage) -> None:
+        super().__init__()
+        self.usage = usage
+
+    def extensions(self) -> dict[str, str | list[str]]:
+        return {"knowledge_base_ids": [str(item) for item in self.usage.knowledge_base_ids]}
+
+
+class LocalModelBusyError(ConflictError):
+    """The local model is working on requests. Try again when they are done."""
+
+    code = "local_model_busy"
+
+
+class LocalModelOperationRunningError(ConflictError):
+    """The local model is being installed or deleted."""
+
+    code = "local_model_operation_running"
+
+
+class SettingManagedByServerError(ConflictError):
+    """The server configuration sets this value; it cannot be changed here."""
+
+    code = "setting_managed_by_server"
+
+    def __init__(self, variable: str) -> None:
+        super().__init__()
+        self.variable = variable
+
+    def extensions(self) -> dict[str, str | list[str]]:
+        return {"variable": self.variable}
+
+
+class EmbeddingServiceUnavailableError(ServiceUnavailableError):
+    """The service that runs the local model does not answer; it is started with its Compose profile."""
+
+    code = "embedding_service_unavailable"
+
+
+class LocalModelRuntimeError(ServiceUnavailableError):
+    """The local model could not be loaded or stopped; ``reason`` is a fixed code."""
+
+    code = "local_model_runtime_failed"
+
+    def __init__(self, reason: str) -> None:
+        super().__init__()
+        self.reason = reason
+
+    def extensions(self) -> dict[str, str | list[str]]:
+        return {"reason": self.reason}
 
 
 class KnowledgeBaseNameTakenError(ConflictError):
