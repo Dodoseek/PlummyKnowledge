@@ -18,7 +18,7 @@ from plummy.application.ports import (
     RateLimiterUnavailableError,
     UnitOfWorkFactory,
 )
-from plummy.domain.documents import IngestionJob, JobStage
+from plummy.domain.documents import IngestionJob, JobKind, JobStage
 
 logger = logging.getLogger(__name__)
 
@@ -33,7 +33,7 @@ EXPENSIVE_PER_HOUR: Final = Limit("expensive:instance:1h", 10, 60 * 60)
 async def publish(uow: UnitOfWorkFactory, queue: JobQueue, job: IngestionJob) -> bool:
     """Send the job to the queue of its phase; ``False`` if the broker is unavailable (the sweep retries)."""
     try:
-        if job.stage in INDEX_STAGES:
+        if job.stage in INDEX_STAGES or job.kind is JobKind.EMBED:
             task_id = await queue.enqueue_indexing(job.id)
         else:
             task_id = await queue.enqueue_ingestion(job.id)

@@ -97,6 +97,19 @@ from plummy.application.jobs.use_cases import (
     ListSyncJobs,
     RetryJob,
 )
+from plummy.application.knowledge.embedding_migrations import (
+    AdvanceEmbeddingMigration,
+    CancelEmbeddingMigration,
+    GetEmbeddingMigration,
+    ListEmbeddingMigrations,
+    RetryEmbeddingMigration,
+    StartEmbeddingMigration,
+)
+from plummy.application.knowledge.profiles import (
+    DeleteProfileVectors,
+    GetProfileVectors,
+    RequestVectorDeletion,
+)
 from plummy.application.knowledge.use_cases import (
     CreateKnowledgeBase,
     DeleteKnowledgeBase,
@@ -382,6 +395,19 @@ class EmbeddingProfileServices:
     create: CreateEmbeddingProfile
     update: UpdateEmbeddingProfile
     test: TestEmbeddingProfile
+    vectors: GetProfileVectors
+    delete_vectors: RequestVectorDeletion
+
+
+@dataclass(frozen=True, slots=True)
+class EmbeddingMigrationServices:
+    """Moving knowledge bases to another embedding profile (ADR-042)."""
+
+    start: StartEmbeddingMigration
+    list: ListEmbeddingMigrations
+    get: GetEmbeddingMigration
+    retry: RetryEmbeddingMigration
+    cancel: CancelEmbeddingMigration
 
 
 @dataclass(frozen=True, slots=True)
@@ -397,6 +423,7 @@ class KnowledgeServices:
     replace_access: ReplaceKnowledgeBaseAccess
     retrieve: RetrieveChunks
     search: SearchKnowledgeBase
+    migrations: EmbeddingMigrationServices
 
 
 @dataclass(frozen=True, slots=True)
@@ -813,6 +840,8 @@ class MaintenanceServices:
     sweep_chat: SweepChat
     schedule_syncs: ScheduleSyncs
     prune_versions: PruneDocumentVersions
+    embedding_migrations: AdvanceEmbeddingMigration
+    delete_vectors: DeleteProfileVectors
     usage_rollups: SqlUsageRollups
     usage_recalculate: RunRecalculation
     usage_resend: ResendRecalculations
@@ -838,6 +867,8 @@ async def maintenance_runner(settings: Settings) -> AsyncIterator[MaintenanceSer
             sweep_chat=SweepChat(uow, clock, timeout_seconds=settings.chat_generation_timeout_seconds),
             schedule_syncs=ScheduleSyncs(uow, jobs, clock),
             prune_versions=PruneDocumentVersions(uow, storage, clock),
+            embedding_migrations=AdvanceEmbeddingMigration(uow, jobs, clock),
+            delete_vectors=DeleteProfileVectors(uow, PgVectorIndexManager(engine)),
             usage_rollups=SqlUsageRollups(session_factory, clock),
             usage_recalculate=RunRecalculation(uow, SqlUsageCosts(session_factory, clock), clock),
             usage_resend=ResendRecalculations(uow, jobs, clock),
@@ -1324,6 +1355,8 @@ def build_resources(
             create=CreateEmbeddingProfile(uow, clock),
             update=UpdateEmbeddingProfile(uow, clock),
             test=TestEmbeddingProfile(uow, clock, vault, gateway, limiter, usage),
+            vectors=GetProfileVectors(uow),
+            delete_vectors=RequestVectorDeletion(uow, jobs),
         ),
         roles=ListRoles(uow),
         permissions=ListPermissions(uow),
@@ -1363,6 +1396,13 @@ def build_resources(
             replace_access=ReplaceKnowledgeBaseAccess(uow, clock),
             retrieve=retrieve,
             search=SearchKnowledgeBase(uow, retrieve, limiter),
+            migrations=EmbeddingMigrationServices(
+                start=StartEmbeddingMigration(uow, jobs, limiter, clock),
+                list=ListEmbeddingMigrations(uow),
+                get=GetEmbeddingMigration(uow),
+                retry=RetryEmbeddingMigration(uow, jobs, limiter),
+                cancel=CancelEmbeddingMigration(uow, clock),
+            ),
         ),
         assistants=AssistantServices(
             list=ListAssistants(uow),

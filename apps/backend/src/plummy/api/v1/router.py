@@ -10,6 +10,7 @@ from plummy.api.v1.connectors.router import router as connectors_router
 from plummy.api.v1.conversations.router import router as conversations_router
 from plummy.api.v1.data_sources.router import router as data_sources_router
 from plummy.api.v1.documents.router import router as documents_router
+from plummy.api.v1.embedding_migrations.router import router as embedding_migrations_router
 from plummy.api.v1.embedding_profiles.router import router as embedding_profiles_router
 from plummy.api.v1.groups.router import router as groups_router
 from plummy.api.v1.health.router import router as health_router
@@ -38,6 +39,7 @@ router.include_router(groups_router)
 router.include_router(roles_router)
 router.include_router(providers_router)
 router.include_router(embedding_profiles_router)
+router.include_router(embedding_migrations_router)
 router.include_router(knowledge_bases_router)
 router.include_router(documents_router)
 router.include_router(data_sources_router)

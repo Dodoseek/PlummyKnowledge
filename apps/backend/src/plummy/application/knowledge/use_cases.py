@@ -17,6 +17,7 @@ from uuid import UUID
 from plummy.application.audit import by_user
 from plummy.application.errors import InvalidInputError, KnowledgeBaseNameTakenError, NotFoundError
 from plummy.application.knowledge.access import KB_NOT_FOUND, effective_access, require_kb_access
+from plummy.application.knowledge.profiles import require_usable_profile
 from plummy.application.pagination import Page, PageRequest
 from plummy.application.ports import (
     Clock,
@@ -32,7 +33,6 @@ from plummy.application.security import ClientInfo, SecurityContext
 from plummy.application.sources.ports import SourceProviders
 from plummy.application.sources.use_cases import drop_credentials, revoke_token
 from plummy.core.ids import new_id
-from plummy.domain.ai import MAX_DIMENSIONS, EmbeddingProfileStatus
 from plummy.domain.audit import AuditAction, AuditEntry
 from plummy.domain.documents import DeletionReason
 from plummy.domain.identity import Permission
@@ -141,28 +141,7 @@ class CreateKnowledgeBase:
             updated_at=now,
         )
         async with self._uow() as uow:
-            profile = await uow.embedding_profiles.get(data.embedding_profile_id)
-            if profile is None:
-                raise InvalidInputError(
-                    PROFILE_FIELD, "unknown_embedding_profile", "The embedding profile does not exist."
-                )
-            if profile.status is not EmbeddingProfileStatus.ACTIVE:
-                raise InvalidInputError(
-                    PROFILE_FIELD, "embedding_profile_not_active", "The embedding profile is not active."
-                )
-            if profile.dimensions > MAX_DIMENSIONS:
-                # Profiles created before ADR-017 may be larger than an HNSW index allows.
-                raise InvalidInputError(
-                    PROFILE_FIELD,
-                    "dimensions_not_indexable",
-                    f"Vectors of more than {MAX_DIMENSIONS} dimensions cannot be indexed.",
-                )
-            if await uow.providers.get(profile.provider_id) is None:
-                raise InvalidInputError(
-                    PROFILE_FIELD,
-                    "provider_unavailable",
-                    "The provider of the embedding profile was deleted.",
-                )
+            profile = await require_usable_profile(uow, data.embedding_profile_id, PROFILE_FIELD)
             if await uow.knowledge_bases.get_by_name(name) is not None:
                 raise KnowledgeBaseNameTakenError(NAME_TAKEN)
             try:
@@ -212,8 +191,8 @@ class KnowledgeBaseChanges:
 
 
 class UpdateKnowledgeBase:
-    """Name and description. A different embedding profile would need every document embedded again: until
-    that reindex exists the profile is fixed (``422 embedding_profile_change_not_supported``)."""
+    """Name and description. Another embedding profile needs every document embedded again: that is a
+    migration (ADR-042), here it answers ``422 embedding_profile_change_not_supported``."""
 
     def __init__(self, uow: UnitOfWorkFactory, clock: Clock) -> None:
         self._uow, self._clock = uow, clock
@@ -232,7 +211,7 @@ class UpdateKnowledgeBase:
                 raise InvalidInputError(
                     PROFILE_FIELD,
                     "embedding_profile_change_not_supported",
-                    "The embedding profile of a knowledge base cannot be changed yet.",
+                    "Move the knowledge base to another embedding profile with an embedding migration.",
                 )
             changed: list[str] = []
             if name is not None and name != kb.name:

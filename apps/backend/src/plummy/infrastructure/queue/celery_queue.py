@@ -16,6 +16,8 @@ from plummy.workers.app import (
     BILLING_SYNC_TASK,
     CONNECTORS_QUEUE,
     DEFAULT_NAMESPACE,
+    DELETE_VECTORS_TASK,
+    EMBEDDING_MIGRATION_TASK,
     EMBEDDINGS_QUEUE,
     INDEXING_TASK,
     INGESTION_QUEUE,
@@ -44,6 +46,12 @@ class CeleryJobQueue:
 
     async def enqueue_vector_index(self, profile_id: UUID) -> str:
         return await self._send(VECTOR_INDEX_TASK, profile_id, MAINTENANCE_QUEUE)
+
+    async def enqueue_embedding_migration(self, migration_id: UUID) -> str:
+        return await self._send(EMBEDDING_MIGRATION_TASK, migration_id, MAINTENANCE_QUEUE)
+
+    async def enqueue_vector_deletion(self, profile_id: UUID) -> str:
+        return await self._send(DELETE_VECTORS_TASK, profile_id, MAINTENANCE_QUEUE)
 
     async def enqueue_purge(self, document_id: UUID) -> str:
         return await self._send(PURGE_TASK, document_id, MAINTENANCE_QUEUE)

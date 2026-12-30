@@ -26,6 +26,7 @@ from plummy.domain.documents import (
     IngestionJob,
     JobStatus,
 )
+from plummy.domain.embedding_migrations import EmbeddingMigration, EmbeddingMigrationStatus, MigrationProgress
 from plummy.domain.identity import (
     AuthMethod,
     Group,
@@ -709,6 +710,20 @@ class EmbeddingProfileRepository(Protocol):
 
     async def count_for_provider(self, provider_id: UUID) -> int: ...
 
+    async def lock(self, profile_id: UUID) -> bool:
+        """Locks the row: nothing starts using the profile until the transaction ends. ``False``: missing."""
+        ...
+
+    async def vectors(self, profile_id: UUID) -> ProfileVectors: ...
+
+    async def in_use(self, profile_id: UUID) -> bool:
+        """:attr:`ProfileVectors.in_use` without counting the vectors."""
+        ...
+
+    async def delete_vectors(self, profile_id: UUID, *, limit: int) -> int:
+        """Deletes up to ``limit`` vectors of the profile; how many."""
+        ...
+
 
 @dataclass(frozen=True, slots=True)
 class IndexingStats:
@@ -764,7 +779,11 @@ class KnowledgeBaseRepository(Protocol):
 
     async def indexing_stats(self, kb_ids: list[UUID]) -> dict[UUID, IndexingStats]: ...
 
-    async def linked_to_source(self, source_id: UUID) -> list[KnowledgeBase]:
+    async def lock_shared(self, kb_ids: Sequence[UUID]) -> None:
+        """Keeps the embedding profile of these knowledge bases unchanged until the transaction ends."""
+        ...
+
+    async def linked_to_source(self, source_id: UUID, *, lock: bool = False) -> list[KnowledgeBase]:
         """Live knowledge bases that include the document source."""
         ...
 
@@ -1313,6 +1332,84 @@ class VectorIndexManager(Protocol):
     async def drop(self, profile_id: UUID) -> bool: ...
 
 
+class EmbeddingMigrationRepository(Protocol):
+    """Moves of knowledge bases to another embedding profile (ADR-042). "Live documents" are the current
+    ``ready`` versions of non-deleted documents in the sources of the migration's live knowledge bases:
+    exactly what retrieval searches."""
+
+    async def add(self, migration: EmbeddingMigration) -> None:
+        """Raises :class:`UniqueViolationError` when a knowledge base is in a running migration."""
+        ...
+
+    async def get(self, migration_id: UUID) -> EmbeddingMigration | None: ...
+
+    async def get_for_update(self, migration_id: UUID) -> EmbeddingMigration | None: ...
+
+    async def finish(self, migration: EmbeddingMigration) -> None:
+        """Writes the final status; the knowledge bases may join another migration."""
+        ...
+
+    async def page(
+        self, page: PageRequest, *, status: EmbeddingMigrationStatus | None = None
+    ) -> Page[EmbeddingMigration]: ...
+
+    async def running(self) -> list[UUID]: ...
+
+    async def running_for(self, kb_ids: Sequence[UUID]) -> list[EmbeddingMigration]:
+        """Running migrations that include any of the knowledge bases."""
+        ...
+
+    async def progress(self, migration: EmbeddingMigration, *, limit: int) -> MigrationProgress:
+        """``limit``: how many blocked documents to name."""
+        ...
+
+    async def documents_to_embed(
+        self, migration: EmbeddingMigration, *, limit: int
+    ) -> list[tuple[UUID, UUID]]:
+        """``(document, version)`` of live documents that lack vectors of the target profile, have no queued
+        or running job and were not refused in this migration."""
+        ...
+
+    async def incomplete(self, migration: EmbeddingMigration) -> bool:
+        """Whether any chunk of a live document lacks a vector of the target profile."""
+        ...
+
+    async def unfinished_jobs(self, migration_id: UUID) -> int: ...
+
+    async def cancel_jobs(self, migration_id: UUID, code: str, *, at: datetime) -> int: ...
+
+    async def forget_refused(self, migration_id: UUID) -> int:
+        """The documents of failed, dead and cancelled jobs count as not tried; how many jobs."""
+        ...
+
+    async def assistants_of(self, kb_ids: Sequence[UUID]) -> dict[UUID, tuple[UUID, ...]]:
+        """Live assistants that search any of the knowledge bases, with all their live knowledge bases."""
+        ...
+
+    async def longest_chunk(self, kb_ids: Sequence[UUID]) -> int:
+        """Tokens of the longest chunk in the live documents of the knowledge bases; 0 without documents."""
+        ...
+
+    async def switch(
+        self, migration: EmbeddingMigration, assistant_ids: Sequence[UUID], *, at: datetime
+    ) -> None:
+        """The knowledge bases and the assistants use the target profile from the commit on."""
+        ...
+
+
+@dataclass(frozen=True, slots=True)
+class ProfileVectors:
+    """What is stored for an embedding profile, and what still needs it."""
+
+    vectors: int
+    knowledge_bases: int  # live ones that search with this profile
+    migrations: int  # running ones that build its vectors
+
+    @property
+    def in_use(self) -> bool:
+        return self.knowledge_bases > 0 or self.migrations > 0
+
+
 class IngestionJobRepository(Protocol):
     async def add(self, job: IngestionJob) -> None:
         """Raises :class:`UniqueViolationError` for a taken idempotency key."""
@@ -1424,6 +1521,14 @@ class JobQueue(Protocol):
         """``ensure_vector_index`` on the ``maintenance`` queue (ADR-017 §2)."""
         ...
 
+    async def enqueue_embedding_migration(self, migration_id: UUID) -> str:
+        """``advance_embedding_migration`` on the ``maintenance`` queue (ADR-042)."""
+        ...
+
+    async def enqueue_vector_deletion(self, profile_id: UUID) -> str:
+        """``delete_profile_vectors`` on the ``maintenance`` queue: an unused profile's vectors (ADR-042)."""
+        ...
+
     async def enqueue_purge(self, document_id: UUID) -> str:
         """``purge_document`` on the ``maintenance`` queue: derived data and files of a deleted document."""
         ...
@@ -1468,6 +1573,7 @@ class UnitOfWork(Protocol):
     providers: ProviderRepository
     models: ModelConfigRepository
     embedding_profiles: EmbeddingProfileRepository
+    embedding_migrations: EmbeddingMigrationRepository
     knowledge_bases: KnowledgeBaseRepository
     assistants: AssistantRepository
     conversations: ConversationRepository

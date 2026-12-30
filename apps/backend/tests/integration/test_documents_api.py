@@ -29,6 +29,8 @@ from plummy.application.ingestion.maintenance import (
 )
 from plummy.application.ingestion.parsing import EXTRACTION_REVISIONS, ParseError
 from plummy.application.ingestion.pipeline import RunOutcome
+from plummy.application.knowledge.embedding_migrations import AdvanceEmbeddingMigration
+from plummy.application.knowledge.profiles import DeleteProfileVectors
 from plummy.application.notifications import Notifier
 from plummy.application.sources.sync import ScheduleSyncs
 from plummy.application.storage import StorageArea, StorageKey
@@ -42,6 +44,7 @@ from plummy.infrastructure.db.engine import create_engine, create_session_factor
 from plummy.infrastructure.db.unit_of_work import SqlAlchemyUnitOfWorkFactory
 from plummy.infrastructure.db.usage import SqlUsageCosts, SqlUsageRollups
 from plummy.infrastructure.db.usage_stats import SqlUsageStats
+from plummy.infrastructure.db.vector_index import PgVectorIndexManager
 from plummy.workers.app import (
     EMBEDDINGS_QUEUE,
     INDEXING_TASK,
@@ -98,6 +101,8 @@ async def maintenance(env: Env) -> AsyncIterator[MaintenanceServices]:
             sweep_chat=SweepChat(uow, clock, timeout_seconds=120),
             schedule_syncs=ScheduleSyncs(uow, jobs, clock),
             prune_versions=PruneDocumentVersions(uow, env.storage, clock),
+            embedding_migrations=AdvanceEmbeddingMigration(uow, jobs, clock),
+            delete_vectors=DeleteProfileVectors(uow, PgVectorIndexManager(engine)),
             usage_rollups=SqlUsageRollups(sessions, clock),
             usage_recalculate=RunRecalculation(uow, SqlUsageCosts(sessions, clock), clock),
             usage_resend=ResendRecalculations(uow, jobs, clock),

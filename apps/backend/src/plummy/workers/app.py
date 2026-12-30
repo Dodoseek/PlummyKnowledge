@@ -31,6 +31,8 @@ INGESTION_TASK = "plummy.ingestion.run_job"  # stages 2-7, worker-ingestion (no 
 INDEXING_TASK = "plummy.ingestion.index_job"  # stages 8-12, worker with egress to embedding providers
 VECTOR_INDEX_TASK = "plummy.maintenance.ensure_vector_index"
 PURGE_TASK = "plummy.maintenance.purge_document"
+EMBEDDING_MIGRATION_TASK = "plummy.maintenance.advance_embedding_migration"  # ADR-042
+DELETE_VECTORS_TASK = "plummy.maintenance.delete_profile_vectors"  # ADR-042 §4
 SYNC_TASK = "plummy.connectors.sync"
 BILLING_SYNC_TASK = "plummy.connectors.billing_sync"  # ADR-031 §6: network and the admin key
 MAIL_TASK = "plummy.mail.send"  # every outgoing message, by template (ADR-028 §4)
@@ -46,10 +48,14 @@ PRUNE_VERSIONS_TASK = "plummy.maintenance.prune_document_versions"
 USAGE_ROLLUP_TASK = "plummy.maintenance.usage_rollup"  # ADR-031 §3
 USAGE_RECALCULATE_TASK = "plummy.maintenance.usage_recalculate"  # ADR-031 §4
 BILLING_SCHEDULE_TASK = "plummy.maintenance.billing_schedule"  # ADR-031 §6: one sync per provider
+EMBEDDING_MIGRATIONS_TASK = "plummy.maintenance.embedding_migrations"  # ADR-042: all that are running
 CHECK_UPDATES_TASK = "plummy.maintenance.check_updates"  # ADR-041 §7: the worker has the egress network
 MAINTENANCE_TASKS = (
     VECTOR_INDEX_TASK,
     PURGE_TASK,
+    EMBEDDING_MIGRATION_TASK,
+    EMBEDDING_MIGRATIONS_TASK,
+    DELETE_VECTORS_TASK,
     CLEANUP_QUARANTINE_TASK,
     REQUEUE_JOBS_TASK,
     SWEEP_DELETED_TASK,
@@ -68,6 +74,7 @@ BEAT_SCHEDULE = (
     (SWEEP_DELETED_TASK, 10 * 60),
     (SWEEP_CHAT_TASK, 5 * 60),
     (SCHEDULE_SYNCS_TASK, 60),
+    (EMBEDDING_MIGRATIONS_TASK, 60),
     (PRUNE_VERSIONS_TASK, 60 * 60),
     (USAGE_ROLLUP_TASK, 5 * 60),
     (BILLING_SCHEDULE_TASK, 60 * 60),

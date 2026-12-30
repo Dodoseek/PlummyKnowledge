@@ -15,6 +15,9 @@ from plummy.workers.app import (
     CHECK_UPDATES_TASK,
     CLEANUP_QUARANTINE_TASK,
     CONNECTORS_QUEUE,
+    DELETE_VECTORS_TASK,
+    EMBEDDING_MIGRATION_TASK,
+    EMBEDDING_MIGRATIONS_TASK,
     EMBEDDINGS_QUEUE,
     INDEXING_TASK,
     INGESTION_QUEUE,
@@ -108,6 +111,9 @@ def test_tasks_are_routed_to_their_queues() -> None:
         INDEXING_TASK: {"queue": EMBEDDINGS_QUEUE},  # the worker with egress to providers
         VECTOR_INDEX_TASK: {"queue": MAINTENANCE_QUEUE},
         PURGE_TASK: {"queue": MAINTENANCE_QUEUE},
+        EMBEDDING_MIGRATION_TASK: {"queue": MAINTENANCE_QUEUE},  # ADR-042: starts jobs, embeds nothing itself
+        EMBEDDING_MIGRATIONS_TASK: {"queue": MAINTENANCE_QUEUE},
+        DELETE_VECTORS_TASK: {"queue": MAINTENANCE_QUEUE},
         CLEANUP_QUARANTINE_TASK: {"queue": MAINTENANCE_QUEUE},
         REQUEUE_JOBS_TASK: {"queue": MAINTENANCE_QUEUE},
         SWEEP_DELETED_TASK: {"queue": MAINTENANCE_QUEUE},
@@ -134,6 +140,7 @@ def test_beat_sends_only_maintenance_tasks_that_expire() -> None:
         SWEEP_DELETED_TASK,
         SWEEP_CHAT_TASK,
         SCHEDULE_SYNCS_TASK,
+        EMBEDDING_MIGRATIONS_TASK,
         PRUNE_VERSIONS_TASK,
         USAGE_ROLLUP_TASK,
         BILLING_SCHEDULE_TASK,

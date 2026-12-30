@@ -52,6 +52,7 @@ class JobKind(StrEnum):
     REINDEX = "reindex"
     DELETE = "delete"
     PURGE = "purge"
+    EMBED = "embed"  # vectors of another embedding profile for an indexed version (ADR-042)
 
 
 class JobStatus(StrEnum):

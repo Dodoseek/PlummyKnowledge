@@ -1050,12 +1050,74 @@ class EmbeddingModel(Base):
     created_at: Mapped[datetime] = _ts(nullable=False, default_now=True)
 
 
+class EmbeddingMigrationModel(Base):
+    """Moves of knowledge bases to another embedding profile (DATABASE_SCHEMA.md §5.12, ADR-042)."""
+
+    __tablename__ = "embedding_migrations"
+    __table_args__ = (
+        CheckConstraint("status IN ('running', 'completed', 'failed', 'cancelled')", name="status"),
+        CheckConstraint("(status = 'running') = (finished_at IS NULL)", name="finished_at"),
+        CheckConstraint(f"error_code IS NULL OR error_code {_ERROR_CODE_CHECK}", name="error_code_format"),
+        Index("ix_embedding_migrations_created_at_id", "created_at", "id"),
+    )
+
+    id: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), primary_key=True)
+    target_config_id: Mapped[UUID] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey(
+            "embedding_provider_configs.id",
+            name="fk_embedding_migrations_target_config_id",
+            ondelete="RESTRICT",
+        ),
+        nullable=False,
+    )
+    status: Mapped[str] = mapped_column(Text(), nullable=False, server_default=text("'running'"))
+    error_code: Mapped[str | None] = mapped_column(Text(), nullable=True)
+    requested_by: Mapped[UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = _ts(nullable=False, default_now=True)
+    updated_at: Mapped[datetime] = _ts(nullable=False, default_now=True)
+    finished_at: Mapped[datetime | None] = _ts()
+
+
+class EmbeddingMigrationItemModel(Base):
+    """Knowledge bases of a migration; ``active`` while it runs: one running migration per knowledge base."""
+
+    __tablename__ = "embedding_migration_items"
+    __table_args__ = (
+        Index(
+            "uq_embedding_migration_items_active",
+            "knowledge_base_id",
+            unique=True,
+            postgresql_where=text("active"),
+        ),
+    )
+
+    migration_id: Mapped[UUID] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("embedding_migrations.id", ondelete="CASCADE"), primary_key=True
+    )
+    knowledge_base_id: Mapped[UUID] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("knowledge_bases.id", ondelete="CASCADE"), primary_key=True
+    )
+    previous_config_id: Mapped[UUID] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey(
+            "embedding_provider_configs.id",
+            name="fk_embedding_migration_items_previous_config_id",
+            ondelete="RESTRICT",
+        ),
+        nullable=False,
+    )
+    active: Mapped[bool] = mapped_column(Boolean(), nullable=False, server_default=text("true"))
+
+
 class IngestionJobModel(Base):
     """Ingestion attempts (DATABASE_SCHEMA.md §7.1); ``idempotency_key`` makes repeats a no-op (SC-09)."""
 
     __tablename__ = "ingestion_jobs"
     __table_args__ = (
-        CheckConstraint("kind IN ('ingest', 'reindex', 'delete', 'purge')", name="kind"),
+        CheckConstraint("kind IN ('ingest', 'reindex', 'delete', 'purge', 'embed')", name="kind"),
         CheckConstraint(
             "status IN ('queued', 'running', 'succeeded', 'failed', 'cancelled', 'dead')", name="status"
         ),

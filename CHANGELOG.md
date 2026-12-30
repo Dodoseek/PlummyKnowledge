@@ -10,6 +10,14 @@ separately.
 
 ## [Unreleased]
 
+### Added
+
+- An existing knowledge base can move to another embedding model without a new knowledge base
+  (`/embedding-migrations`). Search keeps using the current model while the vectors of the new one are built;
+  the knowledge bases and their assistants then switch at the same moment. The previous vectors stay, so going back
+  needs no new embeddings; they can be deleted once nothing uses them
+  (`GET`/`DELETE /embedding-profiles/{id}/vectors`).
+
 ### Security
 
 - The document parser image (`worker-ingestion`) uses transformers 5.27.1, which fixes CVE-2026-145808, together

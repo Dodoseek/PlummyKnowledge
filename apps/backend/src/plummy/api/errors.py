@@ -78,7 +78,7 @@ def problem_response(
     detail: str | None = None,
     errors: list[dict[str, str]] | None = None,
     headers: Mapping[str, str] | None = None,
-    extensions: Mapping[str, str] | None = None,
+    extensions: Mapping[str, str | list[str]] | None = None,
 ) -> JSONResponse:
     request_id = _request_id(request)
     body: dict[str, Any] = {

@@ -86,7 +86,7 @@ erDiagram
 |---|---|
 | Identity | `users`, `user_activation_tokens`, `password_reset_tokens`, `groups`, `user_groups`, `roles`, `permissions`, `role_permissions`, `user_roles`, `group_roles`, `sessions` |
 | AI | `ai_providers`, `embedding_provider_configs`, `model_configs`, `secret_references` |
-| Knowledge | `knowledge_bases`, `knowledge_base_access`, `assistants`, `assistant_knowledge_bases`, `assistant_models`, `data_sources`, `data_source_credentials`, `knowledge_base_sources`, `documents`, `document_versions`, `document_chunks`, `embeddings` |
+| Knowledge | `knowledge_bases`, `embedding_migrations`, `embedding_migration_items`, `knowledge_base_access`, `assistants`, `assistant_knowledge_bases`, `assistant_models`, `data_sources`, `data_source_credentials`, `knowledge_base_sources`, `documents`, `document_versions`, `document_chunks`, `embeddings` |
 | Chat | `conversations`, `messages`, `message_citations`, `generation_runs` |
 | Jobs / audit | `ingestion_jobs`, `sync_jobs`, `audit_logs`; Фаза 17 — `ai_usage_events` и таблицы учёта стоимости (§7.4) |
 | Система ([ADR-006](adr/0006-initial-setup-and-system-configuration.md), [ADR-028](adr/0028-setup-wizard-and-mail-settings.md)) | `instance_state`, `application_settings` (§3.1), `mail_settings` (§3.7), `connector_settings` (§5.5a, [ADR-034](adr/0034-connector-oauth-clients-in-database.md)) |
@@ -639,6 +639,29 @@ Level Security по доступным KB как второй рубеж (нуж
 
 ---
 
+### 5.12 `embedding_migrations`, `embedding_migration_items` ([ADR-042](adr/0042-switching-embedding-profile.md)) — реализовано, `0036`
+
+Перевод баз знаний на другой embedding-профиль.
+
+| Колонка `embedding_migrations` | Тип | Описание |
+|---|---|---|
+| `id` | `uuid` | PK |
+| `target_config_id` | `uuid` | FK → `embedding_provider_configs` |
+| `status` | `text` | `running` \| `completed` \| `failed` \| `cancelled` |
+| `error_code` | `text` | Стабильный код; NULL без ошибки |
+| `requested_by` | `uuid` | FK → `users`, `ON DELETE SET NULL` |
+| `created_at`, `updated_at`, `finished_at` | `timestamptz` | CHECK: `finished_at IS NULL` ⇔ `status = 'running'` |
+
+| Колонка `embedding_migration_items` | Тип | Описание |
+|---|---|---|
+| `migration_id`, `knowledge_base_id` | `uuid` | PK (обе) |
+| `previous_config_id` | `uuid` | Профиль KB до миграции |
+| `active` | `boolean` | `true`, пока миграция идёт |
+
+`uq_embedding_migration_items_active (knowledge_base_id) WHERE active` — KB участвует не более чем в одной идущей
+миграции. Порядок блокировок: миграция → ассистенты → KB → документы → jobs. Индексация берёт `FOR SHARE` на KB
+источника до активации версии, поэтому переключение профиля и активация не могут разойтись.
+
 ## 6. Chat (§5) — реализовано, `0014` ([ADR-019](adr/0019-answer-generation-in-api-process.md))
 
 ### 6.1 `conversations`
@@ -719,7 +742,7 @@ Snapshot metadata на момент ответа, чтобы история ос
 |---|---|---|
 | `document_id` | `uuid` | |
 | `document_version_id` | `uuid` | NULL до шага 5 |
-| `kind` | `text` | `ingest` \| `reindex` \| `delete` \| `purge` |
+| `kind` | `text` | `ingest` \| `reindex` \| `delete` \| `purge` \| `embed` (`0036`, §5.12: только векторы другого профиля; документ и версию не меняет) |
 | `status` | `text` | `queued` \| `running` \| `succeeded` \| `failed` \| `cancelled` \| `dead` |
 | `stage` | `text` | Стадия pipeline ([ADR-008](adr/0008-unified-document-ingestion.md)): `fetch`, `authorize`, `validate_type`, `security_check`, `store_original`, `parse`, `normalize`, `chunk`, `embed`, `persist`, `finalize`, `report` |
 | `idempotency_key` | `text` | `UNIQUE (idempotency_key)`; состав: версия (или элемент источника) + `kind` + хэш chunking settings + embedding profile |
@@ -902,7 +925,7 @@ Blueprint требует **определить** lifecycle и сроки; ко�
   (`connector_settings`, право `system.connectors.manage` администратору, ADR-034), `0033` (тип `yandex_disk` в
   CHECK `data_sources` и `connector_settings`, ADR-040; downgrade отказывает, если такие строки есть), `0034` (CHECK
   тегов языка с письменностью `zh-Hant`, ADR-029), `0035` (`instance_state.installed_version`/`installed_at`,
-  ADR-041).
+  ADR-041), `0036` (`embedding_migrations`, `embedding_migration_items`, `kind = 'embed'` в `ingestion_jobs`, ADR-042).
 
 ## 10. Открытые вопросы
 

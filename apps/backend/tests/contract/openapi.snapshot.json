@@ -2935,6 +2935,154 @@
         "title": "DocumentStatus",
         "type": "string"
       },
+      "EmbeddingMigrationListResponse": {
+        "properties": {
+          "has_more": {
+            "title": "Has More",
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/EmbeddingMigrationResponse"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor",
+          "has_more"
+        ],
+        "title": "EmbeddingMigrationListResponse",
+        "type": "object"
+      },
+      "EmbeddingMigrationProgress": {
+        "properties": {
+          "documents_failed": {
+            "title": "Documents Failed",
+            "type": "integer"
+          },
+          "documents_ready": {
+            "title": "Documents Ready",
+            "type": "integer"
+          },
+          "documents_total": {
+            "title": "Documents Total",
+            "type": "integer"
+          },
+          "failed_documents": {
+            "items": {
+              "$ref": "#/components/schemas/MigrationFailedDocument"
+            },
+            "title": "Failed Documents",
+            "type": "array"
+          }
+        },
+        "required": [
+          "documents_total",
+          "documents_ready",
+          "documents_failed",
+          "failed_documents"
+        ],
+        "title": "EmbeddingMigrationProgress",
+        "type": "object"
+      },
+      "EmbeddingMigrationResponse": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "knowledge_bases": {
+            "items": {
+              "$ref": "#/components/schemas/MigrationKnowledgeBase"
+            },
+            "title": "Knowledge Bases",
+            "type": "array"
+          },
+          "progress": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EmbeddingMigrationProgress"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/EmbeddingMigrationStatus"
+          },
+          "target_profile_id": {
+            "format": "uuid",
+            "title": "Target Profile Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "target_profile_id",
+          "knowledge_bases",
+          "progress",
+          "error_code",
+          "created_at",
+          "finished_at"
+        ],
+        "title": "EmbeddingMigrationResponse",
+        "type": "object"
+      },
+      "EmbeddingMigrationStatus": {
+        "enum": [
+          "running",
+          "completed",
+          "failed",
+          "cancelled"
+        ],
+        "title": "EmbeddingMigrationStatus",
+        "type": "string"
+      },
       "EmbeddingProfileListResponse": {
         "properties": {
           "has_more": {
@@ -3619,7 +3767,8 @@
           "ingest",
           "reindex",
           "delete",
-          "purge"
+          "purge",
+          "embed"
         ],
         "title": "JobKind",
         "type": "string"
@@ -4417,6 +4566,68 @@
         "title": "MessageStatus",
         "type": "string"
       },
+      "MigrationFailedDocument": {
+        "properties": {
+          "document_id": {
+            "format": "uuid",
+            "title": "Document Id",
+            "type": "string"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "filename": {
+            "title": "Filename",
+            "type": "string"
+          },
+          "job_id": {
+            "format": "uuid",
+            "title": "Job Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "document_id",
+          "filename",
+          "job_id",
+          "error_code"
+        ],
+        "title": "MigrationFailedDocument",
+        "type": "object"
+      },
+      "MigrationKnowledgeBase": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "previous_profile_id": {
+            "format": "uuid",
+            "title": "Previous Profile Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "previous_profile_id"
+        ],
+        "title": "MigrationKnowledgeBase",
+        "type": "object"
+      },
       "ModelListResponse": {
         "properties": {
           "items": {
@@ -5203,6 +5414,34 @@
           "message"
         ],
         "title": "ProfileTestError",
+        "type": "object"
+      },
+      "ProfileVectorsResponse": {
+        "properties": {
+          "deletable": {
+            "title": "Deletable",
+            "type": "boolean"
+          },
+          "knowledge_bases": {
+            "title": "Knowledge Bases",
+            "type": "integer"
+          },
+          "running_migrations": {
+            "title": "Running Migrations",
+            "type": "integer"
+          },
+          "vectors": {
+            "title": "Vectors",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "vectors",
+          "knowledge_bases",
+          "running_migrations",
+          "deletable"
+        ],
+        "title": "ProfileVectorsResponse",
         "type": "object"
       },
       "ProviderListResponse": {
@@ -6440,6 +6679,32 @@
           "context"
         ],
         "title": "SourceViewResponse",
+        "type": "object"
+      },
+      "StartEmbeddingMigrationRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "knowledge_base_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 200,
+            "minItems": 1,
+            "title": "Knowledge Base Ids",
+            "type": "array"
+          },
+          "target_profile_id": {
+            "format": "uuid",
+            "title": "Target Profile Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "target_profile_id",
+          "knowledge_base_ids"
+        ],
+        "title": "StartEmbeddingMigrationRequest",
         "type": "object"
       },
       "SummaryResponse": {
@@ -11755,6 +12020,273 @@
         ]
       }
     },
+    "/api/v1/embedding-migrations": {
+      "get": {
+        "operationId": "list_embedding_migrations_api_v1_embedding_migrations_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/EmbeddingMigrationStatus"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Sort"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Limit"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmbeddingMigrationListResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Embedding Migrations",
+        "tags": [
+          "embedding-migrations"
+        ]
+      },
+      "post": {
+        "description": "Search keeps the current profile until every document has vectors of the new one.",
+        "operationId": "start_embedding_migration_api_v1_embedding_migrations_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartEmbeddingMigrationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmbeddingMigrationResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start Embedding Migration",
+        "tags": [
+          "embedding-migrations"
+        ]
+      }
+    },
+    "/api/v1/embedding-migrations/{migration_id}": {
+      "get": {
+        "operationId": "get_embedding_migration_api_v1_embedding_migrations__migration_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "migration_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Migration Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmbeddingMigrationResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Embedding Migration",
+        "tags": [
+          "embedding-migrations"
+        ]
+      }
+    },
+    "/api/v1/embedding-migrations/{migration_id}/cancel": {
+      "post": {
+        "operationId": "cancel_embedding_migration_api_v1_embedding_migrations__migration_id__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "migration_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Migration Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmbeddingMigrationResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cancel Embedding Migration",
+        "tags": [
+          "embedding-migrations"
+        ]
+      }
+    },
+    "/api/v1/embedding-migrations/{migration_id}/retry": {
+      "post": {
+        "description": "New jobs for the documents that could not be embedded.",
+        "operationId": "retry_embedding_migration_api_v1_embedding_migrations__migration_id__retry_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "migration_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Migration Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmbeddingMigrationResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Retry Embedding Migration",
+        "tags": [
+          "embedding-migrations"
+        ]
+      }
+    },
     "/api/v1/embedding-profiles": {
       "get": {
         "operationId": "list_profiles_api_v1_embedding_profiles_get",
@@ -12007,6 +12539,91 @@
           }
         },
         "summary": "Test Profile",
+        "tags": [
+          "embedding-profiles"
+        ]
+      }
+    },
+    "/api/v1/embedding-profiles/{profile_id}/vectors": {
+      "delete": {
+        "description": "In the background; only while no knowledge base and no running migration uses the profile.",
+        "operationId": "delete_profile_vectors_api_v1_embedding_profiles__profile_id__vectors_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "profile_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Profile Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileVectorsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Profile Vectors",
+        "tags": [
+          "embedding-profiles"
+        ]
+      },
+      "get": {
+        "operationId": "get_profile_vectors_api_v1_embedding_profiles__profile_id__vectors_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "profile_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Profile Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileVectorsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Profile Vectors",
         "tags": [
           "embedding-profiles"
         ]

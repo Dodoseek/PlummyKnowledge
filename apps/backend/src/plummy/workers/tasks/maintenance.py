@@ -24,6 +24,9 @@ from plummy.workers.app import (
     BILLING_SCHEDULE_TASK,
     CHECK_UPDATES_TASK,
     CLEANUP_QUARANTINE_TASK,
+    DELETE_VECTORS_TASK,
+    EMBEDDING_MIGRATION_TASK,
+    EMBEDDING_MIGRATIONS_TASK,
     PRUNE_VERSIONS_TASK,
     PURGE_TASK,
     REQUEUE_JOBS_TASK,
@@ -62,6 +65,25 @@ def _purge_document(task: Any, document_id: str) -> bool:
     """The ID comes from a committed deletion (the API or the sweep); the use case re-checks it."""
     target = UUID(document_id)
     return _retrying(task, lambda: _maintenance(lambda s: s.purge.execute(target)), countdown=60)
+
+
+def _advance_embedding_migration(task: Any, migration_id: str) -> str | None:
+    """ADR-042. The ID comes from a committed row; the use case re-checks its state."""
+    target = UUID(migration_id)
+    status = _retrying(
+        task, lambda: _maintenance(lambda s: s.embedding_migrations.execute(target)), countdown=30
+    )
+    return status.value if status is not None else None
+
+
+def _embedding_migrations(task: Any) -> int:
+    return _retrying(task, lambda: _maintenance(lambda s: s.embedding_migrations.execute_all()), countdown=30)
+
+
+def _delete_profile_vectors(task: Any, profile_id: str) -> int:
+    """ADR-042 §4. Every batch re-checks that no knowledge base uses the profile."""
+    target = UUID(profile_id)
+    return _retrying(task, lambda: _maintenance(lambda s: s.delete_vectors.execute(target)), countdown=60)
 
 
 def _cleanup_quarantine(task: Any) -> int:
@@ -138,6 +160,15 @@ run_ensure_vector_index = shared_task(
     name=VECTOR_INDEX_TASK, bind=True, max_retries=10, soft_time_limit=60 * 60, time_limit=61 * 60
 )(_ensure_vector_index)
 run_purge_document = shared_task(name=PURGE_TASK, bind=True, max_retries=10)(_purge_document)
+run_advance_embedding_migration = shared_task(name=EMBEDDING_MIGRATION_TASK, bind=True, max_retries=5)(
+    _advance_embedding_migration
+)
+run_embedding_migrations = shared_task(name=EMBEDDING_MIGRATIONS_TASK, bind=True, max_retries=1)(
+    _embedding_migrations
+)
+run_delete_profile_vectors = shared_task(
+    name=DELETE_VECTORS_TASK, bind=True, max_retries=5, soft_time_limit=60 * 60, time_limit=61 * 60
+)(_delete_profile_vectors)
 run_cleanup_quarantine = shared_task(name=CLEANUP_QUARANTINE_TASK, bind=True, max_retries=2)(
     _cleanup_quarantine
 )

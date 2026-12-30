@@ -33,6 +33,7 @@ from plummy.application.errors import (
     PermissionDeniedError,
 )
 from plummy.application.knowledge.access import effective_access
+from plummy.application.knowledge.embedding_migrations import forbid_during_migration
 from plummy.application.pagination import Page, PageRequest
 from plummy.application.ports import Clock, UniqueViolationError, UnitOfWork, UnitOfWorkFactory
 from plummy.application.retrieval.model import MAX_KNOWLEDGE_BASES, RetrievalSettings
@@ -236,7 +237,12 @@ async def _check_references(
             raise InvalidInputError(
                 "extra_model_config_ids", "model_disabled", "The chat model or its provider is disabled."
             )
-    if previous is None or previous.embedding_profile_id != assistant.embedding_profile_id:
+    before = set(previous.knowledge_base_ids if previous else ())
+    after = set(assistant.knowledge_base_ids)
+    profile_changed = previous is None or previous.embedding_profile_id != assistant.embedding_profile_id
+    if profile_changed or before != after:
+        await forbid_during_migration(uow, before | after)
+    if profile_changed:
         profile = await uow.embedding_profiles.get(assistant.embedding_profile_id)
         if profile is None:
             raise InvalidInputError(
@@ -246,7 +252,7 @@ async def _check_references(
             raise InvalidInputError(
                 "embedding_profile_id", "embedding_profile_not_active", "The embedding profile is not active."
             )
-    added = set(assistant.knowledge_base_ids) - set(previous.knowledge_base_ids if previous else ())
+    added = after - before
     readable = await effective_access(uow, context, sorted(added)) if added else {}
     for kb_id in assistant.knowledge_base_ids:
         kb = await uow.knowledge_bases.get(kb_id)

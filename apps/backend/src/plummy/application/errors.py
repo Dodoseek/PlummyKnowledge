@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
+from uuid import UUID
+
 
 class ApplicationError(Exception):
     """Base class. ``code`` is the stable machine-readable code; messages never contain secrets."""
@@ -12,7 +15,7 @@ class ApplicationError(Exception):
         super().__init__(message or self.__class__.__doc__ or self.code)
         self.message = message
 
-    def extensions(self) -> dict[str, str]:
+    def extensions(self) -> Mapping[str, str | list[str]]:
         """Extra problem-details members (RFC 9457); identifiers only, never secrets or content."""
         return {}
 
@@ -270,6 +273,34 @@ class EmbeddingProfileNameTakenError(ConflictError):
     """Another embedding profile already has this name."""
 
     code = "embedding_profile_name_taken"
+
+
+class EmbeddingProfileInUseError(ConflictError):
+    """A knowledge base or a running migration uses the embedding profile: its vectors are needed."""
+
+    code = "embedding_profile_in_use"
+
+
+class EmbeddingMigrationRunningError(ConflictError):
+    """A knowledge base is being moved to another embedding profile; wait for it or cancel the move."""
+
+    code = "embedding_migration_running"
+
+
+class EmbeddingMigrationGroupError(ConflictError):
+    """An assistant searches its knowledge bases with one embedding profile: all of them move together."""
+
+    code = "embedding_migration_incomplete_group"
+
+    def __init__(self, missing: Sequence[UUID], assistants: Sequence[UUID]) -> None:
+        super().__init__()
+        self.missing, self.assistants = missing, assistants
+
+    def extensions(self) -> dict[str, str | list[str]]:
+        return {
+            "missing_knowledge_base_ids": [str(item) for item in self.missing],
+            "assistant_ids": [str(item) for item in self.assistants],
+        }
 
 
 class KnowledgeBaseNameTakenError(ConflictError):

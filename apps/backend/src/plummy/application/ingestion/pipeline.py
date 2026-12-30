@@ -13,6 +13,9 @@ One job runs in two phases on two queues:
 ``attempt`` counts runs that start the work again (the first run, a retry after a transient error, a
 redelivery after a crash); the hand-off between the phases is not an attempt.
 
+A job of kind ``embed`` (ADR-042) adds the vectors of another embedding profile to an indexed version. It
+runs in the index phase only and never changes the document or the version, whatever its outcome.
+
 Deleting a document cancels its jobs. Every write of a run (stored original, extracted text, chunks,
 vectors, hand-off, activation) happens in a transaction that first locks the job and checks that it was not
 cancelled, so nothing is written after the deletion commits and the purge removes everything. Locks are
@@ -55,6 +58,7 @@ from plummy.domain.documents import (
     DocumentStatus,
     DocumentVersion,
     IngestionJob,
+    JobKind,
     JobResult,
     JobStage,
     JobStatus,
@@ -100,6 +104,10 @@ def _stopped(job: IngestionJob | None) -> RunOutcome:
     return RunOutcome.CANCELLED if job is None or job.status is JobStatus.CANCELLED else RunOutcome.SKIPPED
 
 
+def _adds_vectors(job: IngestionJob) -> bool:
+    return job.kind is JobKind.EMBED
+
+
 class PermanentIngestionError(Exception):
     """The document cannot be processed as it is; the job fails without retries."""
 
@@ -131,7 +139,8 @@ class JobRunner:
         work = started
         try:
             if not await self._linked_knowledge_bases(work):
-                await self._set_document_status(work, DocumentStatus.SKIPPED)
+                if not _adds_vectors(work.job):
+                    await self._set_document_status(work, DocumentStatus.SKIPPED)
                 return await self._finish(work, JobStatus.CANCELLED, error_code="resource_unavailable")
             return await self._run(work)
         except JobStoppedError as exc:
@@ -160,17 +169,18 @@ class JobRunner:
             job = await uow.ingestion_jobs.get_for_update(job_id)
             if job is None or job.status.finished or job.document_version_id is None:
                 return RunOutcome.SKIPPED
+            embeds = _adds_vectors(job)
+            if embeds and self.phase is not Phase.INDEX:
+                return RunOutcome.SKIPPED
             version = await uow.documents.get_version(job.document_version_id)
             if document is None or version is None:
                 return RunOutcome.SKIPPED
             now = self._clock.now()
-            if (
-                version.status is VersionStatus.READY
-                and version.active_chunk_set is not None
-                and not job.reextracts
-            ):
+            indexed = version.status is VersionStatus.READY and version.active_chunk_set is not None
+            if not indexed if embeds else indexed and not job.reextracts:
                 # SC-09: the version is already indexed; nothing changes (unless the reindex parses an
-                # original read by an older parser again, ADR-036).
+                # original read by an older parser again, ADR-036). Vectors are added to indexed versions
+                # only: a replaced one is no longer searched.
                 job.status, job.result = JobStatus.SUCCEEDED, JobResult.SKIPPED_ALREADY_PROCESSED
                 job.error_code = job.error_message = None
                 job.finished_at = now
@@ -185,7 +195,8 @@ class JobRunner:
             job.started_at = job.started_at or now
             job.error_code = job.error_message = None
             await uow.ingestion_jobs.save(job)
-            await uow.documents.set_status(document.id, DocumentStatus.PROCESSING, at=now)
+            if not embeds:
+                await uow.documents.set_status(document.id, DocumentStatus.PROCESSING, at=now)
             await uow.commit()
         return Work(job, document, version)
 
@@ -196,12 +207,10 @@ class JobRunner:
             if document is None or document.deleted_at is not None:
                 return []
             source = await uow.data_sources.get(document.data_source_id)
-            if (
-                source is None
-                or source.deleted_at is not None
-                or source.status is not DataSourceStatus.ACTIVE
-            ):
+            if source is None or source.deleted_at is not None:
                 return []
+            if source.status is not DataSourceStatus.ACTIVE and not _adds_vectors(work.job):
+                return []  # its indexed documents are still searched, so they still get vectors
             return await uow.knowledge_bases.linked_to_source(source.id)
 
     async def _set_document_status(self, work: Work, status: DocumentStatus) -> None:
@@ -228,6 +237,8 @@ class JobRunner:
         work.job.stage = stage
 
     async def _fail_permanently(self, work: Work, code: str, message: str) -> RunOutcome:
+        if _adds_vectors(work.job):
+            return await self._finish(work, JobStatus.FAILED, error_code=code, error_message=message)
         if self._keeps_index(work):
             # A failed re-parse of an indexed version (ADR-036): its current chunks stay searchable.
             await self._set_document_status(work, DocumentStatus.INDEXED)
@@ -243,8 +254,9 @@ class JobRunner:
 
     async def _transient(self, work: Work) -> RunOutcome:
         if work.job.attempt >= work.job.max_attempts:
-            status = DocumentStatus.INDEXED if self._keeps_index(work) else DocumentStatus.FAILED
-            await self._set_document_status(work, status)
+            if not _adds_vectors(work.job):
+                status = DocumentStatus.INDEXED if self._keeps_index(work) else DocumentStatus.FAILED
+                await self._set_document_status(work, status)
             return await self._finish(work, JobStatus.DEAD, error_code="attempts_exhausted")
         async with self._uow() as uow:
             job = await uow.ingestion_jobs.get_for_update(work.job.id)

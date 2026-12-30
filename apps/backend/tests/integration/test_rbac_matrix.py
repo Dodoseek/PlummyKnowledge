@@ -72,6 +72,7 @@ BODIES: dict[tuple[str, str], dict[str, Any]] = {
         "dimensions": 8,
     },
     ("PATCH", "/embedding-profiles/{profile_id}"): {"name": "Matrix"},
+    ("POST", "/embedding-migrations"): {"target_profile_id": MISSING, "knowledge_base_ids": [MISSING]},
     ("POST", "/knowledge-bases"): {"name": "Matrix", "embedding_profile_id": MISSING},
     ("POST", "/data-sources"): {"type": "google_drive", "name": "Matrix", "knowledge_base_id": MISSING},
     ("PATCH", "/data-sources/{source_id}"): {"name": "Matrix"},

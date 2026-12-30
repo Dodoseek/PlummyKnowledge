@@ -9,6 +9,11 @@
   current version, the previous version ``outdated`` and the job ``succeeded``: retrieval switches
   atomically.
 
+While the knowledge bases move to another embedding profile (ADR-042) new versions get its vectors too, as far
+as its provider answers; the migration builds the missing ones with ``embed`` jobs, which only run stages 9-10
+for the active chunk set. The profiles the knowledge bases use are read again, under a lock, when a version is
+activated: a version never becomes searchable without their vectors.
+
 Retrieval never sees a set before step 11. Rows are inserted with ``ON CONFLICT DO NOTHING``, so a retried or
 concurrent run of the job never duplicates chunks or vectors (SC-09).
 """
@@ -18,9 +23,10 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from pathlib import Path
 from typing import Any, Final
+from uuid import UUID
 
 from plummy.application.ai.embedding import (
     EmbeddingAccess,
@@ -41,6 +47,7 @@ from plummy.application.ingestion.pipeline import (
     TransientIngestionError,
     Work,
 )
+from plummy.application.knowledge.embedding_migrations import LOW_WATER
 from plummy.application.ports import (
     ChunkToEmbed,
     Clock,
@@ -56,7 +63,7 @@ from plummy.application.usage.limits import UsageLimitGuard, guard
 from plummy.application.usage.model import UsageAttribution, UsageEvent
 from plummy.application.usage.recording import NullUsageRecorder, UsageRecorder, record_usage, status_of
 from plummy.domain.ai import EmbeddingProfile, EmbeddingProfileStatus
-from plummy.domain.documents import DocumentVersion, JobResult, JobStage, JobStatus
+from plummy.domain.documents import DocumentVersion, JobKind, JobResult, JobStage, JobStatus
 from plummy.domain.knowledge import KnowledgeBase
 from plummy.domain.usage import UsageOperation
 
@@ -64,6 +71,7 @@ logger = logging.getLogger(__name__)
 
 MAX_EMBEDDING_BATCH: Final = 64
 MAX_EXTRACTED_BYTES: Final = 256 * 1024 * 1024
+MAX_PROFILE_CHANGES: Final = 3  # knowledge bases switched while one run was embedding
 
 
 class RunIndexingJob(JobRunner):
@@ -93,28 +101,101 @@ class RunIndexingJob(JobRunner):
         # Only after the extract phase stored the normalized document (a stray message is ignored).
         return version.extracted_storage_key is not None
 
+    async def execute(self, job_id: UUID) -> RunOutcome:
+        outcome = await super().execute(job_id)
+        if outcome is not RunOutcome.RETRY:
+            await self._continue_migrations(job_id)
+        return outcome
+
+    async def _continue_migrations(self, job_id: UUID) -> None:
+        """A running migration of the document's knowledge bases goes on when few of its jobs are left:
+        more documents to embed, or the switch. The periodic task covers a message lost here."""
+        async with self._uow() as uow:
+            job = await uow.ingestion_jobs.get(job_id)
+            document = await uow.documents.get(job.document_id) if job is not None else None
+            if document is None:
+                return
+            linked = await uow.knowledge_bases.linked_to_source(document.data_source_id)
+            waiting = [
+                migration.id
+                for migration in await uow.embedding_migrations.running_for([kb.id for kb in linked])
+                if await uow.embedding_migrations.unfinished_jobs(migration.id) <= LOW_WATER
+            ]
+        for migration_id in waiting:
+            try:
+                await self._jobs.enqueue_embedding_migration(migration_id)
+            except JobQueueUnavailableError:
+                logger.warning("embedding migration not published", extra={"migration_id": str(migration_id)})
+
     async def _run(self, work: Work) -> RunOutcome:
-        knowledge_bases = await self._linked_knowledge_bases(work)
-        profiles = await self._profiles(knowledge_bases)
-        settings = ChunkingSettings().limited_to(
-            min((p.max_input_tokens for p in profiles if p.max_input_tokens), default=None)
-        )
-        await self._set_stage(work, JobStage.CHUNK)
+        if work.job.kind is JobKind.EMBED:
+            return await self._add_vectors(work)
         document = await self._load_document(work.version)
-        chunk_set = await self._chunk(work, document, settings)
+        for _ in range(MAX_PROFILE_CHANGES):
+            knowledge_bases = await self._linked_knowledge_bases(work)
+            profiles = await self._profiles({kb.embedding_profile_id for kb in knowledge_bases})
+            targets = await self._targets(knowledge_bases)
+            settings = ChunkingSettings().limited_to(
+                min((p.max_input_tokens for p in [*profiles, *targets] if p.max_input_tokens), default=None)
+            )
+            await self._set_stage(work, JobStage.CHUNK)
+            chunk_set = await self._chunk(work, document, settings)
+            await self._set_stage(work, JobStage.EMBED)
+            for profile in profiles:
+                await self._embed(work, chunk_set, profile)
+            for profile in targets:
+                await self._embed_ahead(work, chunk_set, profile)
+            await self._set_stage(work, JobStage.PERSIST)
+            await self._verify(work, chunk_set, profiles)
+            await self._set_stage(work, JobStage.FINALIZE)
+            outcome = await self._activate(
+                work, chunk_set, document.extraction_revision, {profile.id for profile in profiles}
+            )
+            if outcome is not None:
+                return outcome
+        raise TransientIngestionError("the embedding profiles keep changing")
+
+    async def _add_vectors(self, work: Work) -> RunOutcome:
+        """An ``embed`` job: the active chunk set for the profiles its knowledge bases are moving to."""
+        chunk_set = work.version.active_chunk_set
+        async with self._uow() as uow:
+            linked = await uow.knowledge_bases.linked_to_source(work.document.data_source_id)
+            running = await uow.embedding_migrations.running_for([kb.id for kb in linked])
+        profiles = await self._profiles({migration.target_profile_id for migration in running})
+        if chunk_set is None or not profiles:
+            return await self._finish(work, JobStatus.SUCCEEDED, result=JobResult.SKIPPED_ALREADY_PROCESSED)
         await self._set_stage(work, JobStage.EMBED)
         for profile in profiles:
             await self._embed(work, chunk_set, profile)
         await self._set_stage(work, JobStage.PERSIST)
         await self._verify(work, chunk_set, profiles)
-        await self._set_stage(work, JobStage.FINALIZE)
-        return await self._activate(work, chunk_set, document.extraction_revision)
+        return await self._finish(work, JobStatus.SUCCEEDED, result=JobResult.PROCESSED)
 
-    async def _profiles(self, knowledge_bases: Sequence[KnowledgeBase]) -> list[EmbeddingProfile]:
-        """The distinct profiles of the knowledge bases, in a stable order."""
+    async def _targets(self, knowledge_bases: Sequence[KnowledgeBase]) -> list[EmbeddingProfile]:
+        """Profiles the knowledge bases are moving to; a retired one is left to the migration to report."""
+        used = {kb.embedding_profile_id for kb in knowledge_bases}
+        async with self._uow() as uow:
+            running = await uow.embedding_migrations.running_for([kb.id for kb in knowledge_bases])
+            targets = sorted({migration.target_profile_id for migration in running} - used)
+            found = [await uow.embedding_profiles.get(profile_id) for profile_id in targets]
+        return [p for p in found if p is not None and p.status is not EmbeddingProfileStatus.RETIRED]
+
+    async def _embed_ahead(self, work: Work, chunk_set: int, profile: EmbeddingProfile) -> None:
+        """Vectors for a migration in progress. Its provider must not hold up the document: search does not
+        use this profile yet, and the migration builds whatever is missing (its own job shows the error)."""
+        try:
+            await self._embed(work, chunk_set, profile)
+        except (PermanentIngestionError, TransientIngestionError) as exc:
+            logger.warning(
+                "document indexed without the vectors of a running migration",
+                extra={"embedding_profile_id": str(profile.id), "error_type": type(exc).__name__},
+            )
+
+    async def _profiles(self, profile_ids: Collection[UUID]) -> list[EmbeddingProfile]:
+        """The distinct profiles, in a stable order."""
         profiles: list[EmbeddingProfile] = []
         async with self._uow() as uow:
-            for profile_id in sorted({kb.embedding_profile_id for kb in knowledge_bases}):
+            for profile_id in sorted(profile_ids):
                 profile = await uow.embedding_profiles.get(profile_id)
                 if profile is None or profile.status is EmbeddingProfileStatus.RETIRED:
                     raise PermanentIngestionError(
@@ -270,10 +351,18 @@ class RunIndexingJob(JobRunner):
                 if await uow.chunks.embedding_count(work.version.id, chunk_set, profile.id) != chunks:
                     raise TransientIngestionError("vectors are missing")
 
-    async def _activate(self, work: Work, chunk_set: int, extraction_revision: int) -> RunOutcome:
-        """Stages 11-12 in one transaction: the new set becomes visible together with the finished job."""
+    async def _activate(
+        self, work: Work, chunk_set: int, extraction_revision: int, embedded: set[UUID]
+    ) -> RunOutcome | None:
+        """Stages 11-12 in one transaction: the new set becomes visible together with the finished job.
+
+        ``None``: a knowledge base switched to a profile that is not in ``embedded``; nothing was changed.
+        The knowledge bases are locked before the document, the order of their deletion."""
         now = self._clock.now()
         async with self._uow() as uow:
+            linked = await uow.knowledge_bases.linked_to_source(work.document.data_source_id, lock=True)
+            if not {kb.embedding_profile_id for kb in linked} <= embedded:
+                return None
             document = await uow.documents.get_for_update(work.document.id)
             job = await uow.ingestion_jobs.get_for_update(work.job.id)
             if job is None or job.status.finished:

@@ -47,6 +47,7 @@ from plummy.application.ports import (
     DataSourceRepository,
     DocumentQuery,
     DocumentRepository,
+    EmbeddingMigrationRepository,
     EmbeddingProfileRepository,
     EncryptedSecret,
     GenerationRunRepository,
@@ -64,6 +65,7 @@ from plummy.application.ports import (
     PasswordResetRecord,
     PasswordResetTokenRepository,
     PermissionInfo,
+    ProfileVectors,
     ProviderRepository,
     RoleInfo,
     RoleRepository,
@@ -106,6 +108,7 @@ from plummy.domain.documents import (
     JobStatus,
     VersionStatus,
 )
+from plummy.domain.embedding_migrations import EmbeddingMigrationStatus
 from plummy.domain.identity import (
     AuthMethod,
     Group,
@@ -135,6 +138,7 @@ from plummy.infrastructure.db.chat import (
     SqlGenerationRunRepository,
     SqlMessageRepository,
 )
+from plummy.infrastructure.db.embedding_migrations import SqlEmbeddingMigrationRepository
 from plummy.infrastructure.db.models import (
     ActivationTokenModel,
     AIProviderModel,
@@ -147,6 +151,7 @@ from plummy.infrastructure.db.models import (
     DocumentChunkModel,
     DocumentModel,
     DocumentVersionModel,
+    EmbeddingMigrationModel,
     EmbeddingModel,
     EmbeddingProfileModel,
     GroupModel,
@@ -1531,6 +1536,51 @@ class SqlEmbeddingProfileRepository:
         )
         return int(count or 0)
 
+    async def lock(self, profile_id: UUID) -> bool:
+        row = await self._db.scalar(
+            select(EmbeddingProfileModel.id).where(EmbeddingProfileModel.id == profile_id).with_for_update()
+        )
+        return row is not None
+
+    async def vectors(self, profile_id: UUID) -> ProfileVectors:
+        vectors = await self._db.scalar(
+            select(func.count())
+            .select_from(EmbeddingModel)
+            .where(EmbeddingModel.embedding_config_id == profile_id)
+        )
+        knowledge_bases, migrations = await self._users(profile_id)
+        return ProfileVectors(
+            vectors=int(vectors or 0), knowledge_bases=knowledge_bases, migrations=migrations
+        )
+
+    async def in_use(self, profile_id: UUID) -> bool:
+        return any(await self._users(profile_id))
+
+    async def _users(self, profile_id: UUID) -> tuple[int, int]:
+        knowledge_bases = await self._db.scalar(
+            select(func.count())
+            .select_from(KnowledgeBaseModel)
+            .where(
+                KnowledgeBaseModel.embedding_config_id == profile_id, KnowledgeBaseModel.deleted_at.is_(None)
+            )
+        )
+        migrations = await self._db.scalar(
+            select(func.count())
+            .select_from(EmbeddingMigrationModel)
+            .where(
+                EmbeddingMigrationModel.target_config_id == profile_id,
+                EmbeddingMigrationModel.status == str(EmbeddingMigrationStatus.RUNNING),
+            )
+        )
+        return int(knowledge_bases or 0), int(migrations or 0)
+
+    async def delete_vectors(self, profile_id: UUID, *, limit: int) -> int:
+        batch = select(EmbeddingModel.id).where(EmbeddingModel.embedding_config_id == profile_id).limit(limit)
+        result = await self._db.execute(
+            delete(EmbeddingModel).where(EmbeddingModel.id.in_(batch.scalar_subquery()))
+        )
+        return int(getattr(result, "rowcount", 0) or 0)
+
 
 def _knowledge_base(row: KnowledgeBaseModel) -> KnowledgeBase:
     return KnowledgeBase(
@@ -1751,8 +1801,17 @@ class SqlKnowledgeBaseRepository:
             for kb_id, by_status in counts.items()
         }
 
-    async def linked_to_source(self, source_id: UUID) -> list[KnowledgeBase]:
-        rows = await self._db.scalars(
+    async def lock_shared(self, kb_ids: Sequence[UUID]) -> None:
+        if kb_ids:
+            await self._db.execute(
+                select(KnowledgeBaseModel.id)
+                .where(KnowledgeBaseModel.id.in_(kb_ids))
+                .order_by(KnowledgeBaseModel.id)
+                .with_for_update(read=True)
+            )
+
+    async def linked_to_source(self, source_id: UUID, *, lock: bool = False) -> list[KnowledgeBase]:
+        statement = (
             select(KnowledgeBaseModel)
             .join(
                 KnowledgeBaseSourceModel, KnowledgeBaseSourceModel.knowledge_base_id == KnowledgeBaseModel.id
@@ -1762,6 +1821,11 @@ class SqlKnowledgeBaseRepository:
             )
             .order_by(KnowledgeBaseModel.id)
         )
+        if lock:
+            statement = statement.with_for_update(read=True, of=KnowledgeBaseModel).execution_options(
+                populate_existing=True
+            )
+        rows = await self._db.scalars(statement)
         return [_knowledge_base(row) for row in rows]
 
 
@@ -2996,6 +3060,7 @@ class SqlAlchemyUnitOfWork:
     providers: ProviderRepository
     models: ModelConfigRepository
     embedding_profiles: EmbeddingProfileRepository
+    embedding_migrations: EmbeddingMigrationRepository
     knowledge_bases: KnowledgeBaseRepository
     assistants: AssistantRepository
     conversations: ConversationRepository
@@ -3036,6 +3101,7 @@ class SqlAlchemyUnitOfWork:
         self.providers = SqlProviderRepository(session)
         self.models = SqlModelConfigRepository(session)
         self.embedding_profiles = SqlEmbeddingProfileRepository(session)
+        self.embedding_migrations = SqlEmbeddingMigrationRepository(session)
         self.knowledge_bases = SqlKnowledgeBaseRepository(session)
         self.assistants = SqlAssistantRepository(session)
         self.conversations = SqlConversationRepository(session)

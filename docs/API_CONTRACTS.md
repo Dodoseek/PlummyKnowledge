@@ -111,6 +111,9 @@
 | 409 | `invalid_user_state` | Действие невозможно в текущем статусе пользователя (например, перевыпуск ссылки для `active`) |
 | 409 | `setup_already_completed` | Инсталляция уже инициализирована ([ADR-006](adr/0006-initial-setup-and-system-configuration.md)) |
 | 409 | `reindex_required` | Операция требует переиндексации (смена модели или параметров векторов embedding profile, §5) |
+| 409 | `embedding_profile_in_use` | Удаление векторов: профиль использует база знаний или идущая миграция (§2.8) |
+| 409 | `embedding_migration_running` | База знаний уже переводится на другой embedding-профиль; также — изменение состава KB или профиля её ассистента (§2.21) |
+| 409 | `embedding_migration_incomplete_group` | Базы знаний одного ассистента переводятся вместе; в теле — `missing_knowledge_base_ids` и `assistant_ids` (§2.21) |
 | 409 | `provider_name_taken` | Имя AI-провайдера (без учёта регистра) уже занято неудалённым провайдером |
 | 409 | `provider_in_use` | Провайдер используется embedding profile (позднее — ассистентами) и не может быть удалён |
 | 409 | `model_id_taken` | У провайдера уже есть модель с таким model ID |
@@ -635,6 +638,8 @@ IdP ещё не связана, первый вход через IdP свяже�
 | GET | `/api/v1/embedding-profiles/{id}` | Карточка | `providers.read` | auth | — | — | — |
 | PATCH | `/api/v1/embedding-profiles/{id}` | Только `name`, `status`; изменение provider/модели/размерности/метрики/normalize → `409 reindex_required` | `providers.manage` | auth | — | `embedding_profile.updated` | — |
 | POST | `/api/v1/embedding-profiles/{id}/test` | Тестовый embedding, проверка размерности | `providers.manage` | auth | — | — | provider_test |
+| GET | `/api/v1/embedding-profiles/{id}/vectors` | Сколько векторов хранится и кто использует профиль | `providers.read` | auth | — | — | — |
+| DELETE | `/api/v1/embedding-profiles/{id}/vectors` | Удалить векторы профиля, который никто не использует, в фоне → `202` | `providers.manage` | auth | — | `embedding_profile.vectors_deleted` | — |
 
 - `provider_id` должен указывать на существующего провайдера (`422`, `errors[].code = unknown_provider`) с
   embeddings API: `openai`, `ollama`, `openai_compatible` (у `anthropic` — `capability_not_supported`).
@@ -643,6 +648,10 @@ IdP ещё не связана, первый вход через IdP свяже�
   без учёта регистра (`409 embedding_profile_name_taken`).
 - Тест отвечает `200`: `{ "status", "latency_ms", "tested_at", "expected_dimensions", "actual_dimensions", "error" }`;
   несовпадение размерности — `error.code = dimension_mismatch`.
+- `…/vectors` ([ADR-042](adr/0042-switching-embedding-profile.md) §4) отвечает
+  `{vectors, knowledge_bases, running_migrations, deletable}`. После перевода баз знаний на другой профиль прежние
+  векторы остаются для отката; `DELETE` убирает их и HNSW-индекс, но не профиль, документы и chunks. Пока профиль
+  используется — `409 embedding_profile_in_use`; фоновая задача проверяет это снова перед каждой порцией.
 
 ### 2.9 `data-sources` (§7) — реализованы list, create, get, patch, delete, OAuth, disconnect, validate, browse и sync
 
@@ -818,8 +827,8 @@ UI обязан показывать **фактические** `granted_scopes`
 **Изменение (`PATCH`)** — тело `{name?, description?, embedding_profile_id?}`: меняются только переданные поля,
 `description: null` очищает описание; имя нормализуется как при создании, занятое — `409 knowledge_base_name_taken`.
 Вместе с именем переименовывается источник `upload`. `embedding_profile_id`, отличный от текущего, —
-`422` с `errors[].code = embedding_profile_change_not_supported` (нужна переиндексация всех документов; отдельная
-задача). Запрос без изменений не пишет audit.
+`422` с `errors[].code = embedding_profile_change_not_supported`: профиль меняет миграция (§2.21), потому что всем
+документам нужны новые векторы. Запрос без изменений не пишет audit.
 
 **Удаление (`DELETE`, только `knowledge_bases.manage`)** — одна транзакция: KB, её список доступа и связи с
 источниками, источник `upload` и все его документы (`deletion_reason = kb_deleted`) удаляются, незавершённые jobs
@@ -1169,7 +1178,8 @@ retry не реализован (повтор того же запроса по�
 }
 ```
 
-`kind`: `ingest` \| `reindex`; `error` хранится уже redacted (стабильный код и короткое сообщение без содержимого
+`kind`: `ingest` \| `reindex` \| `embed` (векторы другого профиля для готового документа, §2.21; отмена и повтор не
+меняют статус документа); `error` хранится уже redacted (стабильный код и короткое сообщение без содержимого
 документа и секретов).
 
 ### 2.16 `audit` (§8 п.9)
@@ -1526,6 +1536,42 @@ UTC) сравнивается с **оценкой** стоимости в реа
   администратор без пароля (только SSO) — `409 password_not_set`.
 - Новый `client_id` или `tenant_id` и удаление отзывают подключения источников этого типа: учётные данные `revoked`,
   источник `error` с `connector_auth_revoked` (подключить заново). Замена только секрета подключения сохраняет.
+
+### 2.21 `embedding-migrations` — смена embedding-профиля баз знаний ([ADR-042](adr/0042-switching-embedding-profile.md)) — реализовано
+
+| Метод | Путь | Назначение | Право | CSRF | Idempotency | Audit | Rate limit |
+|---|---|---|---|---|---|---|---|
+| POST | `/api/v1/embedding-migrations` | Начать перевод → `202` | `knowledge_bases.manage` | да | — | `kb.embedding_migration.started` | expensive |
+| GET | `/api/v1/embedding-migrations` | Список (cursor, `status`, `sort`: `-created_at` \| `created_at`) | `knowledge_bases.manage` | — | — | — | — |
+| GET | `/api/v1/embedding-migrations/{id}` | Состояние и прогресс | `knowledge_bases.manage` | — | — | — | — |
+| POST | `/api/v1/embedding-migrations/{id}/retry` | Новые jobs документам с ошибкой → `202` | `knowledge_bases.manage` | да | — | — | expensive |
+| POST | `/api/v1/embedding-migrations/{id}/cancel` | Отменить; поиск остаётся на прежнем профиле | `knowledge_bases.manage` | да | — | `kb.embedding_migration.cancelled` | — |
+
+Тело `POST`: `{target_profile_id, knowledge_base_ids}` (1–200). Ответ всех маршрутов:
+
+```json
+{
+  "id": "…", "status": "running", "target_profile_id": "…",
+  "knowledge_bases": [ { "id": "…", "name": "HR", "previous_profile_id": "…" } ],
+  "progress": { "documents_total": 120, "documents_ready": 80, "documents_failed": 1,
+                "failed_documents": [ { "document_id": "…", "filename": "a.pdf", "job_id": "…",
+                                        "error_code": "provider_auth_failed" } ] },
+  "error_code": null, "created_at": "…", "finished_at": null
+}
+```
+
+- `status`: `running` → `completed` \| `failed` \| `cancelled`; `progress` есть только у `running`, в
+  `failed_documents` — первые 20. `error_code`: `embedding_profile_unavailable`, `embedding_migration_incomplete_group`
+  (у `failed`), `knowledge_bases_deleted` (у `cancelled`).
+- До `completed` поиск и чат работают на прежнем профиле. Базы знаний и их ассистенты переключаются одной
+  транзакцией, когда векторы нового профиля есть у каждого chunk текущих версий. Документ с ошибкой держит
+  переключение, пока его не повторят или не удалят.
+- `422` (`errors[].code`): `unknown_embedding_profile`, `embedding_profile_not_active`, `provider_unavailable`,
+  `provider_disabled`, `dimensions_not_indexable`, `chunks_exceed_model_input` (поле `target_profile_id`);
+  `unknown_knowledge_base`, `already_uses_profile` (поле `knowledge_base_ids`).
+- `409`: `embedding_migration_running`, `embedding_migration_incomplete_group`; `retry` и `cancel` завершённой
+  миграции — `invalid_state`.
+- Откат — новая миграция на прежний профиль: сохранённые векторы используются повторно.
 
 ## 3. Chat streaming — SSE (§5, §6)
 

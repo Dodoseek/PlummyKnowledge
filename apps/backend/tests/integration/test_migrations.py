@@ -118,6 +118,8 @@ async def test_identity_tables_are_created(migrator: Migrator, database_url: str
         "document_chunks",
         "document_versions",
         "documents",
+        "embedding_migration_items",
+        "embedding_migrations",
         "embedding_provider_configs",
         "embeddings",
         "generation_runs",

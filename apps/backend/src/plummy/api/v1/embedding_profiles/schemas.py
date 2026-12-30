@@ -9,6 +9,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field
 
 from plummy.application.pagination import Page
+from plummy.application.ports import ProfileVectors
 from plummy.application.providers.embedding_profiles import ProfileTestReport
 from plummy.domain.ai import (
     MAX_DIMENSIONS,
@@ -117,4 +118,20 @@ class EmbeddingProfileTestResponse(BaseModel):
             expected_dimensions=report.expected_dimensions,
             actual_dimensions=report.actual_dimensions,
             error=error,
+        )
+
+
+class ProfileVectorsResponse(BaseModel):
+    vectors: int
+    knowledge_bases: int
+    running_migrations: int
+    deletable: bool
+
+    @classmethod
+    def build(cls, stored: ProfileVectors) -> ProfileVectorsResponse:
+        return cls(
+            vectors=stored.vectors,
+            knowledge_bases=stored.knowledge_bases,
+            running_migrations=stored.migrations,
+            deletable=not stored.in_use,
         )

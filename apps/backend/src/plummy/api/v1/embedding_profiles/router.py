@@ -16,6 +16,7 @@ from plummy.api.v1.embedding_profiles.schemas import (
     EmbeddingProfileListResponse,
     EmbeddingProfileResponse,
     EmbeddingProfileTestResponse,
+    ProfileVectorsResponse,
     UpdateEmbeddingProfileRequest,
 )
 from plummy.application.pagination import SortSpec
@@ -114,3 +115,25 @@ async def test_profile(
 ) -> EmbeddingProfileTestResponse:
     report = await resources.admin.embedding_profiles.test.execute(context, profile_id)
     return EmbeddingProfileTestResponse.build(report)
+
+
+@router.get("/{profile_id}/vectors", response_model=ProfileVectorsResponse)
+async def get_profile_vectors(
+    profile_id: UUID, context: Reader, resources: ResourcesDep
+) -> ProfileVectorsResponse:
+    return ProfileVectorsResponse.build(
+        await resources.admin.embedding_profiles.vectors.execute(context, profile_id)
+    )
+
+
+@router.delete(
+    "/{profile_id}/vectors", response_model=ProfileVectorsResponse, status_code=status.HTTP_202_ACCEPTED
+)
+async def delete_profile_vectors(
+    profile_id: UUID, request: Request, context: Manager, resources: ResourcesDep
+) -> ProfileVectorsResponse:
+    """In the background; only while no knowledge base and no running migration uses the profile."""
+    stored = await resources.admin.embedding_profiles.delete_vectors.execute(
+        context, client_info(request), profile_id
+    )
+    return ProfileVectorsResponse.build(stored)

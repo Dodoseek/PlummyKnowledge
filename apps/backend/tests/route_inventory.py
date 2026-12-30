@@ -131,6 +131,14 @@ ROUTES: dict[tuple[str, str], Rule] = {
     ("GET", "/embedding-profiles/{profile_id}"): perm(P.PROVIDERS_READ),
     ("PATCH", "/embedding-profiles/{profile_id}"): perm(P.PROVIDERS_MANAGE),
     ("POST", "/embedding-profiles/{profile_id}/test"): perm(P.PROVIDERS_MANAGE),
+    ("GET", "/embedding-profiles/{profile_id}/vectors"): perm(P.PROVIDERS_READ),
+    ("DELETE", "/embedding-profiles/{profile_id}/vectors"): perm(P.PROVIDERS_MANAGE),
+    # Moving knowledge bases to another embedding profile (ADR-042).
+    ("GET", "/embedding-migrations"): perm(P.KNOWLEDGE_BASES_MANAGE),
+    ("POST", "/embedding-migrations"): perm(P.KNOWLEDGE_BASES_MANAGE),
+    ("GET", "/embedding-migrations/{migration_id}"): perm(P.KNOWLEDGE_BASES_MANAGE),
+    ("POST", "/embedding-migrations/{migration_id}/retry"): perm(P.KNOWLEDGE_BASES_MANAGE),
+    ("POST", "/embedding-migrations/{migration_id}/cancel"): perm(P.KNOWLEDGE_BASES_MANAGE),
     # Knowledge bases and documents: the access level to the knowledge base (SECURITY_MODEL §3.4).
     ("GET", "/knowledge-bases"): kb("listed"),
     ("POST", "/knowledge-bases"): perm(P.KNOWLEDGE_BASES_MANAGE),

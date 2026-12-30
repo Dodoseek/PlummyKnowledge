@@ -25,7 +25,14 @@ from plummy.application.pagination import Page, PageRequest
 from plummy.application.ports import Clock, JobQuery, JobQueue, RateLimiter, UnitOfWork, UnitOfWorkFactory
 from plummy.application.security import ClientInfo, SecurityContext
 from plummy.domain.audit import AuditAction
-from plummy.domain.documents import DocumentStatus, IngestionJob, JobStage, JobStatus, VersionStatus
+from plummy.domain.documents import (
+    DocumentStatus,
+    IngestionJob,
+    JobKind,
+    JobStage,
+    JobStatus,
+    VersionStatus,
+)
 from plummy.domain.identity import Permission
 from plummy.domain.sources import SyncJob
 
@@ -174,13 +181,16 @@ class RetryJob:
             if version is None or version.status is VersionStatus.DELETED:
                 raise JobNotRetryableError("The document version of this job no longer exists.")
             locked.status, locked.result = JobStatus.QUEUED, None
-            locked.stage = JobStage.CHUNK if version.extracted_storage_key is not None else JobStage.FETCH
+            if locked.kind is JobKind.EMBED:
+                locked.stage = JobStage.EMBED
+            else:
+                locked.stage = JobStage.CHUNK if version.extracted_storage_key is not None else JobStage.FETCH
             locked.attempt = 0
             locked.error_code = locked.error_message = None
             locked.started_at = locked.finished_at = None
             await uow.ingestion_jobs.save(locked)
             await uow.ingestion_jobs.set_task_id(locked.id, None)
-            if version.status is not VersionStatus.READY:
+            if version.status is not VersionStatus.READY and locked.kind is not JobKind.EMBED:
                 await uow.documents.reset_version(version.id, at=now)
                 await uow.documents.set_status(document.id, DocumentStatus.PENDING, at=now)
             await uow.audit.record(
@@ -224,7 +234,8 @@ class CancelJob:
             job.status, job.result = JobStatus.CANCELLED, None
             job.error_code, job.error_message, job.finished_at = CANCELLED_BY_ADMIN, CANCELLED_MESSAGE, now
             await uow.ingestion_jobs.save(job)
-            if document is not None and document.deleted_at is None:
+            # An ``embed`` job never changed the document (ADR-042): there is nothing to put back.
+            if document is not None and document.deleted_at is None and job.kind is not JobKind.EMBED:
                 version = (
                     await uow.documents.get_version(job.document_version_id)
                     if job.document_version_id is not None
