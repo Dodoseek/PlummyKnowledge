@@ -14,7 +14,7 @@ from plummy.application.ingestion.chunking import ChunkDraft
 from plummy.application.pagination import Page, PageRequest
 from plummy.application.retrieval.model import ChunkHit, RetrievalScope
 from plummy.application.usage.ports import UsageRepository
-from plummy.domain.ai import AIProvider, EmbeddingProfile, ModelConfig, TestStatus
+from plummy.domain.ai import AIProvider, EmbeddingProfile, ModelConfig, ProviderType, TestStatus
 from plummy.domain.assistants import Assistant
 from plummy.domain.audit import AuditEntry, AuditEvent, AuditRecord
 from plummy.domain.chat import Conversation, GenerationRun, Message, MessageCitation, MessageStatus
@@ -491,6 +491,12 @@ class InstanceStateRepository(Protocol):
 
     async def save(self, state: InstanceState) -> None: ...
 
+    async def default_embedding_profile(self) -> UUID | None:
+        """The profile of new knowledge bases that name none (ADR-043 §6)."""
+        ...
+
+    async def set_default_embedding_profile(self, profile_id: UUID | None) -> None: ...
+
     async def record_installed_version(self, version: str, *, at: datetime) -> str | None:
         """Set the installed version (ADR-041 §6) under a row lock; return the previous one."""
         ...
@@ -663,6 +669,10 @@ class ProviderRepository(Protocol):
 
     async def get_by_name(self, name: str) -> AIProvider | None: ...
 
+    async def first_of_type(self, provider_type: ProviderType) -> AIProvider | None:
+        """The oldest one."""
+        ...
+
     async def page(self, page: PageRequest) -> Page[AIProvider]: ...
 
     async def update(self, provider: AIProvider, *, at: datetime) -> None:
@@ -694,8 +704,25 @@ class ModelConfigRepository(Protocol):
     async def delete_for_provider(self, provider_id: UUID) -> int: ...
 
 
+@dataclass(frozen=True, slots=True)
+class EmbeddingOption:
+    """An embedding profile a knowledge base may use, with its provider."""
+
+    profile: EmbeddingProfile
+    provider: AIProvider
+    knowledge_bases: int  # that use it now
+
+
 class EmbeddingProfileRepository(Protocol):
     async def page(self, page: PageRequest) -> Page[EmbeddingProfile]: ...
+
+    async def options(self) -> list[EmbeddingOption]:
+        """The active profiles by name."""
+        ...
+
+    async def for_model(self, provider_id: UUID, model_id: str) -> EmbeddingProfile | None:
+        """The newest profile of the model that is not retired; an active one first."""
+        ...
 
     async def get(self, profile_id: UUID) -> EmbeddingProfile | None: ...
 

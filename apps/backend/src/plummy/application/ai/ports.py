@@ -15,6 +15,11 @@ from typing import Literal, Protocol
 
 from plummy.core.network.policy import EgressPurpose
 from plummy.domain.ai import ProviderType
+from plummy.domain.local_models import (
+    DEFAULT_AUTO_UNLOAD_SECONDS,
+    DEFAULT_BATCH_SIZE,
+    DEFAULT_MAX_TOKENS,
+)
 from plummy.domain.secrets import SecretValue
 
 # --- cancellation ---------------------------------------------------------------------------------------
@@ -311,6 +316,15 @@ class EmbeddingProvider(Protocol):
 
 
 @dataclass(frozen=True, slots=True)
+class LocalInference:
+    """How the local model works on a request (ADR-043 §5); set on its settings page."""
+
+    batch_size: int = DEFAULT_BATCH_SIZE
+    max_tokens: int = DEFAULT_MAX_TOKENS
+    auto_unload_seconds: int = DEFAULT_AUTO_UNLOAD_SECONDS
+
+
+@dataclass(frozen=True, slots=True)
 class ProviderConnection:
     """Where and how to reach one configured provider. ``base_url`` has no trailing slash."""
 
@@ -318,6 +332,7 @@ class ProviderConnection:
     base_url: str
     api_key: SecretValue | None = None
     timeout_seconds: float = 60.0
+    local: LocalInference | None = None  # only for the local model
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "base_url", self.base_url.rstrip("/"))

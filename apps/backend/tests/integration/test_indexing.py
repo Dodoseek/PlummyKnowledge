@@ -27,6 +27,7 @@ from plummy.application.ai.ports import (
     ProviderAuthError,
     ProviderConnection,
     ProviderError,
+    ProviderGateway,
     ProviderTimeoutError,
     UsageMeter,
     UsageReport,
@@ -43,7 +44,7 @@ from plummy.infrastructure.db.unit_of_work import SqlAlchemyUnitOfWorkFactory
 from plummy.infrastructure.db.usage import SqlUsageRecorder
 from plummy.infrastructure.db.usage_stats import SqlUsageStats
 from plummy.infrastructure.db.vector_index import PgVectorIndexManager
-from plummy.workers.app import MAINTENANCE_QUEUE, VECTOR_INDEX_TASK
+from plummy.workers.app import EMBEDDINGS_QUEUE, MAINTENANCE_QUEUE, VECTOR_INDEX_TASK
 from tests.integration.harness import running_auth_app
 from tests.integration.spending import limit, spend
 from tests.integration.test_document_upload import FAKE_KEY, Env, docx_bytes, job_row, make_env, run, uploaded
@@ -117,7 +118,9 @@ async def env(
         yield await make_env(harness)
 
 
-async def index(env: Env, job_id: str, embedder: FakeEmbedder) -> RunOutcome:
+async def index(
+    env: Env, job_id: str, embedder: FakeEmbedder, *, gateway: ProviderGateway | None = None, **options: Any
+) -> RunOutcome:
     """What the ``index_job`` task does, against the harness database and storage."""
     engine = create_engine(env.harness.settings, application_name="plummy-test-worker")
     sessions = create_session_factory(engine)
@@ -127,7 +130,7 @@ async def index(env: Env, job_id: str, embedder: FakeEmbedder) -> RunOutcome:
             env.storage,
             SystemClock(),
             chunker=StructuredChunker(),
-            gateway=FakeGateway(embedder),  # type: ignore[arg-type]
+            gateway=gateway or FakeGateway(embedder),  # type: ignore[arg-type]
             vault=env.harness.resources.secrets,
             indexes=PgVectorIndexManager(engine),
             jobs=env.harness.resources.jobs,
@@ -135,6 +138,7 @@ async def index(env: Env, job_id: str, embedder: FakeEmbedder) -> RunOutcome:
             limits=UsageLimitGuard(
                 SqlAlchemyUnitOfWorkFactory(sessions), SqlUsageStats(sessions, SystemClock()), SystemClock()
             ),
+            **options,
         )
         return await runner.execute(UUID(job_id))
     finally:
@@ -506,3 +510,31 @@ async def test_the_index_functions_refuse_what_no_profile_allows(env: Env) -> No
     finally:
         await engine.dispose()
     assert await env.harness.sql("SELECT 1 FROM pg_indexes WHERE indexname LIKE 'ix_embeddings_hnsw_%'") == []
+
+
+# --- a slow model (ADR-043) -----------------------------------------------------------------------------
+
+
+async def test_a_run_out_of_time_goes_on_later_with_the_same_attempt(env: Env) -> None:
+    job_id, document_id = await extracted(env)
+    embedder = FakeEmbedder(max_batch=1)
+    moment = 0.0
+
+    def clock() -> float:  # every look at the clock takes a second: two batches per run
+        nonlocal moment
+        moment += 1
+        return moment
+
+    outcomes = []
+    while (outcome := await index(env, job_id, embedder, budget=3.0, monotonic=clock)) is RunOutcome.PAUSED:
+        outcomes.append(outcome)
+        assert await job_row(env, job_id) == ("queued", "embed", None, 1, None)
+        assert (await state(env, document_id))[0] == "processing"  # not searchable half-way
+        assert len(env.harness.queued_messages(EMBEDDINGS_QUEUE)) == len(outcomes) + 1
+        assert len(outcomes) < 10
+    assert outcome is RunOutcome.SUCCEEDED
+    assert outcomes
+    assert len(embedder.embedded) == len(set(embedder.embedded))  # nothing is embedded twice
+    chunks, vectors = await counts(env, document_id)
+    assert chunks == vectors == len(embedder.embedded)
+    assert await job_row(env, job_id) == ("succeeded", "finalize", "processed", 1, None)

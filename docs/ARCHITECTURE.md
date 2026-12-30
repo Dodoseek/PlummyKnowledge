@@ -163,7 +163,8 @@ API и worker запускаются независимо (§11). Healthcheck и
 | `usage` | Учёт токенов и стоимости AI ([ADR-031](adr/0031-ai-usage-and-cost-accounting.md)): события вызовов провайдеров, агрегаты, прайс-лист и пересчёт, billing API провайдеров, статистика, лимиты расходов |
 | `notifications` | Свои уведомления пользователя в интерфейсе и письма о них (ADR-031 §9) |
 | `integrations/ai` | Адаптеры `LLMProvider`: OpenAI, Anthropic, Ollama, OpenAI-compatible |
-| `integrations/embeddings` | Адаптеры `EmbeddingProvider` |
+| `integrations/embeddings` | Адаптеры `EmbeddingProvider`, включая локальную BGE-M3 (`integrations/ai/local.py`) |
+| `local_models` | Установка, память, настройки и активация локальной BGE-M3 ([ADR-043](adr/0043-local-bge-m3-embeddings.md)); inference — отдельный сервис `embedding-service` |
 | `integrations/storage` | `StorageProvider`: local FS, S3/MinIO |
 | `integrations/sources` | `DataSourceConnector`: Google Drive, Microsoft 365, Yandex Disk ([ADR-040](adr/0040-yandex-disk-connector.md)) |
 | `integrations/billing` | Чтение начисленных сумм: OpenAI Costs API, Anthropic Cost API (за `BillingClient`) |
@@ -306,6 +307,11 @@ class EmbeddingProvider(Protocol):
 
 Отдельный интерфейс от `LLMProvider` (§5). Каждый вектор связан с embedding profile (§9); смена модели/профиля
 требует переиндексации (§5).
+
+Локальная BGE-M3 ([ADR-043](adr/0043-local-bge-m3-embeddings.md)) — ещё один адаптер этого интерфейса: он обращается к
+`embedding-service`, где модель загружается в память при первом запросе и выгружается по бездействию. Pipeline и
+retrieval о ней не знают. Если большой документ не успевает получить векторы за 20 минут, job индексации возвращается в
+очередь (`paused`) и продолжает с chunks без векторов, не расходуя попытку.
 
 ### 8.3 `ParserProvider` (§3, §6)
 

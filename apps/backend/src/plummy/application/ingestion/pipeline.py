@@ -80,6 +80,7 @@ class RunOutcome(StrEnum):
     DEAD = "dead"  # transient errors exhausted the attempts
     SKIPPED = "skipped"  # unknown or already finished job, or not this phase's turn
     HANDED_OFF = "handed_off"  # extract phase done, the index phase is queued
+    PAUSED = "paused"  # out of time, not of attempts: the job is queued again and goes on from there
 
 
 class Phase(StrEnum):

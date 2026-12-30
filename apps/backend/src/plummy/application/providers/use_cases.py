@@ -18,6 +18,7 @@ from uuid import UUID
 from plummy.application.ai.ports import (
     EndpointNotAllowed,
     InvalidEndpoint,
+    LocalInference,
     ProviderConnection,
     ProviderEgressDeniedError,
     ProviderError,
@@ -50,6 +51,7 @@ from plummy.application.security import ClientInfo, SecurityContext
 from plummy.core.ids import new_id
 from plummy.core.network.policy import EgressPurpose
 from plummy.domain.ai import (
+    CHAT_CAPABLE,
     DEFAULT_TIMEOUT_SECONDS,
     KEY_REQUIRED,
     AIProvider,
@@ -65,6 +67,7 @@ from plummy.domain.ai import (
 )
 from plummy.domain.audit import AuditAction, AuditOutcome
 from plummy.domain.identity import Permission
+from plummy.domain.local_models import BGE_M3
 from plummy.domain.secrets import SecretKind, SecretValue
 
 PROVIDER_NOT_FOUND: Final = "Provider not found."
@@ -121,8 +124,23 @@ async def enforce_test_limit(limiter: RateLimiter) -> None:
 async def connection_for(uow: UnitOfWork, vault: SecretVault, provider: AIProvider) -> ProviderConnection:
     """Decrypts the key at the point of use. Raises ``secret_unavailable`` if the key ring lost its key."""
     key = await vault.reveal(uow, provider.secret_id) if provider.secret_id is not None else None
+    local = None
+    if provider.provider_type is ProviderType.LOCAL_BGE_M3:
+        model = await uow.local_models.get(BGE_M3.key)
+        if model is not None:
+            local = LocalInference(model.batch_size, model.max_tokens, model.auto_unload_seconds)
     return ProviderConnection(
-        provider.provider_type, provider.base_url, key, timeout_seconds=float(provider.timeout_seconds)
+        provider.provider_type,
+        provider.base_url,
+        key,
+        timeout_seconds=float(provider.timeout_seconds),
+        local=local,
+    )
+
+
+def managed_automatically(field_name: str) -> InvalidInputError:
+    return InvalidInputError(
+        field_name, "managed_automatically", "The local model is managed in the embedding model settings."
     )
 
 
@@ -195,6 +213,8 @@ class CreateProvider:
 
     async def execute(self, context: SecurityContext, client: ClientInfo, data: ProviderInput) -> AIProvider:
         context.require(Permission.PROVIDERS_MANAGE)
+        if data.provider_type is ProviderType.LOCAL_BGE_M3:
+            raise managed_automatically("provider_type")
         try:
             name = normalize_name("name", data.name)
             timeout = validate_timeout(data.timeout_seconds or DEFAULT_TIMEOUT_SECONDS)
@@ -265,6 +285,8 @@ class UpdateProvider:
             self._uow() as uow
         ):  # the type is immutable: read it to validate the endpoint outside a lock
             provider_type = (await load_provider(uow, provider_id)).provider_type
+        if provider_type is ProviderType.LOCAL_BGE_M3 and (patch.api_key or patch.base_url is not None):
+            raise managed_automatically("api_key" if patch.api_key else "base_url")
         secret = _secret(provider_type, patch.api_key) if patch.api_key_set else None
         if base_url is not None:
             await check_endpoint(self._gateway, base_url, provider_type)
@@ -512,7 +534,11 @@ class CreateModel:
             updated_at=now,
         )
         async with self._uow() as uow:
-            await load_provider(uow, provider_id, for_update=True)
+            provider = await load_provider(uow, provider_id, for_update=True)
+            if provider.provider_type not in CHAT_CAPABLE:
+                raise InvalidInputError(
+                    "model_id", "capability_not_supported", "This provider type has no chat models."
+                )
             try:
                 await uow.models.add(model)
             except UniqueViolationError:

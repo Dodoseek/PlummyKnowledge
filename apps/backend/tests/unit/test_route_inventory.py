@@ -14,6 +14,7 @@ from dataclasses import dataclass
 import pytest
 from fastapi.dependencies.models import Dependant
 from fastapi.routing import APIRoute, iter_route_contexts
+from pydantic import ValidationError
 
 from plummy.api.security import (
     GENERAL_LIMIT_EXEMPT,
@@ -21,6 +22,10 @@ from plummy.api.security import (
     get_authenticated,
     limit_by_address,
     verify_origin,
+)
+from plummy.api.v1.embedding_providers.schemas import (
+    ActivateEmbeddingProviderRequest,
+    UpdateLocalModelSettingsRequest,
 )
 from plummy.domain.identity import Permission
 from plummy.domain.identity.permissions import SYSTEM_ROLE_PERMISSIONS, SystemRole
@@ -143,10 +148,26 @@ def test_system_roles_match_the_documented_matrix() -> None:
 def test_sc02_no_route_changes_instance_settings(routes: list[Found]) -> None:
     """SC-02: Instance Settings, the network allowlist among them, are read-only through the API (ADR-006)."""
     for route in routes:
+        if route.path.startswith(f"{V1}/settings/embedding-providers"):
+            continue  # not Instance Settings: see the next test
         if route.path.startswith((f"{V1}/system", f"{V1}/settings")):
             # Read-only: the settings and the release check result (ADR-041 §7).
             assert route.method == "GET"
             assert route.path in (f"{V1}/system/settings", f"{V1}/system/updates")
+
+
+def test_sc02_the_local_model_takes_no_address_path_or_model_from_a_request() -> None:
+    """ADR-043 §8: where the service is, what is downloaded and where to is the server's configuration."""
+    assert set(ActivateEmbeddingProviderRequest.model_fields) == {"provider", "embedding_profile_id"}
+    assert set(UpdateLocalModelSettingsRequest.model_fields) == {
+        "batch_size",
+        "max_tokens",
+        "auto_unload_timeout",
+    }
+    for model in (ActivateEmbeddingProviderRequest, UpdateLocalModelSettingsRequest):
+        assert model.model_config["extra"] == "forbid"
+    with pytest.raises(ValidationError):
+        ActivateEmbeddingProviderRequest.model_validate({"provider": "https://example.com/model"})
 
 
 def test_routes_without_a_session_are_limited_per_address(routes: list[Found]) -> None:

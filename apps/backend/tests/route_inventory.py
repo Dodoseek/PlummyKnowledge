@@ -133,6 +133,17 @@ ROUTES: dict[tuple[str, str], Rule] = {
     ("POST", "/embedding-profiles/{profile_id}/test"): perm(P.PROVIDERS_MANAGE),
     ("GET", "/embedding-profiles/{profile_id}/vectors"): perm(P.PROVIDERS_READ),
     ("DELETE", "/embedding-profiles/{profile_id}/vectors"): perm(P.PROVIDERS_MANAGE),
+    # The embedding model of new knowledge bases and the local one (ADR-043).
+    ("GET", "/settings/embedding-providers"): perm(P.PROVIDERS_READ),
+    ("PUT", "/settings/embedding-providers/active"): perm(P.PROVIDERS_MANAGE),
+    ("GET", "/settings/embedding-providers/bge-m3/status"): perm(P.PROVIDERS_READ),
+    ("POST", "/settings/embedding-providers/bge-m3/download"): perm(P.PROVIDERS_MANAGE),
+    ("POST", "/settings/embedding-providers/bge-m3/download/cancel"): perm(P.PROVIDERS_MANAGE),
+    ("PATCH", "/settings/embedding-providers/bge-m3/settings"): perm(P.PROVIDERS_MANAGE),
+    ("POST", "/settings/embedding-providers/bge-m3/load"): perm(P.PROVIDERS_MANAGE),
+    ("POST", "/settings/embedding-providers/bge-m3/unload"): perm(P.PROVIDERS_MANAGE),
+    ("POST", "/settings/embedding-providers/bge-m3/test"): perm(P.PROVIDERS_MANAGE),
+    ("DELETE", "/settings/embedding-providers/bge-m3"): perm(P.PROVIDERS_MANAGE),
     # Moving knowledge bases to another embedding profile (ADR-042).
     ("GET", "/embedding-migrations"): perm(P.KNOWLEDGE_BASES_MANAGE),
     ("POST", "/embedding-migrations"): perm(P.KNOWLEDGE_BASES_MANAGE),

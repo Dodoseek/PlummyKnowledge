@@ -62,7 +62,7 @@ CANCELLED_BY_KB_DELETION: Final = "kb_deleted"
 @dataclass(frozen=True, slots=True)
 class KnowledgeBaseInput:
     name: str
-    embedding_profile_id: UUID
+    embedding_profile_id: UUID | None = None  # the default one (ADR-043 §6)
     description: str | None = None
 
 
@@ -121,27 +121,30 @@ class CreateKnowledgeBase:
         except InvalidKnowledgeInputError as exc:
             raise InvalidInputError(exc.field, exc.code, str(exc)) from None
         now = self._clock.now()
-        kb = KnowledgeBase(
-            id=new_id(),
-            name=name,
-            description=description,
-            embedding_profile_id=data.embedding_profile_id,
-            created_by=context.user_id,
-            created_at=now,
-            updated_at=now,
-        )
-        source = DataSource(
-            id=new_id(),
-            type=DataSourceType.UPLOAD,
-            name=upload_source_name(name),
-            status=DataSourceStatus.ACTIVE,
-            owner_knowledge_base_id=kb.id,
-            created_by=context.user_id,
-            created_at=now,
-            updated_at=now,
-        )
         async with self._uow() as uow:
-            profile = await require_usable_profile(uow, data.embedding_profile_id, PROFILE_FIELD)
+            profile_id = data.embedding_profile_id or await uow.instance.default_embedding_profile()
+            if profile_id is None:
+                raise InvalidInputError(PROFILE_FIELD, "required", "Choose an embedding profile.")
+            profile = await require_usable_profile(uow, profile_id, PROFILE_FIELD)
+            kb = KnowledgeBase(
+                id=new_id(),
+                name=name,
+                description=description,
+                embedding_profile_id=profile.id,
+                created_by=context.user_id,
+                created_at=now,
+                updated_at=now,
+            )
+            source = DataSource(
+                id=new_id(),
+                type=DataSourceType.UPLOAD,
+                name=upload_source_name(name),
+                status=DataSourceStatus.ACTIVE,
+                owner_knowledge_base_id=kb.id,
+                created_by=context.user_id,
+                created_at=now,
+                updated_at=now,
+            )
             if await uow.knowledge_bases.get_by_name(name) is not None:
                 raise KnowledgeBaseNameTakenError(NAME_TAKEN)
             try:

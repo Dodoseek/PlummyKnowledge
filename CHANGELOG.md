@@ -17,6 +17,17 @@ separately.
   the knowledge bases and their assistants then switch at the same moment. The previous vectors stay, so going back
   needs no new embeddings; they can be deleted once nothing uses them
   (`GET`/`DELETE /embedding-profiles/{id}/vectors`).
+- Optional local embedding model BGE-M3: multilingual, 1024 dimensions, no external API
+  (`/settings/embedding-providers`). Nothing is downloaded until an administrator asks for it (2.28 GB from the
+  official repository, a fixed revision with checked SHA-256). The model is loaded into memory by the first request,
+  leaves it after 10 idle minutes or on request, and can be deleted from the disk and downloaded again.
+- A default embedding model for new knowledge bases: `embedding_profile_id` may be omitted in
+  `POST /knowledge-bases` once one is chosen.
+
+### Changed
+
+- Indexing a very large document no longer fails when its embeddings take longer than one background task may run:
+  the job returns to the queue and goes on where it stopped, without using up an attempt.
 
 ### Security
 

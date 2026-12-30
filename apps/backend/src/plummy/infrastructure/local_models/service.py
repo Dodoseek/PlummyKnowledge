@@ -43,6 +43,10 @@ class EmbeddingServiceClient:
         self._http, self._spec = http, spec
         self._url = url.rstrip("/") if url else None
 
+    @property
+    def model_id(self) -> str:
+        return self._spec.model_id
+
     async def info(self) -> RuntimeInfo:
         return self._info(await self._call("GET", "/v1/status"))
 

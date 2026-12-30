@@ -48,6 +48,7 @@ from plummy.application.ports import (
     DocumentQuery,
     DocumentRepository,
     EmbeddingMigrationRepository,
+    EmbeddingOption,
     EmbeddingProfileRepository,
     EncryptedSecret,
     GenerationRunRepository,
@@ -893,6 +894,20 @@ class SqlInstanceStateRepository:
             )
         )
 
+    async def default_embedding_profile(self) -> UUID | None:
+        return await self._db.scalar(
+            select(InstanceStateModel.default_embedding_config_id).where(
+                InstanceStateModel.id == INSTANCE_STATE_ID
+            )
+        )
+
+    async def set_default_embedding_profile(self, profile_id: UUID | None) -> None:
+        await self._db.execute(
+            update(InstanceStateModel)
+            .where(InstanceStateModel.id == INSTANCE_STATE_ID)
+            .values(default_embedding_config_id=profile_id, updated_at=func.now())
+        )
+
     async def record_installed_version(self, version: str, *, at: datetime) -> str | None:
         row = await self._load(for_update=True)
         previous = row.installed_version
@@ -1337,6 +1352,14 @@ class SqlProviderRepository:
     async def get_by_name(self, name: str) -> AIProvider | None:
         return await self._one(self._select().where(AIProviderModel.name == name))
 
+    async def first_of_type(self, provider_type: ProviderType) -> AIProvider | None:
+        return await self._one(
+            self._select()
+            .where(AIProviderModel.provider_type == str(provider_type))
+            .order_by(AIProviderModel.created_at, AIProviderModel.id)
+            .limit(1)
+        )
+
     async def page(self, page: PageRequest) -> Page[AIProvider]:
         statement = select(AIProviderModel).where(AIProviderModel.deleted_at.is_(None))
         result = await paginate(self._db, statement, AIProviderModel, page, lambda row: row)
@@ -1491,6 +1514,48 @@ class SqlEmbeddingProfileRepository:
         return await paginate(
             self._db, select(EmbeddingProfileModel), EmbeddingProfileModel, page, _embedding_profile
         )
+
+    async def options(self) -> list[EmbeddingOption]:
+        used = (
+            select(func.count())
+            .select_from(KnowledgeBaseModel)
+            .where(
+                KnowledgeBaseModel.embedding_config_id == EmbeddingProfileModel.id,
+                KnowledgeBaseModel.deleted_at.is_(None),
+            )
+            .correlate(EmbeddingProfileModel)
+            .scalar_subquery()
+        )
+        rows = await self._db.execute(
+            select(EmbeddingProfileModel, AIProviderModel, SecretReferenceModel.hint, used)
+            .join(AIProviderModel, AIProviderModel.id == EmbeddingProfileModel.provider_id)
+            .outerjoin(SecretReferenceModel, SecretReferenceModel.id == AIProviderModel.secret_ref_id)
+            .where(
+                EmbeddingProfileModel.status == str(EmbeddingProfileStatus.ACTIVE),
+                AIProviderModel.deleted_at.is_(None),
+            )
+            .order_by(EmbeddingProfileModel.name, EmbeddingProfileModel.id)
+        )
+        return [
+            EmbeddingOption(_embedding_profile(profile), _provider(provider, hint), int(count or 0))
+            for profile, provider, hint, count in rows
+        ]
+
+    async def for_model(self, provider_id: UUID, model_id: str) -> EmbeddingProfile | None:
+        row = await self._db.scalar(
+            select(EmbeddingProfileModel)
+            .where(
+                EmbeddingProfileModel.provider_id == provider_id,
+                EmbeddingProfileModel.model_id == model_id,
+                EmbeddingProfileModel.status != str(EmbeddingProfileStatus.RETIRED),
+            )
+            .order_by(
+                (EmbeddingProfileModel.status == str(EmbeddingProfileStatus.ACTIVE)).desc(),
+                EmbeddingProfileModel.created_at.desc(),
+            )
+            .limit(1)
+        )
+        return _embedding_profile(row) if row is not None else None
 
     async def get(self, profile_id: UUID) -> EmbeddingProfile | None:
         row = await self._db.get(EmbeddingProfileModel, profile_id)

@@ -60,7 +60,7 @@ ONNX Runtime уже используется в `worker-ingestion` ([ADR-035](00
   блокировкой: параллельные первые запросы ждут одну загрузку.
 - Запрос во время выгрузки ждёт её конца и загружает модель снова. Таймер бездействия считает от последнего успешного
   использования и не срабатывает, пока есть активные или ожидающие операции.
-- Ручная выгрузка ждёт текущие операции до 30 секунд, затем отвечает `409 model_busy`; работа не прерывается.
+- Ручная выгрузка ждёт текущие операции до 30 секунд, затем отвечает `409 local_model_busy`; работа не прерывается.
 - Один inference одновременно (настраивается), очередь ограничена; вопросы пользователей идут раньше пакетов
   индексации. Переполнение — `503`, adapter повторяет.
 - `memory_usage` — RSS дочернего процесса; если платформа не даёт значения, поле равно `null`.
@@ -81,7 +81,7 @@ embedding profile, а не замена файлов под существующ
 
 ### 5. Состояние и настройки
 
-Таблица `local_models`: `installation_status` (`not_downloaded`, `downloading`, `verifying`, `installed`, `deleting`,
+Таблица `local_models`: `status` (`not_downloaded`, `downloading`, `verifying`, `installed`, `deleting`,
 `error`), revision, байты, код ошибки, lease, настройки. Состояние памяти не хранится: его сообщает сервис. Если файлов на
 диске нет, статус возвращается в `not_downloaded`.
 
@@ -104,8 +104,8 @@ embedding profile, а не замена файлов под существующ
 
 `is_active` — профиль по умолчанию или используется хотя бы одной KB. Модель при активации в память не загружается.
 
-Удаление весов запрещено (`409 model_in_use` со списком KB), пока модель активна, участвует в миграции или
-выполняет операции. Иначе: выгрузка, удаление каталога BGE-M3 внутри volume, `not_downloaded`. Провайдер, профиль и
+Удаление весов запрещено, пока модель активна или участвует в миграции (`409 local_model_in_use` со списком KB) и пока
+она выполняет запросы (`409 local_model_busy`). Иначе: выгрузка, удаление каталога BGE-M3 внутри volume, `not_downloaded`. Провайдер, профиль и
 векторы остаются.
 
 ### 7. Сеть
@@ -155,7 +155,7 @@ Override-файл `compose.gpu.yaml` и target `embeddings-gpu` с `onnxruntime-
   (`ORT_DISABLE_TELEMETRY=1`) в процессе модели и в образе `worker-ingestion`, а сеть `embeddings` не имеет выхода в
   интернет.
 - В ошибках API — код и безопасный текст, без путей и URL. Тексты не пишутся в логи сервиса.
-- Аудит: `local_model.download_requested|installed|download_failed|deleted|loaded|unloaded|settings_updated`,
+- Аудит: `local_model.download_requested|download_cancelled|installed|download_failed|deleted|loaded|unloaded|settings_updated`,
   `embedding_provider.activated`.
 
 ## Related documents

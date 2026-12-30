@@ -22,9 +22,10 @@ from plummy.application.ports import (
     VectorIndexManager,
 )
 from plummy.application.security import ClientInfo, SecurityContext
-from plummy.domain.ai import MAX_DIMENSIONS, EmbeddingProfile, EmbeddingProfileStatus
+from plummy.domain.ai import MAX_DIMENSIONS, EmbeddingProfile, EmbeddingProfileStatus, ProviderType
 from plummy.domain.audit import AuditAction
 from plummy.domain.identity import Permission
+from plummy.domain.local_models import BGE_M3, InstallationStatus
 
 logger = logging.getLogger(__name__)
 
@@ -45,10 +46,22 @@ async def require_usable_profile(uow: UnitOfWork, profile_id: UUID, field: str) 
             "dimensions_not_indexable",
             f"Vectors of more than {MAX_DIMENSIONS} dimensions cannot be indexed.",
         )
-    if await uow.providers.get(profile.provider_id) is None:
+    provider = await uow.providers.get(profile.provider_id)
+    if provider is None:
         raise InvalidInputError(
             field, "provider_unavailable", "The provider of the embedding profile was deleted."
         )
+    if provider.provider_type is ProviderType.LOCAL_BGE_M3:
+        # Locked: the files are not deleted while something starts to depend on them (ADR-043 §6).
+        model = await uow.local_models.get_for_update(BGE_M3.key)
+        if (
+            model is None
+            or model.status is not InstallationStatus.INSTALLED
+            or not profile.model_id.endswith(f"@{(model.revision or '')[:12]}")
+        ):
+            raise InvalidInputError(
+                field, "local_model_not_installed", "The local model has to be downloaded first."
+            )
     return profile
 
 

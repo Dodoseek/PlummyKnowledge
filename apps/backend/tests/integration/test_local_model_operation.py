@@ -55,6 +55,10 @@ class FakeRuntime:
     loaded: bool = False
     calls: list[str] = field(default_factory=list)
 
+    @property
+    def model_id(self) -> str:
+        return self.spec.model_id
+
     async def info(self) -> RuntimeInfo:
         return RuntimeInfo(
             status=RuntimeStatus.READY if self.loaded else RuntimeStatus.UNLOADED,

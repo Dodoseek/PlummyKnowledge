@@ -83,7 +83,7 @@ class CreateKnowledgeBaseRequest(BaseModel):
 
     name: str = Field(min_length=1, max_length=MAX_KB_NAME_LENGTH * 2)  # normalized and checked by the domain
     description: str | None = Field(default=None, max_length=MAX_KB_DESCRIPTION_LENGTH * 2)
-    embedding_profile_id: UUID
+    embedding_profile_id: UUID | None = None  # the default of the installation (settings/embedding-providers)
 
 
 class UpdateKnowledgeBaseRequest(BaseModel):

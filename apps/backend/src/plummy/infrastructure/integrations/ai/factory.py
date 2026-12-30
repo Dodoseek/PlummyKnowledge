@@ -14,14 +14,16 @@ from plummy.application.ai.ports import (
     ProviderConnection,
     UnsupportedCapability,
 )
+from plummy.application.local_models.ports import LocalModelRuntime
 from plummy.core.network.addresses import IPAddress
 from plummy.core.network.errors import EgressDenialReason, EgressDeniedError
 from plummy.core.network.policy import EgressPurpose
 from plummy.core.network.urls import parse_egress_url
-from plummy.domain.ai import EMBEDDING_CAPABLE, ProviderType
+from plummy.domain.ai import EMBEDDING_CAPABLE, LOCAL_BASE_URL, ProviderType
 from plummy.infrastructure.http.safe_client import Resolver, SafeHttpClient, SystemResolver
 from plummy.infrastructure.integrations.ai.anthropic import ANTHROPIC_BASE_URL, AnthropicProvider
 from plummy.infrastructure.integrations.ai.common import RetryPolicy
+from plummy.infrastructure.integrations.ai.local import LocalEmbeddingProvider
 from plummy.infrastructure.integrations.ai.ollama import OllamaProvider
 from plummy.infrastructure.integrations.ai.openai import (
     OPENAI_BASE_URL,
@@ -32,6 +34,7 @@ from plummy.infrastructure.integrations.ai.openai import (
 DEFAULT_BASE_URLS: Final[dict[ProviderType, str]] = {
     ProviderType.OPENAI: OPENAI_BASE_URL,
     ProviderType.ANTHROPIC: ANTHROPIC_BASE_URL,
+    ProviderType.LOCAL_BGE_M3: LOCAL_BASE_URL,
 }
 """Providers without a default (Ollama, OpenAI-compatible) need an explicit base URL."""
 
@@ -55,10 +58,16 @@ def build_llm_provider(
             return AnthropicProvider(client, connection, retry=retry)
         case ProviderType.OLLAMA:
             return OllamaProvider(client, connection, retry=retry)
+        case ProviderType.LOCAL_BGE_M3:
+            raise UnsupportedCapabilityError("The local model does not answer questions.")
 
 
 def build_embedding_provider(
-    client: SafeHttpClient, connection: ProviderConnection, *, retry: RetryPolicy | None = None
+    client: SafeHttpClient,
+    connection: ProviderConnection,
+    *,
+    local: LocalModelRuntime | None = None,
+    retry: RetryPolicy | None = None,
 ) -> EmbeddingProvider:
     purpose = EgressPurpose.EMBEDDING
     match connection.provider_type:
@@ -70,19 +79,32 @@ def build_embedding_provider(
             return OllamaProvider(client, connection, test_purpose=purpose, retry=retry)
         case ProviderType.ANTHROPIC:
             raise UnsupportedCapabilityError("Anthropic does not provide an embeddings API.")
+        case ProviderType.LOCAL_BGE_M3:
+            if local is None:
+                raise UnsupportedCapabilityError("The local model is not part of this process.")
+            return LocalEmbeddingProvider(local, connection, retry=retry)
 
 
 class HttpProviderGateway:
     """``ProviderGateway`` over ``SafeHttpClient``: every adapter connection passes the egress policy."""
 
-    def __init__(self, client: SafeHttpClient, *, resolver: Resolver | None = None) -> None:
-        self._client = client
+    def __init__(
+        self,
+        client: SafeHttpClient,
+        *,
+        local: LocalModelRuntime | None = None,
+        resolver: Resolver | None = None,
+    ) -> None:
+        self._client, self._local = client, local
         self._resolver = resolver or SystemResolver()
 
     def default_base_url(self, provider_type: ProviderType) -> str | None:
         return DEFAULT_BASE_URLS.get(provider_type)
 
     async def check_endpoint(self, base_url: str, provider_type: ProviderType) -> frozenset[EgressPurpose]:
+        if provider_type is ProviderType.LOCAL_BGE_M3:
+            # Its address is the server's configuration; the policy is enforced on every connection.
+            return frozenset({EgressPurpose.EMBEDDING})
         if "?" in base_url or "#" in base_url:
             raise InvalidEndpoint
         try:
@@ -123,7 +145,7 @@ class HttpProviderGateway:
         return build_llm_provider(self._client, connection)
 
     def embedding(self, connection: ProviderConnection) -> EmbeddingProvider:
-        return build_embedding_provider(self._client, connection)
+        return build_embedding_provider(self._client, connection, local=self._local)
 
     async def test_connection(
         self,

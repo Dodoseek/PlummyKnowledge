@@ -31,6 +31,7 @@ from plummy.api.security import CurrentContext, RequirePermission
 from plummy.application.security import SecurityContext
 from plummy.domain.identity import Permission
 from plummy.domain.identity.permissions import SYSTEM_ROLE_PERMISSIONS, SystemRole
+from tests.fake_local_model import FakeLocalRuntime, use_local_runtime
 from tests.integration import test_assistants_api as assistants
 from tests.integration.harness import running_auth_app
 from tests.integration.rbac import CSRF_HEADER
@@ -72,6 +73,8 @@ BODIES: dict[tuple[str, str], dict[str, Any]] = {
         "dimensions": 8,
     },
     ("PATCH", "/embedding-profiles/{profile_id}"): {"name": "Matrix"},
+    ("PUT", "/settings/embedding-providers/active"): {"embedding_profile_id": MISSING},
+    ("PATCH", "/settings/embedding-providers/bge-m3/settings"): {"batch_size": 8},
     ("POST", "/embedding-migrations"): {"target_profile_id": MISSING, "knowledge_base_ids": [MISSING]},
     ("POST", "/knowledge-bases"): {"name": "Matrix", "embedding_profile_id": MISSING},
     ("POST", "/data-sources"): {"type": "google_drive", "name": "Matrix", "knowledge_base_id": MISSING},
@@ -143,6 +146,7 @@ async def env(
     migrated_database_url: str, redis_url: str, clean_rate_limits: None, tmp_path: Path
 ) -> AsyncIterator[Env]:
     async with running_auth_app(migrated_database_url, redis_url, tmp_path / "bootstrap") as harness:
+        use_local_runtime(harness, FakeLocalRuntime())  # without the service its routes answer 503
         yield await make_env(harness)
 
 

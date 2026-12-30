@@ -162,7 +162,7 @@ review как изменения кода.
 |---|---|---|
 | Без сессии | `health/*`, `setup/*`, `auth/login`, `auth/logout`, `auth/activate`, `auth/password/reset-request`, `auth/password/reset`, `data-sources/oauth/callback` | bootstrap token (§4.5), токен активации (§4.6), токен сброса пароля (ADR-027), OAuth state, привязанный к сессии (§15), или ничего (health) |
 | Своё (`own`) | `auth/me`, `auth/sessions*`, `auth/password/change`, `conversations*`, `chat/*`, `me/usage/*`, `me/notifications*` | Данные владельца сессии, чужие — `404`; диалоги и чат — ещё `chat.use` и доступность ассистента (§6.3). Администратор чужие диалоги тоже не видит |
-| Право (`permission`) | `users*`, `groups*`, `roles*`, `providers*`, `embedding-profiles*`, `embedding-migrations*`, `data-sources*`, `jobs*`, `usage/*`, `system/settings`, `system/updates`, `POST`/`DELETE knowledge-bases` | `require_permission` в маршруте (ранний отказ) и повторно в use case; отказ — `403 permission_denied` |
+| Право (`permission`) | `users*`, `groups*`, `roles*`, `providers*`, `embedding-profiles*`, `embedding-migrations*`, `settings/embedding-providers*`, `data-sources*`, `jobs*`, `usage/*`, `system/settings`, `system/updates`, `POST`/`DELETE knowledge-bases` | `require_permission` в маршруте (ранний отказ) и повторно в use case; отказ — `403 permission_denied` |
 | Доступ к KB | Остальные `knowledge-bases/*`, `documents/*` | Уровень доступа к KB (§3.4) в use case: без доступа — `404 not_found`, `read` вместо `manage` — `403 permission_denied`; список KB — только доступные |
 | Ассистент | `assistants*`, `GET me/usage/limits` | ADR-005 (§6.3); `me/usage/limits` — ещё `chat.use`, суммы чужих лимитов без `usage.read` не отдаются ([ADR-038](adr/0038-chat-model-choice-and-limit-indicator.md)) |
 
@@ -513,6 +513,12 @@ OpenAI/Anthropic). Полный алгоритм — в ADR-007; здесь — 
   адресу GitHub API через `SafeHttpClient` с назначением `updates`. Запрос не несёт данных инсталляции, ответ
   ограничен 2 МиБ, из него берутся только тег, дата и признаки draft/prerelease. Результат читает только
   `system.settings.read` (`GET /system/updates`); ссылка на релиз строится из версии, а не берётся из ответа.
+- Локальная BGE-M3 ([ADR-043](adr/0043-local-bge-m3-embeddings.md)): скачивает только `worker` по запросу с правом
+  `providers.manage`, назначение `models`, redirects — только на хосты Hugging Face; репозиторий, commit, имена файлов,
+  размеры и SHA-256 зашиты в код. Запись allowlist для `embedding-service` создаёт конфигурация сервера
+  (`EMBEDDING_SERVICE_URL`, `EMBEDDING_SERVICE_CIDR`): один адрес, назначение `embedding`, тип `local_bge_m3`. Маршруты
+  `/settings/embedding-providers` не принимают адресов, путей и имён моделей (`test_route_inventory.py`) и не возвращают
+  их в ошибках. Сервис модели не имеет доступа к БД, Redis, ключам и документам и не пишет тексты в лог.
 - Парсер не выполняет сетевых запросов (внешние ресурсы в документах не загружаются).
 - Тела ответов внешних сервисов ограничены по размеру и времени.
 - **Второй рубеж** — сегментация Docker networks и egress-фильтрация на уровне хоста ([DEPLOYMENT.md](DEPLOYMENT.md)).

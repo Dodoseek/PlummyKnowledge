@@ -155,6 +155,7 @@ class LocalModel:
 class ModelUsage:
     """What needs the files of the model: profiles are matched by its ``model_id``."""
 
+    profile_id: UUID | None  # an active profile of this revision; ``None`` before the first activation
     is_default: bool  # new knowledge bases get it
     knowledge_base_ids: tuple[UUID, ...]
     migrating: bool  # a running migration builds its vectors
@@ -179,6 +180,6 @@ def check_model_settings(
         raise InvalidModelSettingError("max_tokens", f"Must be {MIN_MAX_TOKENS} to {spec.max_tokens}.")
     if auto_unload_seconds and not MIN_AUTO_UNLOAD_SECONDS <= auto_unload_seconds <= MAX_AUTO_UNLOAD_SECONDS:
         raise InvalidModelSettingError(
-            "auto_unload_seconds",
+            "auto_unload_timeout",
             f"Must be 0 (never) or {MIN_AUTO_UNLOAD_SECONDS} to {MAX_AUTO_UNLOAD_SECONDS} seconds.",
         )

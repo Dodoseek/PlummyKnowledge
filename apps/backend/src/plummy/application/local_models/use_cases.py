@@ -30,12 +30,13 @@ from plummy.application.local_models.ports import (
     RuntimeInfo,
 )
 from plummy.application.ports import (
-    Clock,
     JobQueue,
     JobQueueUnavailableError,
+    RateLimiter,
     UnitOfWork,
     UnitOfWorkFactory,
 )
+from plummy.application.providers.use_cases import enforce_test_limit
 from plummy.application.security import ClientInfo, SecurityContext
 from plummy.core.ids import new_id
 from plummy.domain.audit import ActorType, AuditAction, AuditEntry, AuditOutcome
@@ -251,7 +252,7 @@ class UpdateModelSettings:
         self._models = models
 
     async def execute(
-        self, context: SecurityContext, patch: ModelSettingsPatch, client: ClientInfo
+        self, context: SecurityContext, client: ClientInfo, patch: ModelSettingsPatch
     ) -> LocalModelView:
         context.require(Permission.PROVIDERS_MANAGE)
         models = self._models
@@ -329,8 +330,8 @@ class UnloadModel:
 class CheckLocalModel:
     """Embeds a text right now, loading the model if it is not in memory."""
 
-    def __init__(self, models: LocalModels, clock: Clock) -> None:
-        self._models, self._clock = models, clock
+    def __init__(self, models: LocalModels, limiter: RateLimiter) -> None:
+        self._models, self._limiter = models, limiter
 
     async def execute(self, context: SecurityContext) -> ModelTestResult:
         context.require(Permission.PROVIDERS_MANAGE)
@@ -339,6 +340,7 @@ class CheckLocalModel:
             model = await local_model(uow, models.spec)
         if model.status is not InstallationStatus.INSTALLED:
             raise LocalModelNotInstalledError
+        await enforce_test_limit(self._limiter)
         started = time.monotonic()
 
         def result(error_code: str | None, dimensions: int | None = None) -> ModelTestResult:

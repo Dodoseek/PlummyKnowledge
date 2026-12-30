@@ -17,6 +17,38 @@
         "title": "AccessResponse",
         "type": "object"
       },
+      "ActivateEmbeddingProviderRequest": {
+        "additionalProperties": false,
+        "description": "Exactly one of the two; ``embedding_profile_id: null`` leaves new knowledge bases without a default.",
+        "properties": {
+          "embedding_profile_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Embedding Profile Id"
+          },
+          "provider": {
+            "anyOf": [
+              {
+                "const": "bge-m3",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider"
+          }
+        },
+        "title": "ActivateEmbeddingProviderRequest",
+        "type": "object"
+      },
       "ActivateRequest": {
         "additionalProperties": false,
         "properties": {
@@ -2171,9 +2203,16 @@
             "title": "Description"
           },
           "embedding_profile_id": {
-            "format": "uuid",
-            "title": "Embedding Profile Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Embedding Profile Id"
           },
           "name": {
             "maxLength": 400,
@@ -2183,8 +2222,7 @@
           }
         },
         "required": [
-          "name",
-          "embedding_profile_id"
+          "name"
         ],
         "title": "CreateKnowledgeBaseRequest",
         "type": "object"
@@ -3253,6 +3291,99 @@
         "title": "EmbeddingProfileTestResponse",
         "type": "object"
       },
+      "EmbeddingProviderOption": {
+        "description": "An active embedding profile with its provider.",
+        "properties": {
+          "dimensions": {
+            "title": "Dimensions",
+            "type": "integer"
+          },
+          "embedding_profile_id": {
+            "format": "uuid",
+            "title": "Embedding Profile Id",
+            "type": "string"
+          },
+          "is_default": {
+            "title": "Is Default",
+            "type": "boolean"
+          },
+          "knowledge_bases": {
+            "title": "Knowledge Bases",
+            "type": "integer"
+          },
+          "model_id": {
+            "title": "Model Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "provider_enabled": {
+            "title": "Provider Enabled",
+            "type": "boolean"
+          },
+          "provider_id": {
+            "format": "uuid",
+            "title": "Provider Id",
+            "type": "string"
+          },
+          "provider_name": {
+            "title": "Provider Name",
+            "type": "string"
+          },
+          "provider_type": {
+            "$ref": "#/components/schemas/ProviderType"
+          }
+        },
+        "required": [
+          "embedding_profile_id",
+          "name",
+          "provider_id",
+          "provider_name",
+          "provider_type",
+          "provider_enabled",
+          "model_id",
+          "dimensions",
+          "is_default",
+          "knowledge_bases"
+        ],
+        "title": "EmbeddingProviderOption",
+        "type": "object"
+      },
+      "EmbeddingProvidersResponse": {
+        "properties": {
+          "bge_m3": {
+            "$ref": "#/components/schemas/LocalModelResponse"
+          },
+          "default_embedding_profile_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Embedding Profile Id"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/EmbeddingProviderOption"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items",
+          "default_embedding_profile_id",
+          "bge_m3"
+        ],
+        "title": "EmbeddingProvidersResponse",
+        "type": "object"
+      },
       "FolderResponse": {
         "properties": {
           "id": {
@@ -3676,6 +3807,28 @@
         ],
         "title": "InitializeRequest",
         "type": "object"
+      },
+      "InstallStage": {
+        "enum": [
+          "download",
+          "checksum",
+          "trial"
+        ],
+        "title": "InstallStage",
+        "type": "string"
+      },
+      "InstallationStatus": {
+        "description": "Of the files on the disk; kept in the database.",
+        "enum": [
+          "not_downloaded",
+          "downloading",
+          "verifying",
+          "installed",
+          "deleting",
+          "error"
+        ],
+        "title": "InstallationStatus",
+        "type": "string"
       },
       "InstanceSettingsResponse": {
         "properties": {
@@ -4242,6 +4395,301 @@
           }
         },
         "title": "LivenessResponse",
+        "type": "object"
+      },
+      "LocalModelResponse": {
+        "description": "The files on the disk and the model in memory are two separate states.",
+        "properties": {
+          "active_requests": {
+            "title": "Active Requests",
+            "type": "integer"
+          },
+          "auto_unload_managed": {
+            "title": "Auto Unload Managed",
+            "type": "boolean"
+          },
+          "auto_unload_timeout": {
+            "title": "Auto Unload Timeout",
+            "type": "integer"
+          },
+          "batch_size": {
+            "title": "Batch Size",
+            "type": "integer"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "device": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Device"
+          },
+          "dimensions": {
+            "title": "Dimensions",
+            "type": "integer"
+          },
+          "disk_usage": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Disk Usage"
+          },
+          "download_size": {
+            "title": "Download Size",
+            "type": "integer"
+          },
+          "downloaded_bytes": {
+            "title": "Downloaded Bytes",
+            "type": "integer"
+          },
+          "embedding_profile_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Embedding Profile Id"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "installation_status": {
+            "$ref": "#/components/schemas/InstallationStatus"
+          },
+          "installed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Installed At"
+          },
+          "is_active": {
+            "title": "Is Active",
+            "type": "boolean"
+          },
+          "is_default": {
+            "title": "Is Default",
+            "type": "boolean"
+          },
+          "is_loaded": {
+            "title": "Is Loaded",
+            "type": "boolean"
+          },
+          "knowledge_bases": {
+            "title": "Knowledge Bases",
+            "type": "integer"
+          },
+          "languages": {
+            "title": "Languages",
+            "type": "string"
+          },
+          "last_used_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Used At"
+          },
+          "license": {
+            "title": "License",
+            "type": "string"
+          },
+          "max_sequence_length": {
+            "title": "Max Sequence Length",
+            "type": "integer"
+          },
+          "max_tokens": {
+            "title": "Max Tokens",
+            "type": "integer"
+          },
+          "memory_usage": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memory Usage"
+          },
+          "migrating": {
+            "title": "Migrating",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "progress_percent": {
+            "title": "Progress Percent",
+            "type": "integer"
+          },
+          "queued_requests": {
+            "title": "Queued Requests",
+            "type": "integer"
+          },
+          "repository": {
+            "title": "Repository",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "string"
+          },
+          "runtime_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Runtime Error"
+          },
+          "runtime_status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RuntimeStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "service_available": {
+            "title": "Service Available",
+            "type": "boolean"
+          },
+          "stage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InstallStage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "description",
+          "repository",
+          "revision",
+          "license",
+          "languages",
+          "dimensions",
+          "max_sequence_length",
+          "installation_status",
+          "stage",
+          "downloaded_bytes",
+          "download_size",
+          "progress_percent",
+          "disk_usage",
+          "installed_at",
+          "error",
+          "service_available",
+          "runtime_status",
+          "runtime_error",
+          "is_loaded",
+          "device",
+          "memory_usage",
+          "last_used_at",
+          "active_requests",
+          "queued_requests",
+          "is_active",
+          "is_default",
+          "knowledge_bases",
+          "migrating",
+          "embedding_profile_id",
+          "batch_size",
+          "max_tokens",
+          "auto_unload_timeout",
+          "auto_unload_managed"
+        ],
+        "title": "LocalModelResponse",
+        "type": "object"
+      },
+      "LocalModelTestResponse": {
+        "properties": {
+          "dimensions": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dimensions"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "latency_ms": {
+            "title": "Latency Ms",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "ok",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "latency_ms",
+          "dimensions",
+          "error"
+        ],
+        "title": "LocalModelTestResponse",
         "type": "object"
       },
       "LoginRequest": {
@@ -5592,7 +6040,8 @@
           "openai",
           "anthropic",
           "ollama",
-          "openai_compatible"
+          "openai_compatible",
+          "local_bge_m3"
         ],
         "title": "ProviderType",
         "type": "string"
@@ -6015,6 +6464,18 @@
         ],
         "title": "RoleResponse",
         "type": "object"
+      },
+      "RuntimeStatus": {
+        "description": "Of the model in memory; known only to the inference service.",
+        "enum": [
+          "unloaded",
+          "loading",
+          "ready",
+          "unloading",
+          "error"
+        ],
+        "title": "RuntimeStatus",
+        "type": "string"
       },
       "SearchHitResponse": {
         "properties": {
@@ -7496,6 +7957,47 @@
           }
         },
         "title": "UpdateKnowledgeBaseRequest",
+        "type": "object"
+      },
+      "UpdateLocalModelSettingsRequest": {
+        "additionalProperties": false,
+        "description": "Only the fields sent are changed. ``auto_unload_timeout: 0`` keeps the model in memory.",
+        "properties": {
+          "auto_unload_timeout": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Auto Unload Timeout"
+          },
+          "batch_size": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Batch Size"
+          },
+          "max_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Tokens"
+          }
+        },
+        "title": "UpdateLocalModelSettingsRequest",
         "type": "object"
       },
       "UpdateMailSettingsRequest": {
@@ -14945,6 +15447,262 @@
         "summary": "List Permissions",
         "tags": [
           "roles"
+        ]
+      }
+    },
+    "/api/v1/settings/embedding-providers": {
+      "get": {
+        "operationId": "list_embedding_providers_api_v1_settings_embedding_providers_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmbeddingProvidersResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Embedding Providers",
+        "tags": [
+          "embedding-providers"
+        ]
+      }
+    },
+    "/api/v1/settings/embedding-providers/active": {
+      "put": {
+        "description": "The model of new knowledge bases; existing ones move with ``/embedding-migrations``.",
+        "operationId": "activate_embedding_provider_api_v1_settings_embedding_providers_active_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ActivateEmbeddingProviderRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmbeddingProvidersResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Activate Embedding Provider",
+        "tags": [
+          "embedding-providers"
+        ]
+      }
+    },
+    "/api/v1/settings/embedding-providers/bge-m3": {
+      "delete": {
+        "description": "The files only, in the background; documents, vectors and settings stay.",
+        "operationId": "delete_local_model_api_v1_settings_embedding_providers_bge_m3_delete",
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LocalModelResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Delete Local Model",
+        "tags": [
+          "embedding-providers"
+        ]
+      }
+    },
+    "/api/v1/settings/embedding-providers/bge-m3/download": {
+      "post": {
+        "description": "In the background. Repeating it while a download runs changes nothing.",
+        "operationId": "download_local_model_api_v1_settings_embedding_providers_bge_m3_download_post",
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LocalModelResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Download Local Model",
+        "tags": [
+          "embedding-providers"
+        ]
+      }
+    },
+    "/api/v1/settings/embedding-providers/bge-m3/download/cancel": {
+      "post": {
+        "operationId": "cancel_local_model_download_api_v1_settings_embedding_providers_bge_m3_download_cancel_post",
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LocalModelResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Cancel Local Model Download",
+        "tags": [
+          "embedding-providers"
+        ]
+      }
+    },
+    "/api/v1/settings/embedding-providers/bge-m3/load": {
+      "post": {
+        "description": "Starts loading; the status shows when the model is ready.",
+        "operationId": "load_local_model_api_v1_settings_embedding_providers_bge_m3_load_post",
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LocalModelResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Load Local Model",
+        "tags": [
+          "embedding-providers"
+        ]
+      }
+    },
+    "/api/v1/settings/embedding-providers/bge-m3/settings": {
+      "patch": {
+        "operationId": "update_local_model_settings_api_v1_settings_embedding_providers_bge_m3_settings_patch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateLocalModelSettingsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LocalModelResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Local Model Settings",
+        "tags": [
+          "embedding-providers"
+        ]
+      }
+    },
+    "/api/v1/settings/embedding-providers/bge-m3/status": {
+      "get": {
+        "operationId": "get_local_model_api_v1_settings_embedding_providers_bge_m3_status_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LocalModelResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Local Model",
+        "tags": [
+          "embedding-providers"
+        ]
+      }
+    },
+    "/api/v1/settings/embedding-providers/bge-m3/test": {
+      "post": {
+        "description": "Embeds a short text, loading the model if it is not in memory.",
+        "operationId": "test_local_model_api_v1_settings_embedding_providers_bge_m3_test_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LocalModelTestResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Test Local Model",
+        "tags": [
+          "embedding-providers"
+        ]
+      }
+    },
+    "/api/v1/settings/embedding-providers/bge-m3/unload": {
+      "post": {
+        "description": "Frees the memory after the current requests; the files stay.",
+        "operationId": "unload_local_model_api_v1_settings_embedding_providers_bge_m3_unload_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LocalModelResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Unload Local Model",
+        "tags": [
+          "embedding-providers"
         ]
       }
     },

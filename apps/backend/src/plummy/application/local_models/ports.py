@@ -55,6 +55,11 @@ class LocalRuntimeUnavailableError(LocalRuntimeError):
 class LocalModelRuntime(Protocol):
     """The inference service. Every method raises :class:`LocalRuntimeError`."""
 
+    @property
+    def model_id(self) -> str:
+        """The model and revision it answers for, as embedding profiles name it."""
+        ...
+
     async def info(self) -> RuntimeInfo: ...
 
     async def load(self) -> RuntimeInfo:

@@ -14,6 +14,9 @@ as its provider answers; the migration builds the missing ones with ``embed`` jo
 for the active chunk set. The profiles the knowledge bases use are read again, under a lock, when a version is
 activated: a version never becomes searchable without their vectors.
 
+A large document at a slow local model may need longer than one task may run: the job then returns to the
+queue and goes on with the chunks that have no vector yet, without using up an attempt.
+
 Retrieval never sees a set before step 11. Rows are inserted with ``ON CONFLICT DO NOTHING``, so a retried or
 concurrent run of the job never duplicates chunks or vectors (SC-09).
 """
@@ -23,7 +26,8 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from collections.abc import Collection, Sequence
+import time
+from collections.abc import Callable, Collection, Sequence
 from pathlib import Path
 from typing import Any, Final
 from uuid import UUID
@@ -38,6 +42,7 @@ from plummy.application.ai.embedding import (
 from plummy.application.ai.ports import CancellationToken, ProviderError, ProviderGateway, UsageMeter
 from plummy.application.errors import UsageLimitReachedError
 from plummy.application.ingestion.chunking import ChunkingError, ChunkingSettings, ChunkingStrategy
+from plummy.application.ingestion.dispatch import publish
 from plummy.application.ingestion.parsing import NormalizedDocument
 from plummy.application.ingestion.pipeline import (
     JobRunner,
@@ -72,6 +77,12 @@ logger = logging.getLogger(__name__)
 MAX_EMBEDDING_BATCH: Final = 64
 MAX_EXTRACTED_BYTES: Final = 256 * 1024 * 1024
 MAX_PROFILE_CHANGES: Final = 3  # knowledge bases switched while one run was embedding
+# Of embedding in one run. The task is stopped after 30 minutes; one call may take 6 (a model that loads).
+RUN_BUDGET_SECONDS: Final = 20 * 60
+
+
+class _OutOfTimeError(Exception):
+    """The run has embedded for as long as it may; what it wrote stays."""
 
 
 class RunIndexingJob(JobRunner):
@@ -90,9 +101,13 @@ class RunIndexingJob(JobRunner):
         jobs: JobQueue,
         usage: UsageRecorder | None = None,
         limits: UsageLimitGuard | None = None,
+        budget: float = RUN_BUDGET_SECONDS,
+        monotonic: Callable[[], float] = time.monotonic,
     ) -> None:
         super().__init__(uow, storage, clock)
         self._limits = limits
+        self._budget, self._monotonic = budget, monotonic
+        self._deadline = monotonic() + budget
         self._chunker, self._gateway, self._vault = chunker, gateway, vault
         self._indexes, self._jobs = indexes, jobs
         self._usage = usage or NullUsageRecorder()
@@ -102,6 +117,7 @@ class RunIndexingJob(JobRunner):
         return version.extracted_storage_key is not None
 
     async def execute(self, job_id: UUID) -> RunOutcome:
+        self._deadline = self._monotonic() + self._budget
         outcome = await super().execute(job_id)
         if outcome is not RunOutcome.RETRY:
             await self._continue_migrations(job_id)
@@ -128,6 +144,22 @@ class RunIndexingJob(JobRunner):
                 logger.warning("embedding migration not published", extra={"migration_id": str(migration_id)})
 
     async def _run(self, work: Work) -> RunOutcome:
+        try:
+            return await self._index(work)
+        except _OutOfTimeError:
+            return await self._pause(work)
+
+    async def _pause(self, work: Work) -> RunOutcome:
+        async with self._uow() as uow:
+            job = await self._guard(uow, work)
+            job.status = JobStatus.QUEUED  # without an error: the next run is the same attempt
+            await uow.ingestion_jobs.save(job)
+            await uow.ingestion_jobs.set_task_id(job.id, None)
+            await uow.commit()
+        await publish(self._uow, self._jobs, job)
+        return RunOutcome.PAUSED
+
+    async def _index(self, work: Work) -> RunOutcome:
         if work.job.kind is JobKind.EMBED:
             return await self._add_vectors(work)
         document = await self._load_document(work.version)
@@ -185,7 +217,7 @@ class RunIndexingJob(JobRunner):
         use this profile yet, and the migration builds whatever is missing (its own job shows the error)."""
         try:
             await self._embed(work, chunk_set, profile)
-        except (PermanentIngestionError, TransientIngestionError) as exc:
+        except (PermanentIngestionError, TransientIngestionError, _OutOfTimeError) as exc:
             logger.warning(
                 "document indexed without the vectors of a running migration",
                 extra={"embedding_profile_id": str(profile.id), "error_type": type(exc).__name__},
@@ -260,6 +292,8 @@ class RunIndexingJob(JobRunner):
                 )
             if not batch:
                 return
+            if self._monotonic() >= self._deadline:
+                raise _OutOfTimeError
             try:
                 await guard(self._limits, provider_ids=(profile.provider_id,))
             except UsageLimitReachedError as exc:

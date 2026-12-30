@@ -537,7 +537,7 @@ IdP ещё не связана, первый вход через IdP свяже�
 // POST /api/v1/providers
 {
   "name": "OpenAI prod",
-  "provider_type": "openai",            // openai | anthropic | ollama | openai_compatible; не меняется
+  "provider_type": "openai",            // openai | anthropic | ollama | openai_compatible; не меняется (local_bge_m3 — только §2.22)
   "base_url": null,                     // null → адрес по умолчанию (openai, anthropic)
   "api_key": "sk-…",                    // write-only
   "settings": { "timeout_seconds": 60 }, // 1–600, по умолчанию 60
@@ -788,7 +788,7 @@ UI обязан показывать **фактические** `granted_scopes`
 | Метод | Путь | Назначение | Permission | Scope | Idem | Audit | RL |
 |---|---|---|---|---|---|---|---|
 | GET | `/api/v1/knowledge-bases` | KB, доступные пользователю; `sort`: `name` (по умолчанию), `-name`, `created_at`, `-created_at` | KB `read` | auth | — | — | — |
-| POST | `/api/v1/knowledge-bases` | Создать (embedding profile обязателен) | `knowledge_bases.manage` | auth | — | `kb.created` | — |
+| POST | `/api/v1/knowledge-bases` | Создать (без `embedding_profile_id` — профиль по умолчанию, §2.22) | `knowledge_bases.manage` | auth | — | `kb.created` | — |
 | GET | `/api/v1/knowledge-bases/{id}` | Карточка + статусы индексации | KB `read` | auth | — | — | — |
 | PATCH | `/api/v1/knowledge-bases/{id}` | Изменить имя и описание (смена embedding profile пока не поддерживается) | KB `manage` | auth | — | `kb.updated` | — |
 | DELETE | `/api/v1/knowledge-bases/{id}` | Удалить | `knowledge_bases.manage` | auth | — | `kb.deleted` | — |
@@ -817,10 +817,11 @@ UI обязан показывать **фактические** `granted_scopes`
 `my_access_level` (`read` \| `manage`) — итоговый доступ текущего пользователя; frontend использует его только для
 отображения элементов управления. Пользователь с `knowledge_bases.manage` имеет `manage` во всех KB; остальные —
 по выданному доступу (прямому или через группу). KB без доступа → `404`, `read` там, где
-нужен `manage` → `403`. Создание: тело `{name, description?, embedding_profile_id}`; вместе с KB создаётся её
+нужен `manage` → `403`. Создание: тело `{name, description?, embedding_profile_id?}`; вместе с KB создаётся её
 источник `upload`. Ошибки поля
 `body.embedding_profile_id` (`422 validation_error`, `errors[].code`): `unknown_embedding_profile`,
-`embedding_profile_not_active`, `dimensions_not_indexable`, `provider_unavailable`; занятое имя —
+`embedding_profile_not_active`, `dimensions_not_indexable`, `provider_unavailable`, `local_model_not_installed`,
+`required` (профиль не передан, а профиля по умолчанию нет); занятое имя —
 `409 knowledge_base_name_taken`. Настройки chunking через API не задаются (всегда значения по
 умолчанию — [ARCHITECTURE.md §8.4](ARCHITECTURE.md)).
 
@@ -1566,12 +1567,61 @@ UTC) сравнивается с **оценкой** стоимости в реа
 - До `completed` поиск и чат работают на прежнем профиле. Базы знаний и их ассистенты переключаются одной
   транзакцией, когда векторы нового профиля есть у каждого chunk текущих версий. Документ с ошибкой держит
   переключение, пока его не повторят или не удалят.
-- `422` (`errors[].code`): `unknown_embedding_profile`, `embedding_profile_not_active`, `provider_unavailable`,
+- `422` (`errors[].code`): `unknown_embedding_profile`, `embedding_profile_not_active`, `provider_unavailable`, `local_model_not_installed`,
   `provider_disabled`, `dimensions_not_indexable`, `chunks_exceed_model_input` (поле `target_profile_id`);
   `unknown_knowledge_base`, `already_uses_profile` (поле `knowledge_base_ids`).
 - `409`: `embedding_migration_running`, `embedding_migration_incomplete_group`; `retry` и `cancel` завершённой
   миграции — `invalid_state`.
 - Откат — новая миграция на прежний профиль: сохранённые векторы используются повторно.
+
+### 2.22 `settings/embedding-providers` — модель для новых баз знаний и локальная BGE-M3 ([ADR-043](adr/0043-local-bge-m3-embeddings.md)) — реализовано
+
+| Метод | Путь | Назначение | Право | CSRF | Idempotency | Audit | Rate limit |
+|---|---|---|---|---|---|---|---|
+| GET | `/api/v1/settings/embedding-providers` | Активные профили, профиль по умолчанию, состояние BGE-M3 | `providers.read` | — | — | — | — |
+| PUT | `/api/v1/settings/embedding-providers/active` | Выбрать модель для новых KB | `providers.manage` | да | да | `embedding_provider.activated` | — |
+| GET | `/api/v1/settings/embedding-providers/bge-m3/status` | Состояние файлов и памяти, прогресс | `providers.read` | — | — | — | — |
+| POST | `/api/v1/settings/embedding-providers/bge-m3/download` | Скачать и установить в фоне → `202` | `providers.manage` | да | да | `local_model.download_requested` | — |
+| POST | `/api/v1/settings/embedding-providers/bge-m3/download/cancel` | Отменить и убрать скачанное → `202` | `providers.manage` | да | да | `local_model.download_cancelled` | — |
+| PATCH | `/api/v1/settings/embedding-providers/bge-m3/settings` | `{batch_size?, max_tokens?, auto_unload_timeout?}` | `providers.manage` | да | — | `local_model.settings_updated` | — |
+| POST | `/api/v1/settings/embedding-providers/bge-m3/load` | Начать загрузку в память → `202` | `providers.manage` | да | да | `local_model.loaded` | — |
+| POST | `/api/v1/settings/embedding-providers/bge-m3/unload` | Освободить память; файлы остаются | `providers.manage` | да | да | `local_model.unloaded` | — |
+| POST | `/api/v1/settings/embedding-providers/bge-m3/test` | Тестовый вектор: `{status, latency_ms, dimensions, error}` | `providers.manage` | да | — | — | provider_test |
+| DELETE | `/api/v1/settings/embedding-providers/bge-m3` | Удалить файлы модели в фоне → `202` | `providers.manage` | да | да | `local_model.deleted` | — |
+
+`GET ""` и `PUT /active` отвечают `{items, default_embedding_profile_id, bge_m3}`; `bge_m3` — тот же объект, что и у
+остальных маршрутов:
+
+```json
+{
+  "name": "BGE-M3 (Local)", "repository": "BAAI/bge-m3", "revision": "5617a9f6…", "license": "MIT",
+  "languages": "100+", "dimensions": 1024, "max_sequence_length": 8192,
+  "installation_status": "installed", "stage": null, "downloaded_bytes": 2284696739,
+  "download_size": 2284696739, "progress_percent": 100, "disk_usage": 2284697410, "error": null,
+  "service_available": true, "runtime_status": "unloaded", "runtime_error": null, "is_loaded": false,
+  "device": null, "memory_usage": null, "last_used_at": null, "active_requests": 0, "queued_requests": 0,
+  "is_active": true, "is_default": true, "knowledge_bases": 2, "migrating": false, "embedding_profile_id": "…",
+  "batch_size": 8, "max_tokens": 1024, "auto_unload_timeout": 600, "auto_unload_managed": false
+}
+```
+
+- Два независимых состояния: файлы — `installation_status` (`not_downloaded`, `downloading`, `verifying`, `installed`,
+  `deleting`, `error`), память — `runtime_status` (`unloaded`, `loading`, `ready`, `unloading`, `error`; `null`, если
+  сервис модели не запущен). `memory_usage` — измеренное значение или `null`.
+- `PUT /active` принимает **одно** из: `{"provider": "bge-m3"}` или `{"embedding_profile_id": "…"}`; `null` убирает
+  профиль по умолчанию. Существующие KB не меняются — их переводит §2.21. В память модель не загружается.
+- `is_active` — профиль по умолчанию или используется хотя бы одной KB.
+- Адрес сервиса, репозиторий и revision через API не задаются. Провайдер типа `local_bge_m3` создаётся активацией:
+  `POST /providers`, его `base_url`, `api_key` и новые профили — `422` (`managed_automatically`), chat-модели — `422`
+  (`capability_not_supported`).
+- Повторный `download` во время скачивания и для установленной модели ничего не запускает и отвечает `202` с текущим
+  состоянием. Прогресс — polling `…/status`.
+- `error`: `insufficient_disk_space`, `storage_unavailable`, `download_failed`, `checksum_mismatch`,
+  `endpoint_not_allowed`, `invalid_vectors`, `runtime_unavailable` или код сервиса модели (`model_load_failed`,
+  `out_of_memory`, `device_unavailable`, …).
+- `409`: `local_model_not_installed`, `local_model_in_use` (с `knowledge_base_ids`), `local_model_busy`,
+  `local_model_operation_running`, `setting_managed_by_server` (с `variable`). `503`: `embedding_service_unavailable`,
+  `local_model_runtime_failed` (с `reason`). `422`: `out_of_range` у настроек.
 
 ## 3. Chat streaming — SSE (§5, §6)
 

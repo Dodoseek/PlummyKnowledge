@@ -125,6 +125,12 @@ class SqlLocalModelRepository:
                 AIProviderModel.provider_type == LOCAL_PROVIDER, EmbeddingProfileModel.model_id == model_id
             )
         )
+        active = await self._db.scalar(
+            select(EmbeddingProfileModel.id)
+            .where(EmbeddingProfileModel.id.in_(profiles), EmbeddingProfileModel.status == "active")
+            .order_by(EmbeddingProfileModel.created_at.desc())
+            .limit(1)
+        )
         knowledge_bases = await self._db.scalars(
             select(KnowledgeBaseModel.id)
             .where(
@@ -145,6 +151,7 @@ class SqlLocalModelRepository:
             )
         )
         return ModelUsage(
+            profile_id=active,
             is_default=bool(is_default),
             knowledge_base_ids=tuple(knowledge_bases),
             migrating=bool(migrating),

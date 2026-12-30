@@ -33,6 +33,7 @@ from plummy.application.providers.use_cases import (
     enforce_test_limit,
     invalid,
     load_provider,
+    managed_automatically,
 )
 from plummy.application.secret_storage.vault import SecretVault
 from plummy.application.security import ClientInfo, SecurityContext
@@ -45,6 +46,7 @@ from plummy.domain.ai import (
     EmbeddingProfile,
     EmbeddingProfileStatus,
     InvalidAIConfigError,
+    ProviderType,
     TestStatus,
     normalize_name,
     validate_dimensions,
@@ -155,6 +157,8 @@ class CreateEmbeddingProfile:
             provider = await uow.providers.get_for_update(data.provider_id)
             if provider is None:
                 raise InvalidInputError("provider_id", "unknown_provider", "The provider does not exist.")
+            if provider.provider_type is ProviderType.LOCAL_BGE_M3:
+                raise managed_automatically("provider_id")  # one profile per revision (ADR-043 §4)
             if provider.provider_type not in EMBEDDING_CAPABLE:
                 raise InvalidInputError(
                     "provider_id", "capability_not_supported", "This provider type has no embeddings API."

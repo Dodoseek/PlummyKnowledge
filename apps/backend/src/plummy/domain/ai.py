@@ -17,14 +17,20 @@ class ProviderType(StrEnum):
     ANTHROPIC = "anthropic"
     OLLAMA = "ollama"
     OPENAI_COMPATIBLE = "openai_compatible"
+    LOCAL_BGE_M3 = "local_bge_m3"  # the embedding service of this installation (ADR-043)
 
 
 KEY_REQUIRED: Final = frozenset({ProviderType.OPENAI, ProviderType.ANTHROPIC})
 """Cloud APIs reject every request without a key; local servers usually have none."""
 
 EMBEDDING_CAPABLE: Final = frozenset(
-    {ProviderType.OPENAI, ProviderType.OPENAI_COMPATIBLE, ProviderType.OLLAMA}
+    {ProviderType.OPENAI, ProviderType.OPENAI_COMPATIBLE, ProviderType.OLLAMA, ProviderType.LOCAL_BGE_M3}
 )
+
+CHAT_CAPABLE: Final = frozenset(ProviderType) - {ProviderType.LOCAL_BGE_M3}
+
+LOCAL_BASE_URL: Final = "local://bge-m3"
+"""Stands in the database for the address of the embedding service, which only the server configures."""
 
 MAX_PROVIDER_NAME_LENGTH: Final = 100
 MAX_MODEL_ID_LENGTH: Final = 256

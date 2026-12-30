@@ -122,7 +122,19 @@ from plummy.application.knowledge.use_cases import (
     UpdateKnowledgeBase,
 )
 from plummy.application.knowledge.vector_index import EnsureVectorIndex
+from plummy.application.local_models.activation import ChooseEmbeddingProvider, ListEmbeddingProviders
 from plummy.application.local_models.operation import ResendModelOperation, RunModelOperation
+from plummy.application.local_models.use_cases import (
+    CancelModelDownload,
+    CheckLocalModel,
+    DeleteLocalModel,
+    DownloadModel,
+    GetLocalModel,
+    LoadModel,
+    LocalModels,
+    UnloadModel,
+    UpdateModelSettings,
+)
 from plummy.application.mail.dispatch import MAIL_MAX_ATTEMPTS, DispatchMail, param
 from plummy.application.mail.settings import (
     CheckMailSettings,
@@ -408,6 +420,22 @@ class EmbeddingProfileServices:
 
 
 @dataclass(frozen=True, slots=True)
+class LocalModelServices:
+    """The embedding model of new knowledge bases and the optional local one (ADR-043)."""
+
+    providers: ListEmbeddingProviders
+    choose: ChooseEmbeddingProvider
+    get: GetLocalModel
+    download: DownloadModel
+    cancel: CancelModelDownload
+    update: UpdateModelSettings
+    load: LoadModel
+    unload: UnloadModel
+    test: CheckLocalModel
+    delete: DeleteLocalModel
+
+
+@dataclass(frozen=True, slots=True)
 class EmbeddingMigrationServices:
     """Moving knowledge bases to another embedding profile (ADR-042)."""
 
@@ -581,6 +609,7 @@ class AdminServices:
     groups: GroupServices
     providers: ProviderServices
     embedding_profiles: EmbeddingProfileServices
+    local_model: LocalModelServices
     roles: ListRoles
     permissions: ListPermissions
     instance_settings: GetInstanceSettings
@@ -695,7 +724,7 @@ async def indexing_runner(settings: Settings) -> AsyncIterator[RunIndexingJob]:
             storage,
             clock,
             chunker=StructuredChunker(),
-            gateway=HttpProviderGateway(http),
+            gateway=HttpProviderGateway(http, local=embedding_service(settings, http)),
             vault=vault,
             indexes=PgVectorIndexManager(engine),
             jobs=jobs,
@@ -844,6 +873,10 @@ def local_model_spec(settings: Settings) -> LocalModelSpec:
     return load_model_spec(path) if path is not None else BGE_M3
 
 
+def embedding_service(settings: Settings, http: SafeHttpClient) -> EmbeddingServiceClient:
+    return EmbeddingServiceClient(http, settings.embedding_service_url, local_model_spec(settings))
+
+
 @asynccontextmanager
 async def model_operation_runner(settings: Settings) -> AsyncIterator[RunModelOperation]:
     """Files of the local embedding model (the worker on the ``models`` queue, ADR-043 §4): Hugging Face with
@@ -857,7 +890,7 @@ async def model_operation_runner(settings: Settings) -> AsyncIterator[RunModelOp
         yield RunModelOperation(
             uow,
             HubModelFiles(http, settings.embedding_models_path, spec),
-            EmbeddingServiceClient(http, settings.embedding_service_url, spec),
+            embedding_service(settings, http),
             jobs,
             SystemClock(),
             spec,
@@ -1313,7 +1346,9 @@ def build_resources(
     throttle = AttemptThrottle(limiter)
     vault = SecretVault(cipher, clock)
     http = SafeHttpClient(egress_policy, on_denied=EgressDenialAuditor(uow))
-    gateway = HttpProviderGateway(http)
+    local_runtime = embedding_service(settings, http)
+    gateway = HttpProviderGateway(http, local=local_runtime)
+    local_models = LocalModels(uow, local_runtime, local_model_spec(settings))
     usage = SqlUsageRecorder(session_factory, clock)
     stats = SqlUsageStats(session_factory, clock)
     limits = UsageLimitGuard(uow, stats, clock)
@@ -1423,6 +1458,18 @@ def build_resources(
             test=TestEmbeddingProfile(uow, clock, vault, gateway, limiter, usage),
             vectors=GetProfileVectors(uow),
             delete_vectors=RequestVectorDeletion(uow, jobs),
+        ),
+        local_model=LocalModelServices(
+            providers=ListEmbeddingProviders(local_models),
+            choose=ChooseEmbeddingProvider(local_models, jobs, clock),
+            get=GetLocalModel(local_models),
+            download=DownloadModel(local_models, jobs),
+            cancel=CancelModelDownload(local_models, jobs),
+            update=UpdateModelSettings(local_models),
+            load=LoadModel(local_models),
+            unload=UnloadModel(local_models),
+            test=CheckLocalModel(local_models, limiter),
+            delete=DeleteLocalModel(local_models, jobs),
         ),
         roles=ListRoles(uow),
         permissions=ListPermissions(uow),
