@@ -884,7 +884,8 @@ Backend-тесты всех сценариев запускаются одной
 ## 19. Процессы (§12, §13 Фаза 12, §20)
 
 - **Definition of Done** включает security review (§12).
-- **Dependency и container scanning** в CI (§13 Фаза 12): pip-audit, npm audit, Dependabot и dependency review;
+- **Dependency и container scanning** в CI (§13 Фаза 12): pip-audit, npm audit, Dependabot и dependency review
+  (исключение pip-audit — только по ID и только для уязвимости без исправленного релиза, с причиной в `ci.yml`);
   Trivy (версия и digest зафиксированы) для всех образов `compose.prod.yaml` — `deploy/scripts/scan-images.sh` в
   CI-job «Production stack» (реализовано, шаг 12.6): сбой на CRITICAL/HIGH, для которых есть исправленная версия.
   Собственные образы (`backend`, `worker-ingestion`, `web`) исключений не имеют: при сборке они ставят обновления
