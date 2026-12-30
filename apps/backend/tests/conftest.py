@@ -46,6 +46,11 @@ CONFIG_ENV_VARS = (
     "DATABASE_INGESTION_ROLE",
 )
 
+# compose.yaml gives the backend container the address of the local model's service (ADR-043). A test that
+# needs one names it; none may depend on the stack's.
+for _name in ("EMBEDDING_SERVICE_URL", "EMBEDDING_SERVICE_CIDR"):
+    os.environ.pop(_name, None)
+
 DB_PASSWORD = "db-password-should-never-leak"
 VALID_DATABASE_URL = f"postgresql+asyncpg://plummy:{DB_PASSWORD}@db.internal:5432/plummy"
 VALID_REDIS_URL = "redis://redis.internal:6379/0"
