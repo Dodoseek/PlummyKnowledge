@@ -2,12 +2,12 @@
 #
 #   docker compose -p plummy-e2e -f compose.yaml -f compose.e2e.yaml --profile e2e up --build --detach --wait \
 #     backend worker worker-mail worker-ingestion scheduler frontend fake-llm fake-google fake-microsoft fake-yandex \
-#     fake-oidc fake-smtp
+#     fake-oidc fake-smtp fake-hub embedding-service
 #   docker compose -p plummy-e2e -f compose.yaml -f compose.e2e.yaml --profile e2e run --rm e2e
 #   docker compose -p plummy-e2e -f compose.yaml -f compose.e2e.yaml --profile e2e down --volumes
 #
 # Use its own project name (-p): the tests create the first administrator of a fresh instance. Nothing here is
-# for production: the fake provider, the fake Google, Microsoft, Yandex, identity provider and mail relay, their allowlist
+# for production: the fake provider, the fake Google, Microsoft, Yandex, identity provider, mail relay and Hugging Face, their allowlist
 # entries, the OAuth and OIDC clients and the relay account of the fakes (test values, not real clients) and the
 # test runner exist only in this file.
 
@@ -34,26 +34,32 @@ x-fake-oidc-client: &fake-oidc-client
 x-fake-smtp: &fake-smtp
   SMTP_CA_FILE: /etc/plummy/mail-ca/ca.pem
 
+# The local embedding model (ADR-043) is a tiny one from the fake Hugging Face; refused when APP_ENV=production.
+x-tiny-model: &tiny-model
+  EMBEDDING_MODEL_SPEC_FILE: /etc/plummy/bge-m3/spec.json
+
 services:
   # API and worker reach the fake provider through the network allowlist (ADR-007), like a local LLM.
   # No published ports: the e2e stack can run next to the dev stack; the runner reaches it from inside.
   backend:
     ports: !reset []
     environment:
-      <<: [*fake-oauth-clients, *fake-oidc-client, *fake-smtp]
+      <<: [*fake-oauth-clients, *fake-oidc-client, *fake-smtp, *tiny-model]
       CONFIG_FILE: /etc/plummy/plummy.toml
     volumes:
       - ./deploy/e2e/plummy.toml:/etc/plummy/plummy.toml:ro
+      - ./deploy/e2e/bge-m3/spec.json:/etc/plummy/bge-m3/spec.json:ro
       - e2e-mail-ca:/etc/plummy/mail-ca:ro
     networks:
       llm: {}
 
   worker:
     environment:
-      <<: [*fake-oauth-clients, *fake-smtp]
+      <<: [*fake-oauth-clients, *fake-smtp, *tiny-model]
       CONFIG_FILE: /etc/plummy/plummy.toml
     volumes:
       - ./deploy/e2e/plummy.toml:/etc/plummy/plummy.toml:ro
+      - ./deploy/e2e/bge-m3/spec.json:/etc/plummy/bge-m3/spec.json:ro
       - e2e-mail-ca:/etc/plummy/mail-ca:ro
     networks:
       llm: {}
@@ -70,6 +76,14 @@ services:
     depends_on:
       fake-smtp:
         condition: service_healthy
+
+  # The service of the local embedding model as in development, with the specification of the tiny model.
+  embedding-service:
+    profiles: [e2e]
+    environment:
+      <<: *tiny-model
+    volumes:
+      - ./deploy/e2e/bge-m3/spec.json:/etc/plummy/bge-m3/spec.json:ro
 
   # The tests upload Markdown, parsed in-process by the plain-text parser: the slim image is enough (the Docling
   # image and its parser are covered by the CI ingestion job).
@@ -233,6 +247,27 @@ services:
       timeout: 3s
       retries: 10
 
+  # Hugging Face with the files of the tiny model (ADR-043), reached by the worker through the allowlist
+  # (purpose `models`). It lists what was asked for: nothing before the administrator starts the download.
+  fake-hub:
+    profiles: [e2e]
+    image: python:3.13-slim
+    command: ["python", "/fake/fake_hub.py"]
+    volumes:
+      - ./deploy/e2e/fake_hub.py:/fake/fake_hub.py:ro
+      - ./deploy/e2e/bge-m3:/fake/bge-m3:ro
+    networks:
+      llm: {}
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=3)"
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
   # Playwright with its browsers. It runs in the frontend's network namespace: the browser opens
   # http://localhost:5173, the origin the backend trusts (PUBLIC_URL), exactly as on a developer machine.
   # The bootstrap volume is mounted read-only so that the global setup can open the setup wizard with the token.
@@ -250,6 +285,7 @@ services:
       E2E_FAKE_YANDEX_URL: http://fake-yandex:8080
       E2E_FAKE_OIDC_URL: http://fake-oidc:8080
       E2E_FAKE_SMTP_URL: http://fake-smtp:8080
+      E2E_FAKE_HUB_URL: http://fake-hub:8080
       E2E_SETUP_TOKEN_FILE: /bootstrap/setup-token
     volumes:
       - ./apps/e2e:/e2e
@@ -272,6 +308,10 @@ services:
       fake-oidc:
         condition: service_healthy
       fake-smtp:
+        condition: service_healthy
+      fake-hub:
+        condition: service_healthy
+      embedding-service:
         condition: service_healthy
 
 networks:

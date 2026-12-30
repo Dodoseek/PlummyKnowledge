@@ -11,6 +11,7 @@ export const FAKE_MICROSOFT_URL = process.env.E2E_FAKE_MICROSOFT_URL ?? 'http://
 export const FAKE_YANDEX_URL = process.env.E2E_FAKE_YANDEX_URL ?? 'http://fake-yandex:8080';
 export const FAKE_OIDC_URL = process.env.E2E_FAKE_OIDC_URL ?? 'http://fake-oidc:8080';
 export const FAKE_SMTP_URL = process.env.E2E_FAKE_SMTP_URL ?? 'http://fake-smtp:8080';
+export const FAKE_HUB_URL = process.env.E2E_FAKE_HUB_URL ?? 'http://fake-hub:8080';
 
 /**
  * Test accounts of the e2e instance only. The administrator is created by the first run on a fresh stack
@@ -72,6 +73,8 @@ export interface E2eState {
   microsoftKnowledgeBase: { id: string; name: string };
   /** An empty knowledge base for the Yandex Disk source. */
   yandexKnowledgeBase: { id: string; name: string };
+  /** The external embedding profile every knowledge base starts with. */
+  embeddingProfile: { id: string; name: string };
   financeChunk: { documentId: string; versionId: string; chunkId: string };
   /** Words that exist only in the Finance document: they must never reach the model for the member. */
   financeSecret: string;
@@ -160,6 +163,18 @@ export class Api {
     });
     await expectOk(response);
     return (await response.json()) as { document: { id: string } };
+  }
+
+  async waitIndexed(documentId: string): Promise<void> {
+    const deadline = Date.now() + 180_000;
+    for (;;) {
+      const document = await this.get<{ processing_status: string }>(`/documents/${documentId}`);
+      if (document.processing_status === 'indexed') return;
+      if (document.processing_status === 'failed') throw new Error(`document ${documentId} failed to index`);
+      if (Date.now() > deadline)
+        throw new Error(`document ${documentId} is still ${document.processing_status}`);
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+    }
   }
 
   async dispose(): Promise<void> {

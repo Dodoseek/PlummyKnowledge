@@ -108,6 +108,26 @@ jobs:
         if: always()
         run: docker compose down --volumes
 
+  embeddings:
+    name: Local embeddings (embedding-service image, tiny ONNX model, offline)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The image contains no model; the tests use a model of a few kilobytes from the repository.
+      - name: Build the embedding-service image
+        run: docker compose build embedding-service
+      # The container is on the internal embeddings network only: nothing may need internet access.
+      - name: Service tests in the image, without network access
+        run: >-
+          docker compose run --rm --no-deps embedding-service
+          pytest -p no:cacheprovider tests/embedding_service
+      - name: Stop the stack
+        if: always()
+        run: docker compose down --volumes
+
   frontend:
     name: Frontend (tests, lint, typecheck, format, build)
     runs-on: ubuntu-latest
@@ -150,11 +170,12 @@ jobs:
         run: >-
           docker compose up --detach --build --wait --wait-timeout 400
           backend worker worker-mail worker-ingestion scheduler frontend fake-llm fake-google fake-microsoft fake-yandex fake-oidc fake-smtp
+          fake-hub embedding-service
       - name: Playwright (typecheck, then the tests in Chromium)
         run: docker compose run --rm -T e2e
       - name: Service logs
         if: failure()
-        run: docker compose logs --no-color --tail 200 backend worker worker-mail worker-ingestion frontend
+        run: docker compose logs --no-color --tail 200 backend worker worker-mail worker-ingestion embedding-service frontend
       - name: Stop the stack
         if: always()
         run: docker compose down --volumes
@@ -198,7 +219,8 @@ jobs:
     env:
       COMPOSE_PROJECT_NAME: plummy-prod
       COMPOSE_FILE: compose.prod.yaml:deploy/prod/smoke/compose.smoke.yaml
-      COMPOSE_PROFILES: s3
+      # With the optional embedding-service (ADR-043); the job "Upgrade" runs the stack without it.
+      COMPOSE_PROFILES: s3,local-embeddings
       UPGRADE_FROM: v0.5.0
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -249,7 +271,7 @@ jobs:
             > "$RUNNER_TEMP/setup-token"
           python3 deploy/prod/smoke/smoke.py run --base-url https://localhost:8443 --http-url http://localhost:8080 \
             --ca-file "$RUNNER_TEMP/fullchain.pem" --setup-token-file "$RUNNER_TEMP/setup-token" \
-            --state-file "$RUNNER_TEMP/smoke-state.json"
+            --state-file "$RUNNER_TEMP/smoke-state.json" --local-embeddings
       - name: Stack checks (published ports, secrets not in docker inspect, read-only, internal networks)
         run: sh deploy/prod/smoke/checks.sh
       # Restore drill (DEPLOYMENT.md §10): backup, a deletion after it, the volumes dropped, restore with the
@@ -385,12 +407,13 @@ jobs:
         with:
           persist-credentials: false
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-      # All extras: the worker-ingestion image (Docling, CPU-only PyTorch) included. The CPU wheels carry a local
-      # version (2.15.0+cpu) that PyPI does not know; they are the same upstream release, audited without it.
+      # All extras: the worker-ingestion (Docling, CPU-only PyTorch) and embedding-service images included. The CPU
+      # wheels carry a local version (2.15.0+cpu) that PyPI does not know; they are the same upstream release,
+      # audited without it.
       # Exception CVE-2026-137940 (pillow <= 13.0.0, medium, no fixed release on 2026-12-30): a crash in ImageMath
       # integer division. Neither our code nor the packages of the parser image use ImageMath. Remove it, and update
       # pillow, once a fixed release is out.
-      - name: Python dependencies (uv.lock, runtime + dev + ingestion)
+      - name: Python dependencies (uv.lock, runtime + dev + ingestion + embeddings)
         run: |
           uv export --project apps/backend --frozen --no-hashes --no-emit-project --all-extras \
             --format requirements-txt --output-file "$RUNNER_TEMP/requirements.txt"

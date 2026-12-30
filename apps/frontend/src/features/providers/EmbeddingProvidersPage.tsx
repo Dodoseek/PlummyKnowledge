@@ -72,7 +72,6 @@ function ModelsCard({ providers, canManage }: { providers: EmbeddingProviders; c
                 <Thead>
                   <Tr>
                     <Th>{t('common.name')}</Th>
-                    <Th>{t('sources.provider')}</Th>
                     <Th>{t('profiles.model')}</Th>
                     <Th isNumeric>{t('profiles.dimensions')}</Th>
                     <Th isNumeric>{t('kb.title')}</Th>
@@ -82,18 +81,26 @@ function ModelsCard({ providers, canManage }: { providers: EmbeddingProviders; c
                 <Tbody>
                   {providers.items.map((item) => (
                     <Tr key={item.embedding_profile_id}>
-                      <Td>{item.name}</Td>
-                      <Td>{item.provider_name}</Td>
+                      <Td>
+                        <Text>{item.name}</Text>
+                        {item.provider_name !== item.name && (
+                          <Text fontSize="sm" color="fg.subtle">
+                            {item.provider_name}
+                          </Text>
+                        )}
+                      </Td>
                       <Td fontFamily="mono">{item.model_id}</Td>
                       <Td isNumeric>{item.dimensions}</Td>
                       <Td isNumeric>{formatNumber(item.knowledge_bases)}</Td>
-                      <Td>
+                      <Td isNumeric>
                         {item.is_default ? (
                           <Badge colorScheme="green">{t('embeddingModels.isDefault')}</Badge>
                         ) : (
                           canManage && (
                             <Button
                               size="sm"
+                              flexShrink={0}
+                              whiteSpace="nowrap"
                               isLoading={pending === item.embedding_profile_id}
                               isDisabled={!item.provider_enabled}
                               aria-label={`${t('embeddingModels.use')}: ${item.name}`}

@@ -40,6 +40,8 @@ class ImageScanTest(unittest.TestCase):
     def test_ci_scans_the_production_images(self) -> None:
         workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
         self.assertIn("sh deploy/scripts/scan-images.sh", workflow)
+        # The optional images too: the scanned list follows the profiles of the job (ADR-022, ADR-043).
+        self.assertIn("COMPOSE_PROFILES: s3,local-embeddings", workflow)
 
     def test_exceptions_are_for_third_party_images_only(self) -> None:
         images = third_party_images()

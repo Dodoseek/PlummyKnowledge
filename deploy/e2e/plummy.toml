@@ -1,5 +1,5 @@
 # Instance configuration of the end-to-end stack (compose.e2e.yaml): the fake OpenAI-compatible provider and the
-# fake Google, Microsoft, Yandex, identity provider and mail relay are the only internal addresses the backend may reach (ADR-007). Test infrastructure only.
+# fake Google, Microsoft, Yandex, identity provider, mail relay and Hugging Face are the only internal addresses the backend may reach (ADR-007). Test infrastructure only.
 
 [[network.allowlist]]
 name           = "e2e-fake-llm"
@@ -70,4 +70,12 @@ allowed_cidrs  = ["10.213.17.0/24"]
 name           = "e2e-fake-smtp"
 url            = "smtp://fake-smtp:2525"
 purposes       = ["mail"]
+allowed_cidrs  = ["10.213.17.0/24"]
+
+# The fake Hugging Face with the tiny embedding model (deploy/e2e/fake_hub.py, ADR-043). The service of the model
+# itself needs no entry: EMBEDDING_SERVICE_URL allows exactly its address.
+[[network.allowlist]]
+name           = "e2e-fake-hub"
+url            = "http://fake-hub:8080"
+purposes       = ["models"]
 allowed_cidrs  = ["10.213.17.0/24"]

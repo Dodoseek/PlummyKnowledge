@@ -20,12 +20,13 @@
 | `postgres` | `pgvector/pgvector:0.8.7-pg17` | PostgreSQL 17 + pgvector | — | `data` |
 | `redis` | `redis:8.12-alpine` | Redis (AOF) | — | `data` |
 | `migrate` | `apps/backend/Dockerfile` (`dev`) | Одноразово: `python -m plummy.cli secrets init-keyring` (только dev, §4), `alembic upgrade head`, затем `python -m plummy.cli setup init-token` (§6); API стартует только после успешного завершения | — | `data` |
-| `backend` | `apps/backend/Dockerfile` (`dev`) | FastAPI, `uvicorn --reload`; healthcheck = `/api/v1/health/ready` | `127.0.0.1:8000` | `data`, `edge` |
-| `worker` | `apps/backend/Dockerfile` (`dev`) | Celery worker, очереди `default`, `embeddings`, `maintenance`, `connectors` (стадии 8–12 ingestion, purge, cleanup, синхронизация внешних источников — ADR-020); healthcheck = `celery inspect ping`. Вызывает embedding-провайдеров и Google Drive, поэтому в сети `edge` (каждое соединение — через `SafeHttpClient`, ADR-007). Изменения кода — `docker compose restart worker` (без auto-reload) | — | `data`, `edge` |
+| `backend` | `apps/backend/Dockerfile` (`dev`) | FastAPI, `uvicorn --reload`; healthcheck = `/api/v1/health/ready` | `127.0.0.1:8000` | `data`, `edge`, `embeddings` |
+| `worker` | `apps/backend/Dockerfile` (`dev`) | Celery worker, очереди `default`, `embeddings`, `maintenance`, `connectors`, `models` (стадии 8–12 ingestion, purge, cleanup, синхронизация внешних источников — ADR-020, файлы локальной модели — ADR-043); healthcheck = `celery inspect ping`. Вызывает embedding-провайдеров и Google Drive, поэтому в сети `edge` (каждое соединение — через `SafeHttpClient`, ADR-007). Изменения кода — `docker compose restart worker` (без auto-reload) | — | `data`, `edge` |
 | `worker-mail` | `apps/backend/Dockerfile` (`dev`) | Celery worker, только очередь `mail` ([ADR-028](adr/0028-setup-wizard-and-mail-settings.md) §4): все исходящие письма (сброс пароля, код подтверждения мастера установки, приглашения, уведомления), чтобы письмо не ждало embeddings и синхронизацию; healthcheck = `celery inspect ping` (`mail@<host>`). Пароль relay — из vault (key ring, только чтение) или `SMTP_*`. `docker compose restart worker-mail` после изменения кода | — | `data`, `edge` |
 | `worker-ingestion` | `apps/backend/Dockerfile` (`ingestion-dev`: образ с Docling, его моделями и моделями OCR RapidOCR, ~4,2 ГБ) | Celery worker, только очередь `ingestion` (стадии 2–7: проверки, тип, безопасность файла, storage, parsing), concurrency 1; parser — в дочернем процессе с timeout и rlimits; `mem_limit` = `INGESTION_MEMORY_LIMIT` (по умолчанию `4g`). Без key ring, секретов провайдеров и setup token. `docker compose restart worker-ingestion` после изменения кода | — | `data` |
 | `scheduler` | `apps/backend/Dockerfile` (`dev`) | Celery beat, ровно один экземпляр: cleanup quarantine (1 ч), повторная публикация `queued` jobs, не дошедших до брокера (5 мин), sweep удалённых документов для purge (10 мин), sweep чата — зависшие `streaming`-ответы и удалённые диалоги (5 мин), планировщик синхронизации источников (1 мин: sync jobs по `next_sync_at`, раз в сутки reconciliation, повтор потерянных и зависших jobs) — в очередь `maintenance`. Только Redis; файл состояния расписания временный (`/tmp`) | — | `data` |
 | `s3` | `versity/versitygw:v1.11.0` | S3-совместимый сервер (backend `posix` на volume `s3-data`) только для integration-тестов S3-адаптера (`S3_TEST_URL` у `backend`); dev-стек хранит документы локально | — | `data` |
+| `embedding-service` | `apps/backend/Dockerfile` (`embeddings-dev`) | Необязательная локальная модель BGE-M3 ([ADR-043](adr/0043-local-bge-m3-embeddings.md)), только с `--profile local-embeddings` (§7.3a); healthcheck = `/health` | — | `embeddings` |
 | `frontend` | `apps/frontend/Dockerfile` (`dev`) | Vite dev server; `/api` проксируется на `backend` (same-origin, без CORS) | `127.0.0.1:5173` | `edge` |
 
 - Сеть `data` — `internal: true`; порты PostgreSQL и Redis не публикуются. Учётные данные БД в `compose.yaml` —
@@ -50,7 +51,8 @@
 - Volumes: `postgres-data`, `redis-data`, `bootstrap-data` (файл setup token; монтируется только в `migrate`, не в
   `backend`), `secrets-data` (key ring секретов; `migrate` — запись, `backend`, `worker` и `worker-mail` — только чтение; в
   `worker-ingestion` и `scheduler` не монтируется), `storage-data` (оригиналы и quarantine; `backend`, `worker`,
-  `worker-ingestion`). Исходный код монтируется read-only (`src`, `alembic`, `tests`).
+  `worker-ingestion`), `embedding-models` (файлы локальной модели; `worker` — запись, `embedding-service` — только
+  чтение). Исходный код монтируется read-only (`src`, `alembic`, `tests`).
 - `backend` (dev) доверяет `X-Forwarded-For` от Vite-прокси (`FORWARDED_ALLOW_IPS=*`, только разработка): по нему
   считаются лимиты попыток входа. В production доверенным прокси настраивается только Nginx.
 - Dockerfile backend содержит таргеты `dev` и `prod` (non-root, только runtime-зависимости); Dockerfile frontend —
@@ -153,12 +155,14 @@ allowlist с назначением `identity`, а тест выбирает н�
 работает `fake-smtp` (`deploy/e2e/fake_smtp.py`, на образе backend ради `cryptography`): почтовый relay со
 `STARTTLS` и `AUTH PLAIN`; свой CA он пишет в общий volume, откуда его читает worker (`SMTP_CA_FILE`), запись
 allowlist — `smtp://fake-smtp:2525` с назначением `mail`; доставленные письма тест сброса пароля читает через
-HTTP-порт фейка. Всё это —
+HTTP-порт фейка. `fake-hub` (`deploy/e2e/fake_hub.py`, только stdlib) отдаёт вместо Hugging Face крошечную
+ONNX-модель `deploy/e2e/bge-m3` (1024 измерения, несколько килобайт), а `embedding-service` работает с ней по-настоящему;
+модель подменяет `EMBEDDING_MODEL_SPEC_FILE`, запрещённый при `APP_ENV=production`. Всё это —
 тестовая инфраструктура, в production не используется.
 
 ```bash
 export COMPOSE_PROJECT_NAME=plummy-e2e COMPOSE_FILE=compose.yaml:compose.e2e.yaml COMPOSE_PROFILES=e2e
-docker compose up --build --detach --wait backend worker worker-mail worker-ingestion scheduler frontend fake-llm fake-google fake-microsoft fake-yandex fake-oidc fake-smtp
+docker compose up --build --detach --wait backend worker worker-mail worker-ingestion scheduler frontend fake-llm fake-google fake-microsoft fake-yandex fake-oidc fake-smtp fake-hub embedding-service
 docker compose run --rm -T e2e
 docker compose down --volumes
 ```
@@ -201,8 +205,8 @@ docker compose -f compose.prod.yaml --env-file deploy/prod/.env run --rm migrate
 | Сервис | Назначение | Сети | Секреты | Volumes |
 |---|---|---|---|---|
 | `nginx` | TLS, SPA, reverse proxy на API, SSE без буферизации (таргет `web` образа frontend) | `public`, `app` (`172.30.200.10`) | TLS cert/key | — |
-| `backend` | FastAPI (`PROCESS_ROLE=api`) | `app`, `data`, `egress` | БД (runtime-роль), Redis, `SECRET_KEY`, key ring, S3 | `storage-data`*, анонимный `/var/tmp` |
-| `worker` | Embeddings, sync, maintenance (`default`, `embeddings`, `maintenance`, `connectors`) | `data`, `egress` | как у `backend` | как у `backend` |
+| `backend` | FastAPI (`PROCESS_ROLE=api`) | `app`, `data`, `egress`, `embeddings` | БД (runtime-роль), Redis, `SECRET_KEY`, key ring, S3 | `storage-data`*, анонимный `/var/tmp` |
+| `worker` | Embeddings, sync, maintenance, файлы локальной модели (`default`, `embeddings`, `maintenance`, `connectors`, `models`) | `data`, `egress`, `embeddings` | как у `backend` | как у `backend`, `embedding-models` |
 | `worker-mail` | Исходящая почта (только очередь `mail`, ADR-028 §4) | `data`, `egress` | как у `backend` (S3 — только для проверки общей конфигурации) | анонимный `/var/tmp` |
 | `worker-ingestion` | Parsing (очередь `ingestion`, образ `ingestion` с Docling), без интернета | `data` | БД (runtime-роль), Redis, S3 | как у `backend` |
 | `scheduler` | Celery beat, ровно один | `data` | БД (runtime-роль), Redis | — |
@@ -210,6 +214,7 @@ docker compose -f compose.prod.yaml --env-file deploy/prod/.env run --rm migrate
 | `postgres` | PostgreSQL + pgvector (образ — `deploy/postgres/Dockerfile`: `pgvector/pgvector:0.8.7-pg17` с обновлениями безопасности Debian); роли по ADR-011 и ADR-024 (`deploy/prod/postgres-initdb`) | `data` | пароли `postgres`, владельца и runtime-роли | `postgres-data` |
 | `redis` | Брокер, rate limits, locks; `requirepass` из секрета (образ — `deploy/redis/Dockerfile`: `redis:8.12-alpine` с обновлениями безопасности Alpine) | `data` | `redis_conf` | `redis-data` |
 | `s3`, `s3-init` | Встроенный S3-сервер (profile `s3`): versitygw (образ — `deploy/versitygw/Dockerfile`: `versity/versitygw:v1.11.0` с обновлениями безопасности Alpine), admin API только на loopback | `data` (`172.30.201.10`) | ключи root и приложения | `s3-data`, `s3-iam` |
+| `embedding-service` | Локальная модель BGE-M3 (profile `local-embeddings`, таргет `embeddings`, ADR-043): ONNX Runtime за внутренним HTTP API, без интернета | `embeddings` (`172.30.202.10`) | — | `embedding-models` (только чтение) |
 
 \* только при `STORAGE_BACKEND=local` (один хост). `PROCESS_ROLE` (`api`, `worker`, `ingestion`, `scheduler`,
 `migrate`) определяет, какие секреты процессу обязательны в production: `SECRET_KEY`, `PUBLIC_URL` и
@@ -239,6 +244,7 @@ docker compose -f compose.prod.yaml --env-file deploy/prod/.env run --rm migrate
 | Вход через IdP (Фаза 14) | `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET_FILE`, `OIDC_DISPLAY_NAME`, `OIDC_SCOPES`, `OIDC_PROVISIONING` (`link_only` \| `auto`), `OIDC_ALLOWED_EMAIL_DOMAINS`, `PASSWORD_LOGIN_ENABLED` (§7.6, [ADR-026](adr/0026-oidc-single-sign-on.md)) | да (secret) |
 | Сеть | `[[network.allowlist]]` в `CONFIG_FILE` (ADR-007, реализовано; заменяет черновое `PLUMMY_CONFIG_FILE`) | — |
 | Обновления ([ADR-041](adr/0041-upgrade-of-existing-installations.md)) | `UPDATE_CHECK_ENABLED` (`false` по умолчанию: проверка релизов на GitHub раз в 6 часов, §9); `PLUMMY_IMAGE_TAG`, `PLUMMY_IMAGE_PREFIX` — образы стека (записывает `upgrade.sh`) | — |
+| Локальная модель ([ADR-043](adr/0043-local-bge-m3-embeddings.md)) | `EMBEDDING_SERVICE_URL`, `EMBEDDING_SERVICE_CIDR` (задаёт `compose.prod.yaml`), `EMBEDDING_MODELS_PATH` (`/var/lib/plummy/models`), `MODEL_AUTO_UNLOAD_TIMEOUT`, `EMBEDDING_DEVICE`, лимиты — §7.3a | — |
 
 Изменение Instance Settings → перезапуск `api` и worker-сервисов. Через web-интерфейс Instance Settings не меняются.
 
@@ -278,6 +284,7 @@ docker compose -f compose.prod.yaml --env-file deploy/prod/.env run --rm migrate
 | `s3-data` | Бакеты встроенного S3-сервера (оригиналы, extracted text, quarantine) | **Да** (через `objects.tar`, §10) | Не копировать файлы volume: метаданные в xattrs |
 | `s3-iam` | Учётные записи встроенного S3-сервера | Нет | Пересоздаётся `s3-init` из секретов |
 | `storage-data` | Документы при `STORAGE_BACKEND=local` | **Да** (через `objects.tar`, §10) | Только один хост |
+| `embedding-models` | Файлы локальной модели BGE-M3, если администратор её скачал (2,28 ГБ) | Нет | Скачивается заново; после restore на новом хосте статус сам станет «Не установлена» |
 | `redis-data` | Очереди и кэш | Нет | Состояние jobs восстанавливается из БД |
 | `bootstrap-data` | Файл bootstrap token (`0600`, каталог `0700`) | Нет | Монтируется только в `migrate`, не в `backend`; после настройки файл удаляет следующий запуск `init-token` |
 | `deploy/prod/secrets/` | Секреты и key ring (каталог хоста) | **Key ring — отдельно** от backup данных | §4 |
@@ -442,10 +449,11 @@ WantedBy=timers.target
 | `app` | `nginx` (`172.30.200.10`), `backend` | Нет (`internal`, `172.30.200.0/24`) |
 | `data` | `backend`, `worker`, `worker-mail`, `worker-ingestion`, `scheduler`, `migrate`, `postgres`, `redis`, `s3` (`172.30.201.10`) | Нет (`internal`, `172.30.201.0/24`) |
 | `egress` | `backend`, `worker`, `worker-mail` | Да — облачные провайдеры, Google/Microsoft, почтовый relay (через `SafeHttpClient` и политику сети) |
+| `embeddings` | `backend`, `worker`, `embedding-service` (`172.30.202.10`, профиль `local-embeddings`, §7.3a) | Нет (`internal`, `172.30.202.0/24`) |
 | `llm` | `backend`, `worker`, сервис локальной модели (override, §7.3) | Нет (`internal`), фиксированная подсеть |
 
 Фиксированные адреса берутся из нижней половины подсетей, динамические — из верхней (`ip_range`), поэтому адрес
-Nginx и S3-сервера никогда не достаётся другому контейнеру. `backend` доверяет `X-Forwarded-For` только от адреса Nginx
+Nginx, S3-сервера и `embedding-service` никогда не достаётся другому контейнеру. `backend` доверяет `X-Forwarded-For` только от адреса Nginx
 (`FORWARDED_ALLOW_IPS`); Nginx перезаписывает заголовок адресом клиента. Встроенный S3 разрешён записью allowlist
 `deploy/prod/plummy.toml` с `allowed_cidrs = ["172.30.201.10/32"]` и `purposes = ["storage"]`: более широкий CIDR
 включил бы PostgreSQL и Redis, что backend отклоняет при старте.
@@ -512,6 +520,39 @@ iptables -C DOCKER-USER -s "$EGRESS" -j PLUMMY-EGRESS 2>/dev/null || iptables -I
 4. В приложении (Administrator) создать провайдера с тем же `base_url` и выполнить connection test.
 
 Allowlist по умолчанию пуст; примеры выше не являются значениями по умолчанию.
+
+### 7.3a Встроенная локальная модель BGE-M3 ([ADR-043](adr/0043-local-bge-m3-embeddings.md))
+
+Необязательна: без профиля `local-embeddings` сервис не запускается, его образ не собирается и не скачивается.
+Руководство — [guides/local-models.md](guides/local-models.md).
+
+1. Добавить `--profile local-embeddings` к обычной команде запуска:
+
+   ```bash
+   docker compose -f compose.prod.yaml --env-file deploy/prod/.env --profile s3 --profile local-embeddings up -d --build --wait
+   ```
+
+   Compose складывает несколько `--profile`, но любой `--profile` в командной строке полностью отменяет
+   `COMPOSE_PROFILES` из файла окружения. Поэтому либо все профили в команде, либо все в `COMPOSE_PROFILES`
+   (`COMPOSE_PROFILES=s3,local-embeddings`) и ни одного `--profile`.
+2. Запуск сервиса ничего не скачивает и не загружает в память. Администратор нажимает «Скачать и установить» на
+   `/admin/embedding-providers`: `worker` скачивает 2,28 ГБ с Hugging Face (`huggingface.co`, `*.hf.co`, HTTPS), проверяет
+   SHA-256 и пробную загрузку.
+3. Правка `CONFIG_FILE` не нужна: адрес сервиса разрешают `EMBEDDING_SERVICE_URL` и `EMBEDDING_SERVICE_CIDR` из
+   `compose.prod.yaml` (один адрес, назначение `embedding`). При смене подсети `embeddings` override-файлом меняются
+   все три значения: подсеть, `ipv4_address` и `EMBEDDING_SERVICE_CIDR`.
+
+| Переменная (`deploy/prod/.env`) | По умолчанию | Назначение |
+|---|---|---|
+| `EMBEDDINGS_CPUS`, `EMBEDDINGS_MEMORY_LIMIT` | `2`, `4g` | Лимиты контейнера. Загруженная модель занимает около 1,6 ГБ, на больших пакетах до 3 ГБ |
+| `EMBEDDING_THREADS` | CPU контейнера | Потоки одного вызова модели |
+| `EMBEDDING_MAX_CONCURRENCY`, `EMBEDDING_QUEUE_SIZE` | `1`, `32` | Одновременные вызовы модели и длина очереди; переполнение — `503`, вызывающий повторяет |
+| `EMBEDDING_DEVICE` | `auto` | `auto`, `cpu`, `cuda` (образа с CUDA пока нет, ADR-043 §9) |
+| `MODEL_AUTO_UNLOAD_TIMEOUT` | не задана | Секунды бездействия до выгрузки из памяти, `0` — никогда. Заданная здесь главнее интерфейса, где по умолчанию 600 |
+
+Без интернета на сервере модель не скачать: состояние станет «Ошибка установки», остальное работает. После установки
+интернет не нужен. Модель удаляет только администратор в интерфейсе; `docker compose down` её сохраняет,
+`docker compose down --volumes` удаляет вместе со всеми данными.
 
 ### 7.4 Google Drive ([ADR-020](adr/0020-google-drive-connector.md))
 
@@ -717,7 +758,8 @@ Nginx ограничивает число одновременных запро�
   scheduler, `backup.sh` (вместе с прежним `.env`) → `split-db-roles.sh`, `migrate` → новый стек и проверка его
   версии. Ошибка или прерывание после начала окна откатывает код, `.env` и образы, а если миграции начались —
   заменяет volume `postgres-data` копией (`restore.sh --no-deletions`: после дампа данные никто не менял). Внешняя БД
-  не удаляется: скрипт печатает шаги отката. `--no-rollback` оставляет неудачное обновление для разбора.
+  не удаляется: скрипт печатает шаги отката. Работающий `embedding-service` обновляется вместе со стеком: его профиль
+  скрипт добавляет сам. `--no-rollback` оставляет неудачное обновление для разбора.
 - `migrate` после миграций выполняет `upgrade record-version`: версия и время записываются в
   `instance_state.installed_version`/`installed_at` (миграция `0035`), смена версии — событие аудита
   `system.upgraded`.
@@ -729,12 +771,12 @@ Nginx ограничивает число одновременных запро�
   (публичный адрес, запись allowlist не нужна) и хранит результат в Redis (`plummy:updates:status`, 7 дней).
   `GET /api/v1/system/updates` (`system.settings.read`) отдаёт его странице «Настройки».
 - Образы релиза публикует `release.yml` (job `images`, только при push тега): `backend`, `worker-ingestion`, `web`,
-  `postgres`, `redis`, `versitygw` с тегами `X.Y.Z` и `X.Y`, подпись cosign keyless и build provenance. Новые пакеты
+  `embedding-service`, `postgres`, `redis`, `versitygw` с тегами `X.Y.Z` и `X.Y`, подпись cosign keyless и build provenance. Новые пакеты
   GHCR создаются приватными — после первого релиза их нужно один раз сделать публичными.
 - Upgrade path проверяется в CI:
   - job «Production stack»: схему БД предыдущего релиза (`UPGRADE_FROM`, сейчас `v0.5.0`) создают его миграции;
     `split-db-roles.sh` (§6.1) на ней ничего не меняет; стек текущего коммита мигрирует её до head и проходит весь
-    smoke-сценарий, проверки ролей (`checks.sh`) и restore drill;
+    smoke-сценарий, проверки ролей (`checks.sh`) и restore drill; стек идёт с профилем `local-embeddings`, без модели;
   - job «Upgrade from the latest release»: последний тег `vX.Y.Z` ставится и наполняется данными (smoke `run`
     этого тега), затем `upgrade.sh --here` с `PLUMMY_UPGRADE_FAULT=after-migrate` должен упасть и откатиться
     (версия и данные прежние — `smoke.py verify-upgrade`), после чего настоящее обновление до текущего коммита
@@ -751,6 +793,7 @@ worker-сервисов (§8 п.6).
 | `backend` (API, SSE) | `docker compose up -d --scale backend=N`, затем `docker compose restart nginx` | Nginx разрешает имя `backend` при старте, новые реплики видит после перезапуска. Лимит одновременных генераций на пользователя и stop-флаг — в Redis, общие для всех реплик (ADR-019). Одна реплика держит до `DB_POOL_SIZE + DB_MAX_OVERFLOW` соединений с БД (по умолчанию 5 + 5) |
 | `worker` (embeddings, maintenance, sync) | `WORKER_CONCURRENCY` (процессов в контейнере) и/или `--scale worker=N` | Каждый процесс — свой пул соединений; квоты embedding-провайдера ограничивают пользу от параллелизма |
 | `worker-ingestion` (Docling) | Только `--scale worker-ingestion=N`; concurrency внутри контейнера — 1 | Память: `INGESTION_MEMORY_LIMIT` (4 ГБ по умолчанию) **на реплику** |
+| `embedding-service` (BGE-M3) | Вертикально: `EMBEDDINGS_CPUS`, `EMBEDDINGS_MEMORY_LIMIT` | Ровно один: фиксированный адрес и одна копия модели в памяти |
 | `scheduler` (Celery beat) | **Ровно один** | Второй экземпляр продублирует периодические задачи |
 | `migrate` | Однократный | — |
 | `postgres`, `redis`, `s3` | Вертикально: `POSTGRES_CPUS`, `POSTGRES_MEMORY_LIMIT` и т. д.; у Redis вместе с `REDIS_MEMORY_LIMIT` (512m) поднимают `REDIS_MAXMEMORY` (384mb, ~75 %: при достижении Redis отвечает ошибкой записи вместо OOM kill, `noeviction` не вытесняет задачи Celery, аудит INFRA-02) | Сумма пулов всех процессов должна оставаться ниже `max_connections` PostgreSQL (100 по умолчанию): `реплики backend × 10 + процессы worker × 10 + реплики worker-ingestion × 10 + scheduler` |
@@ -836,6 +879,8 @@ import-objects` (существующие объекты не перезапис
 | Job `dead`: `attempts_exhausted` (`provider_timeout`, `provider_rate_limited`, `provider_unavailable`, `transient_error` до этого) | Доступность провайдера и квоты; allowlist (`egress_denied` в логах worker); «Retry» после восстановления |
 | Job `failed`: `unsupported_media_type`, `archive_limits_exceeded`, `unsafe_content`, `no_text`, `extraction_invalid` | Файл отклонён и не хранится: повтор даст тот же результат; конвертировать файл или проверить лимиты (`UPLOAD_MAX_BYTES`, лимиты архивов) |
 | Job `failed`: `embedding_dimensions_mismatch` | Размерность профиля не совпадает с моделью → новый профиль с верной размерностью и reindex KB |
+| Локальная модель: «Сервис модели не запущен» | `embedding-service` не запущен: `--profile local-embeddings` (§7.3a); `docker compose ps -a embedding-service`, его логи |
+| Локальная модель: `out_of_memory` | Поднять `EMBEDDINGS_MEMORY_LIMIT` или уменьшить batch size на `/admin/embedding-providers` |
 | Job `cancelled`: `cancelled_by_admin` / `document_deleted`, `source_*`, `superseded_by_sync`, `resource_unavailable` | Остановлен администратором (можно «Retry») / документ или источник удалён, изменён или заменён новой версией — повтор не нужен |
 | Sync `failed`: `connector_auth_revoked` | Доступ к Google/Microsoft отозван: источник в `error`, переподключить в «External sources» карточки KB |
 | Restore: `refusing: the database is not empty` | Restore только на пустые volumes: `docker compose down --volumes` или новый хост (§10) |

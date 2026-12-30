@@ -1,0 +1,26 @@
+{
+  "key": "bge-m3",
+  "repository": "BAAI/bge-m3",
+  "revision": "e2e0e2e0e2e0e2e0e2e0e2e0e2e0e2e0e2e0e2e0",
+  "folder": "onnx",
+  "dimensions": 1024,
+  "max_tokens": 8192,
+  "hub": "http://fake-hub:8080",
+  "files": [
+    {
+      "name": "model.onnx",
+      "size": 889,
+      "sha256": "5e8240369f4e18a5d4f78473fc19e995465b19782a36c65080c5f45e2368ef5e"
+    },
+    {
+      "name": "model.onnx_data",
+      "size": 1600,
+      "sha256": "540e41f352416cd31ad55b25adc1da3302beeb04c271b3015261365e77d671a1"
+    },
+    {
+      "name": "tokenizer.json",
+      "size": 2361,
+      "sha256": "84727a19e035cb714ed6370897544572bdf7684fdcb4c3b16952c22bd0ca10bd"
+    }
+  ]
+}

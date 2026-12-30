@@ -82,6 +82,12 @@ x-api-env: &api-env
   # The check for new releases on GitHub (ADR-041 §7): off unless set, no data about the installation is sent.
   UPDATE_CHECK_ENABLED: ${UPDATE_CHECK_ENABLED:-false}
 
+# The optional local embedding model (ADR-043): the API and the worker reach its service at this address only,
+# whether it runs (`--profile local-embeddings`) or not. CONFIG_FILE needs no entry for it.
+x-embeddings-env: &embeddings-env
+  EMBEDDING_SERVICE_URL: http://embedding-service:8080
+  EMBEDDING_SERVICE_CIDR: 172.30.202.10/32
+
 x-app-depends: &app-depends
   migrate:
     condition: service_completed_successfully
@@ -299,7 +305,7 @@ services:
   backend:
     <<: [*app-image, *hardening]
     environment:
-      <<: *api-env
+      <<: [*api-env, *embeddings-env]
       PROCESS_ROLE: api
       # Only Nginx (fixed address in the app network) may set X-Forwarded-For.
       FORWARDED_ALLOW_IPS: 172.30.200.10
@@ -310,7 +316,7 @@ services:
     volumes:
       - storage-data:/var/lib/plummy/storage
       - /var/tmp
-    networks: [app, data, egress]
+    networks: [app, data, egress, embeddings]
     depends_on: *app-depends
     healthcheck:
       test:
@@ -328,8 +334,8 @@ services:
     stop_grace_period: 30s
     restart: unless-stopped
 
-  # Embeddings, maintenance and connector sync: provider and connector calls go out through the egress network
-  # and SafeHttpClient (ADR-007).
+  # Embeddings, maintenance, connector sync and the download of the local embedding model: provider, connector and
+  # Hugging Face calls go out through the egress network and SafeHttpClient (ADR-007).
   worker:
     <<: [*app-image, *hardening]
     command:
@@ -341,7 +347,7 @@ services:
         --concurrency ${WORKER_CONCURRENCY:-2} --queues default,embeddings,maintenance,connectors,models
         --without-gossip --without-mingle
     environment:
-      <<: *api-env
+      <<: [*api-env, *embeddings-env]
       PROCESS_ROLE: worker
     secrets: [database_url, redis_url, secret_key, keyring.json, s3_access_key_id, s3_secret_access_key]
     configs:
@@ -349,8 +355,10 @@ services:
         target: /run/configs/plummy.toml
     volumes:
       - storage-data:/var/lib/plummy/storage
+      # Written here only when an administrator asks for the local model.
+      - embedding-models:/var/lib/plummy/models
       - /var/tmp
-    networks: [data, egress]
+    networks: [data, egress, embeddings]
     depends_on: *app-depends
     healthcheck: *celery-health
     cpus: ${WORKER_CPUS:-2}
@@ -432,6 +440,51 @@ services:
     stop_grace_period: 60s
     restart: unless-stopped
 
+  # The optional local embedding model BGE-M3 (ADR-043, docs/guides/local-models.md): ONNX Runtime behind a small
+  # HTTP API. Add `--profile local-embeddings` to start it. Starting it downloads and loads nothing: the
+  # administrator does that in the app. It only reads the model from the volume; no database, Redis, secrets or
+  # documents reach it, and its network has no internet access. Raise the limits for faster indexing.
+  embedding-service:
+    <<: [*hardening]
+    profiles: [local-embeddings]
+    build:
+      context: .
+      dockerfile: apps/backend/Dockerfile
+      target: embeddings
+    image: ${PLUMMY_IMAGE_PREFIX:-plummy}/embedding-service:${PLUMMY_IMAGE_TAG:-local}
+    environment:
+      APP_ENV: production
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      HOME: /tmp
+      # auto, cpu or cuda.
+      EMBEDDING_DEVICE: ${EMBEDDING_DEVICE:-}
+      # Threads of one model call (default: the CPUs of the limit below), calls at once (1), waiting requests (32).
+      EMBEDDING_THREADS: ${EMBEDDING_THREADS:-}
+      EMBEDDING_MAX_CONCURRENCY: ${EMBEDDING_MAX_CONCURRENCY:-}
+      EMBEDDING_QUEUE_SIZE: ${EMBEDDING_QUEUE_SIZE:-}
+      # Idle seconds after which the model leaves the memory, 0 = never; unset, the app decides (600).
+      MODEL_AUTO_UNLOAD_TIMEOUT: ${MODEL_AUTO_UNLOAD_TIMEOUT:-}
+    volumes:
+      - embedding-models:/var/lib/plummy/models:ro
+    networks:
+      embeddings:
+        ipv4_address: 172.30.202.10
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=3)"
+      interval: 10s
+      timeout: 5s
+      start_period: 20s
+      retries: 6
+    cpus: ${EMBEDDINGS_CPUS:-2}
+    mem_limit: ${EMBEDDINGS_MEMORY_LIMIT:-4g}
+    pids_limit: 256
+    stop_grace_period: 30s
+    restart: unless-stopped
+
   # Celery beat: exactly one instance; only Redis and the database (ADR-023 §3).
   scheduler:
     <<: [*app-image, *hardening]
@@ -474,6 +527,14 @@ networks:
       config:
         - subnet: 172.30.201.0/24
           ip_range: 172.30.201.128/25
+  # The API and the worker → embedding-service (ADR-043); no internet access. The fixed address is the only one
+  # the egress policy opens (EMBEDDING_SERVICE_CIDR).
+  embeddings:
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.30.202.0/24
+          ip_range: 172.30.202.128/25
   # Outbound access for the API and the worker (providers, connectors), always through SafeHttpClient.
   egress: {}
 
@@ -514,3 +575,5 @@ volumes:
   storage-data:
   s3-data:
   s3-iam:
+  # The local embedding model, if one was downloaded (2.3 GB). Not in backups: it can be downloaded again.
+  embedding-models:

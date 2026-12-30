@@ -74,7 +74,7 @@ Useful options:
 | `PLUMMY_IMAGE_SOURCE=build` | Build the images from the tag instead of pulling them |
 | `PLUMMY_REGISTRY` | Pull from your own mirror of the images |
 | `PLUMMY_VERIFY_SIGNATURES=require` | Refuse to continue without `cosign`; `skip` turns the check off |
-| `COMPOSE_FILE`, `COMPOSE_ENV_FILES`, `COMPOSE_PROFILES` | As for `backup.sh`: your override files, env file and profiles (`COMPOSE_PROFILES=s3` with the bundled S3 server) |
+| `COMPOSE_FILE`, `COMPOSE_ENV_FILES`, `COMPOSE_PROFILES` | As for `backup.sh`: your override files, env file and profiles (`COMPOSE_PROFILES=s3` with the bundled S3 server). The profile of a running `embedding-service` ([local BGE-M3](local-models.md)) is added by itself |
 
 The script writes `PLUMMY_IMAGE_TAG` (and `PLUMMY_IMAGE_PREFIX` for the registry) into `deploy/prod/.env`, so a
 plain `docker compose up -d` later starts the same version. Images of the previous version stay on the host until

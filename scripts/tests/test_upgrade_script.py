@@ -39,13 +39,17 @@ class UpgradeScriptTests(unittest.TestCase):
         self.bin.mkdir()
         self.log = self.root / "calls.log"
         self.running = "1.1.0"
+        self.embeddings = False  # a running embedding-service in the project
         # docker: "compose version" works, "exec backend cat /VERSION" prints the running version (or fails).
         _executable(
             self.bin / "docker",
-            f'echo "docker $*" >> "{self.log}"\n'
+            f'echo "[$COMPOSE_PROFILES] docker $*" >> "{self.log}"\n'
             'case "$*" in\n'
             '  "compose version") exit 0 ;;\n'
             '  *"exec -T backend cat /VERSION"*) [ -n "$RUNNING" ] || exit 1; echo "$RUNNING" ;;\n'
+            '  "compose ps -q backend") echo backend-id ;;\n'
+            '  "inspect -f "*com.docker.compose.project*) echo plummy ;;\n'
+            '  "ps -q --filter label=com.docker.compose.project=plummy "*service=embedding-service) echo "$EMBEDDINGS" ;;\n'
             '  *) exit 0 ;;\n'
             "esac\n",
         )
@@ -53,8 +57,9 @@ class UpgradeScriptTests(unittest.TestCase):
 
     def run_script(self, *args: str, running: str | None = "1.1.0") -> subprocess.CompletedProcess[str]:
         env = {**os.environ, "PATH": f"{self.bin}:{os.environ['PATH']}", "RUNNING": running or ""}
-        env.pop("COMPOSE_FILE", None)
-        env.pop("COMPOSE_ENV_FILES", None)
+        for name in ("COMPOSE_FILE", "COMPOSE_ENV_FILES", "COMPOSE_PROFILES"):
+            env.pop(name, None)
+        env["EMBEDDINGS"] = "embedding-id" if self.embeddings else ""
         return subprocess.run(
             ["sh", str(self.root / "deploy" / "scripts" / "upgrade.sh"), *args],
             capture_output=True,
@@ -93,6 +98,29 @@ class UpgradeScriptTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn(".env is missing", result.stderr)
 
+    def pulls(self) -> list[str]:
+        return [line for line in self.calls().splitlines() if "docker compose pull" in line]
+
+    def test_a_running_embedding_service_is_upgraded_too(self) -> None:
+        # ADR-043: it was started with --profile, which the script cannot see. Without its profile the service
+        # would be removed as an orphan.
+        env_file = self.root / "deploy" / "prod" / ".env"
+        self.embeddings = True
+        for line, profiles in (
+            ("", "local-embeddings"),
+            ("COMPOSE_PROFILES=s3\n", "s3,local-embeddings"),
+            ("COMPOSE_PROFILES=s3,local-embeddings\n", ""),  # Compose reads the file itself
+        ):
+            with self.subTest(line=line):
+                self.log.unlink(missing_ok=True)
+                env_file.write_text("PUBLIC_URL=https://x\n" + line, encoding="utf-8")
+                self.run_script("--here", "--check")
+                self.assertEqual(self.pulls(), [f"[{profiles}] docker compose pull --quiet"])
+
+    def test_without_the_service_no_profile_is_added(self) -> None:
+        self.run_script("--here", "--check")
+        self.assertEqual(self.pulls(), ["[] docker compose pull --quiet"])
+
     def test_unknown_image_sources_are_refused(self) -> None:
         env_result = subprocess.run(
             ["sh", str(self.root / "deploy" / "scripts" / "upgrade.sh"), "--here", "--check"],
@@ -126,7 +154,7 @@ class UpgradeWiringTests(unittest.TestCase):
 
     def test_release_publishes_signed_images_with_provenance(self) -> None:
         workflow = RELEASE.read_text(encoding="utf-8")
-        for name in ("backend", "worker-ingestion", "web", "postgres", "redis", "versitygw"):
+        for name in ("backend", "worker-ingestion", "embedding-service", "web", "postgres", "redis", "versitygw"):
             self.assertIn(f"name: {name},", workflow)
         self.assertIn("cosign sign --yes", workflow)
         self.assertIn("actions/attest-build-provenance@", workflow)

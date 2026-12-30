@@ -30,7 +30,8 @@
 #   PLUMMY_REGISTRY       image prefix of the registry (default ghcr.io/dodoseek/plummyknowledge)
 #   PLUMMY_VERIFY_SIGNATURES  auto (default: with cosign when it is installed), require or skip
 #   COMPOSE_FILE / COMPOSE_ENV_FILES / COMPOSE_PROFILES as for backup.sh (defaults: compose.prod.yaml and
-#   deploy/prod/.env; set COMPOSE_PROFILES=s3 with the bundled S3 server)
+#   deploy/prod/.env; set COMPOSE_PROFILES=s3 with the bundled S3 server). A running embedding-service (the
+#   local embedding model, ADR-043) is upgraded too: its profile local-embeddings is added by itself.
 #   PLUMMY_UPGRADE_FAULT=after-migrate  tests only: fail right after the migrations to exercise the rollback
 set -eu
 
@@ -137,6 +138,24 @@ PREVIOUS_COMMIT=$(git_ rev-parse -q --verify "$PREVIOUS_REF^{commit}") \
   || fail "cannot find the code of the running version $CURRENT ($PREVIOUS_REF): pass --previous-ref"
 TARGET_COMMIT=$(git_ rev-parse HEAD)
 say "installed $CURRENT ($PREVIOUS_REF), upgrading to $TARGET"
+
+# The optional embedding-service is usually started with --profile on the command line, which this script cannot
+# see: without the profile it would be stopped as an orphan and not come back.
+BACKEND_CONTAINER=$(docker compose ps -q backend 2>/dev/null || true)
+PROJECT=""
+[ -z "$BACKEND_CONTAINER" ] || PROJECT=$(docker inspect -f \
+  '{{index .Config.Labels "com.docker.compose.project"}}' "$BACKEND_CONTAINER")
+if [ -n "$PROJECT" ] && [ -n "$(docker ps -q --filter "label=com.docker.compose.project=$PROJECT" \
+  --filter "label=com.docker.compose.service=embedding-service")" ]; then
+  profiles=${COMPOSE_PROFILES:-$(sed -n 's/^COMPOSE_PROFILES=//p' "$ENV_FILE" | tail -n 1)}
+  case ",$profiles," in
+    *,local-embeddings,*) ;;
+    *)
+      COMPOSE_PROFILES=${profiles:+$profiles,}local-embeddings
+      export COMPOSE_PROFILES
+      say "embedding-service is running: upgrading it too (profile local-embeddings)" ;;
+  esac
+fi
 
 PG_CONTAINER=$(docker compose ps -q postgres 2>/dev/null || true)
 PG_VOLUME=""

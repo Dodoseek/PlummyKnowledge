@@ -23,6 +23,11 @@ separately.
   official repository, a fixed revision with checked SHA-256). The model is loaded into memory by the first request,
   leaves it after 10 idle minutes or on request, and can be deleted from the disk and downloaded again. It is
   managed on the new "Embedding models" page of the settings, which shows the files and the memory separately.
+  The model runs in its own container, `embedding-service`, which starts only with the Compose profile
+  `local-embeddings`; without the profile nothing changes for an installation. New settings in `deploy/prod/.env`:
+  `EMBEDDINGS_CPUS`, `EMBEDDINGS_MEMORY_LIMIT`, `EMBEDDING_THREADS`, `EMBEDDING_MAX_CONCURRENCY`,
+  `EMBEDDING_QUEUE_SIZE`, `EMBEDDING_DEVICE` and `MODEL_AUTO_UNLOAD_TIMEOUT`. `upgrade.sh` keeps the profile of a
+  running service.
 - A default embedding model for new knowledge bases: `embedding_profile_id` may be omitted in
   `POST /knowledge-bases` once one is chosen. It is chosen on the same page.
 

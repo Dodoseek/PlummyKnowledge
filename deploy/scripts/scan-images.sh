@@ -1,7 +1,7 @@
 #!/bin/sh
 # Scan the images of the production stack with Trivy (SECURITY_MODEL §19, Phase 12.6).
 #
-#   sh deploy/scripts/scan-images.sh                 # every image of compose.prod.yaml (profile s3)
+#   sh deploy/scripts/scan-images.sh                 # every image of compose.prod.yaml (COMPOSE_PROFILES, default s3)
 #   sh deploy/scripts/scan-images.sh plummy/web:local plummy/redis:local
 #
 # Fails on a CRITICAL or HIGH vulnerability that has a fixed version: rebuild the image (our Dockerfiles take
@@ -28,7 +28,8 @@ trivy() {
 }
 
 if [ "$#" -eq 0 ]; then
-  set -- $(docker compose -f "$root/compose.prod.yaml" --profile s3 config --images | sort -u)
+  export COMPOSE_PROFILES="${COMPOSE_PROFILES:-s3}"
+  set -- $(docker compose -f "$root/compose.prod.yaml" config --images | sort -u)
 fi
 
 trivy image --quiet --download-db-only

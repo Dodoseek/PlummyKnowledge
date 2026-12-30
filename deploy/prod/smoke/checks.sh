@@ -34,15 +34,17 @@ if docker compose logs --no-color backend worker 2>&1 | grep -q "key ring is acc
 fi
 
 echo "- application filesystems are read-only"
-for service in nginx backend worker worker-mail worker-ingestion scheduler; do
+# embedding-service (ADR-043) is optional: checked when its profile is on.
+embedding=$(docker compose ps --services | grep -x embedding-service || true)
+for service in nginx backend worker worker-mail worker-ingestion scheduler $embedding; do
   if [ "$(docker inspect -f '{{.HostConfig.ReadonlyRootfs}}' "$(docker compose ps -q "$service")")" != "true" ]; then
     echo "FAILED: $service has a writable root filesystem" >&2
     status=1
   fi
 done
 
-echo "- the ingestion worker and the scheduler have no internet access (internal networks only)"
-for service in worker-ingestion scheduler postgres redis; do
+echo "- the ingestion worker, the scheduler and embedding-service have no internet access (internal networks only)"
+for service in worker-ingestion scheduler postgres redis $embedding; do
   networks=$(docker inspect -f '{{range $name, $_ := .NetworkSettings.Networks}}{{$name}} {{end}}' \
     "$(docker compose ps -q "$service")")
   for network in $networks; do
@@ -52,6 +54,24 @@ for service in worker-ingestion scheduler postgres redis; do
     fi
   done
 done
+
+if [ -n "$embedding" ]; then
+  echo "- embedding-service has no secrets, reaches neither the database nor Redis and cannot change the model files"
+  container=$(docker compose ps -q embedding-service)
+  if docker inspect -f '{{range .Mounts}}{{.Destination}} {{end}}' "$container" | grep -q /run/secrets; then
+    echo "FAILED: embedding-service has secrets" >&2
+    status=1
+  fi
+  networks=$(docker inspect -f '{{range $name, $_ := .NetworkSettings.Networks}}{{$name}} {{end}}' "$container")
+  if [ "$(echo "$networks" | wc -w | tr -d ' ')" != 1 ]; then
+    echo "FAILED: embedding-service is attached to several networks: $networks" >&2
+    status=1
+  fi
+  if docker compose exec -T embedding-service sh -c ': > /var/lib/plummy/models/probe' 2>/dev/null; then
+    echo "FAILED: embedding-service can write to the model volume" >&2
+    status=1
+  fi
+fi
 
 echo "- the services connect as the runtime role; only migrate has the schema owner's credentials (ADR-024)"
 for container in $(docker compose ps -aq); do

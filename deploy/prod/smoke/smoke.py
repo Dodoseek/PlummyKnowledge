@@ -11,7 +11,8 @@ Standard library only. Runs on the host against the published ports:
 ``run`` checks the HTTP → HTTPS redirect, the security headers and CSP, readiness, that Swagger UI is off,
 then the core scenario as an administrator would run it: setup → provider (the fake OpenAI-compatible server)
 → models → embedding profile → knowledge base → two uploads → indexed → search → assistant → streamed answer
-with a verified citation → logout. The identifiers and the generated password go to the state file (0600).
+with a verified citation → logout. With ``--local-embeddings`` (the stack runs the profile of that name) it also
+checks that the API reaches embedding-service and that no model was downloaded by itself. The identifiers and the generated password go to the state file (0600).
 
 The restore drill (DEPLOYMENT.md §10) continues from there: backup → ``delete-document`` (the second document,
 deleted after the dump) → export of the deletions → the volumes are dropped → restore → ``verify-restore``:
@@ -407,6 +408,17 @@ def run(args: argparse.Namespace) -> None:
         expect=201,
     )
 
+    if args.local_embeddings:
+        step("embedding-service answers; no model was downloaded or loaded by itself (ADR-043)")
+        local = client.json("GET", "/settings/embedding-providers/bge-m3/status")
+        state = {key: local[key] for key in ("service_available", "installation_status", "runtime_status")}
+        if state != {
+            "service_available": True,
+            "installation_status": "not_downloaded",
+            "runtime_status": "unloaded",
+        }:
+            raise Failure(f"local embedding model: {state}")
+
     step("knowledge base, upload to S3 storage, indexing")
     kb = client.json(
         "POST", "/knowledge-bases", {"name": "Smoke KB", "embedding_profile_id": profile["id"]}, expect=201
@@ -467,6 +479,7 @@ def main() -> int:
         if name == "run":
             command.add_argument("--http-url", required=True)
             command.add_argument("--setup-token-file", required=True)
+            command.add_argument("--local-embeddings", action="store_true")
     args = parser.parse_args()
     if not args.base_url.startswith("https://") or not getattr(args, "http_url", "http://").startswith(
         "http://"

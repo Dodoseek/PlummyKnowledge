@@ -34,6 +34,11 @@ x-backend-env: &backend-env
   # Document storage (originals and quarantine), shared by the API and the workers.
   STORAGE_PATH: /var/lib/plummy/storage
 
+# The optional local embedding model (ADR-043): only the API and the worker talk to its service. The address
+# works once the service runs (`--profile local-embeddings`); until then the interface says how to start it.
+x-embeddings-env: &embeddings-env
+  EMBEDDING_SERVICE_URL: ${EMBEDDING_SERVICE_URL:-http://embedding-service:8080}
+
 # The ingestion worker parses untrusted documents: database, Redis and storage only. No key ring, provider
 # secrets or setup token reach it (SECURITY_MODEL.md §9).
 # The schema owner (ADR-024): migrate, and the integration tests that create and migrate their databases.
@@ -133,7 +138,7 @@ services:
       dockerfile: apps/backend/Dockerfile
       target: dev
     environment:
-      <<: *backend-env
+      <<: [*backend-env, *embeddings-env]
       # Trust X-Forwarded-For from the Vite proxy (development only; in production only Nginx is trusted).
       FORWARDED_ALLOW_IPS: "*"
       # Integration tests only: they create and migrate throw-away databases as the schema owner and run the
@@ -156,7 +161,7 @@ services:
       - storage-data:/var/lib/plummy/storage
     ports:
       - "127.0.0.1:8000:8000"
-    networks: [data, edge]
+    networks: [data, edge, embeddings]
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -177,11 +182,10 @@ services:
     # No restart policy: a fatal startup error (e.g. invalid configuration) stops the container with exit code 1.
 
   # Celery worker (ARCHITECTURE.md §3): same image and configuration as the API, no published ports. Takes the
-  # default, embeddings, maintenance and connectors queues (documents are parsed by worker-ingestion, mail is sent
-  # by worker-mail): the index
-  # phase and the sync of external sources (ADR-020) call providers, so it has outbound access (edge network);
-  # every connection still passes the egress policy of SafeHttpClient (ADR-007). Code changes need
-  # `docker compose restart worker`.
+  # default, embeddings, maintenance, connectors and models queues (documents are parsed by worker-ingestion, mail
+  # is sent by worker-mail): the index phase, the sync of external sources (ADR-020) and the download of the local
+  # model (ADR-043) go out, so it has outbound access (edge network); every connection still passes the egress
+  # policy of SafeHttpClient (ADR-007). Code changes need `docker compose restart worker`.
   #   docker compose exec worker python -m plummy.cli worker check
   worker:
     build:
@@ -196,13 +200,16 @@ services:
         exec celery -A plummy.workers.main --quiet worker --loglevel INFO
         --concurrency ${WORKER_CONCURRENCY:-2} --queues default,embeddings,maintenance,connectors,models
         --without-gossip --without-mingle
-    environment: *backend-env
+    environment:
+      <<: [*backend-env, *embeddings-env]
     volumes:
       - ./apps/backend/src:/app/src:ro
       - ./VERSION:/VERSION:ro
       - secrets-data:/var/lib/plummy/secrets:ro
       - storage-data:/var/lib/plummy/storage
-    networks: [data, edge]
+      # Written here only when an administrator asks for the model.
+      - embedding-models:/var/lib/plummy/models
+    networks: [data, edge, embeddings]
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -318,6 +325,45 @@ services:
       retries: 3
     stop_grace_period: 60s
 
+  # The optional local embedding model BGE-M3 (ADR-043): ONNX Runtime behind a small HTTP API. Off by default:
+  #   docker compose --profile local-embeddings up -d
+  # Starting it downloads and loads nothing; the administrator does that on /admin/embedding-providers. It reads
+  # the model from the volume and gets no database, Redis, key ring or documents; its network has no internet.
+  embedding-service:
+    profiles: [local-embeddings]
+    build:
+      context: .
+      dockerfile: apps/backend/Dockerfile
+      target: embeddings-dev
+    environment:
+      APP_ENV: ${APP_ENV:-development}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      EMBEDDING_DEVICE: ${EMBEDDING_DEVICE:-}
+      EMBEDDING_THREADS: ${EMBEDDING_THREADS:-}
+      EMBEDDING_MAX_CONCURRENCY: ${EMBEDDING_MAX_CONCURRENCY:-}
+      EMBEDDING_QUEUE_SIZE: ${EMBEDDING_QUEUE_SIZE:-}
+      MODEL_AUTO_UNLOAD_TIMEOUT: ${MODEL_AUTO_UNLOAD_TIMEOUT:-}
+    volumes:
+      - ./apps/backend/src:/app/src:ro
+      - ./apps/backend/tests:/app/tests:ro
+      - ./apps/backend/pyproject.toml:/app/pyproject.toml:ro
+      - ./VERSION:/VERSION:ro
+      - embedding-models:/var/lib/plummy/models:ro
+    networks: [embeddings]
+    mem_limit: ${EMBEDDINGS_MEMORY_LIMIT:-4g}
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=3)"
+      interval: 10s
+      timeout: 5s
+      start_period: 15s
+      retries: 6
+    restart: unless-stopped
+    stop_grace_period: 30s
+
   # S3-compatible storage (ADR-022) for the integration tests of the S3 adapter; the dev stack itself keeps the
   # local backend. versitygw over a directory: buckets and objects are plain directories and files in the
   # s3-data volume. Development credentials only; the tests create their own bucket.
@@ -370,6 +416,9 @@ networks:
   data:
     internal: true
   edge: {}
+  # The API and the worker → the service of the local embedding model (ADR-043); no internet access.
+  embeddings:
+    internal: true
 
 volumes:
   postgres-data:
@@ -379,5 +428,7 @@ volumes:
   secrets-data:
   # Uploaded documents and quarantine (development data, deleted by `docker compose down -v`).
   storage-data:
+  # The local embedding model, if one was downloaded (2.3 GB).
+  embedding-models:
   # Buckets of the dev S3 server (integration tests only).
   s3-data:

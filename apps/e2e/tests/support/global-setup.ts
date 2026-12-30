@@ -116,18 +116,6 @@ async function adminSession(): Promise<Api> {
   return Api.login(ADMIN.email, ADMIN.password);
 }
 
-async function waitIndexed(api: Api, documentId: string): Promise<void> {
-  const deadline = Date.now() + 180_000;
-  for (;;) {
-    const document = await api.get<{ processing_status: string }>(`/documents/${documentId}`);
-    if (document.processing_status === 'indexed') return;
-    if (document.processing_status === 'failed') throw new Error(`document ${documentId} failed to index`);
-    if (Date.now() > deadline)
-      throw new Error(`document ${documentId} is still ${document.processing_status}`);
-    await new Promise((resolve) => setTimeout(resolve, 1000));
-  }
-}
-
 export default async function globalSetup(): Promise<void> {
   const fakeLlm = await fetch(`${FAKE_LLM_URL}/health`);
   if (!fakeLlm.ok) throw new Error('The fake LLM is not reachable from the test runner.');
@@ -155,8 +143,9 @@ export default async function globalSetup(): Promise<void> {
       context_window: 32000,
       max_output_tokens: 1024,
     });
+    const profileName = `Fake embeddings ${runId}`;
     const profile = await api.send<Id>('POST', '/embedding-profiles', {
-      name: `Fake embeddings ${runId}`,
+      name: profileName,
       provider_id: provider.id,
       model_id: 'fake-embed',
       dimensions: 64,
@@ -191,8 +180,8 @@ export default async function globalSetup(): Promise<void> {
     });
     const handbook = await api.upload(hr.id, 'handbook.md', HANDBOOK);
     const salaries = await api.upload(finance.id, 'salaries.md', SALARIES);
-    await waitIndexed(api, handbook.document.id);
-    await waitIndexed(api, salaries.document.id);
+    await api.waitIndexed(handbook.document.id);
+    await api.waitIndexed(salaries.document.id);
 
     const assistant = (name: string, knowledgeBaseId: string) =>
       api.send<Id>('POST', '/assistants', {
@@ -244,6 +233,7 @@ export default async function globalSetup(): Promise<void> {
       driveKnowledgeBase: { id: drive.id, name: driveName },
       microsoftKnowledgeBase: { id: microsoft.id, name: microsoftName },
       yandexKnowledgeBase: { id: yandex.id, name: yandexName },
+      embeddingProfile: { id: profile.id, name: profileName },
       financeChunk: {
         documentId: chunk.document_id,
         versionId: chunk.document_version_id,

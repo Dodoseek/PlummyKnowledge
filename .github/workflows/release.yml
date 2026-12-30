@@ -1,6 +1,6 @@
 # GitHub Release for a release tag (ADR-025 §5). The text is the tag's section of CHANGELOG.md. The images of the
 # production stack go to GHCR, signed with cosign (keyless) and with build provenance (ADR-041 §2):
-#   ghcr.io/<owner>/plummyknowledge/{backend,worker-ingestion,web,postgres,redis,versitygw}:X.Y.Z and :X.Y
+#   ghcr.io/<owner>/plummyknowledge/{backend,worker-ingestion,embedding-service,web,postgres,redis,versitygw}:X.Y.Z and :X.Y
 # deploy/scripts/upgrade.sh pulls and verifies them. A new package is private on GHCR: make it public once
 # (package settings → visibility) after the first release that publishes it.
 #
@@ -75,6 +75,7 @@ jobs:
         include:
           - { name: backend, context: ., file: apps/backend/Dockerfile, target: prod }
           - { name: worker-ingestion, context: ., file: apps/backend/Dockerfile, target: ingestion }
+          - { name: embedding-service, context: ., file: apps/backend/Dockerfile, target: embeddings }
           - { name: web, context: ., file: apps/frontend/Dockerfile, target: web }
           - { name: postgres, context: deploy/postgres, file: deploy/postgres/Dockerfile, target: "" }
           - { name: redis, context: deploy/redis, file: deploy/redis/Dockerfile, target: "" }

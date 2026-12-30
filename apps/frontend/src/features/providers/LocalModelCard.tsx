@@ -273,7 +273,7 @@ export function LocalModelCard({ model, canManage }: { model: LocalModel; canMan
                 {t('localModel.memoryUsage', { size: formatBytes(model.memory_usage, i18n) })}
               </Text>
             )}
-            {model.last_used_at !== null && (
+            {installed && model.last_used_at !== null && (
               <Text fontSize="sm" color="fg.subtle">
                 {t('localModel.lastUsed', { date: formatDateTime(model.last_used_at) })}
               </Text>
