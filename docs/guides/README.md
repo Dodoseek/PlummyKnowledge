@@ -10,7 +10,7 @@ Russian), which wins if the two ever disagree.
 |---|---|
 | [Installation](installation.md) | First install on a server: secrets, TLS, storage, first administrator |
 | [Configuration](configuration.md) | Environment variables, the instance configuration file, limits |
-| [Local models](local-models.md) | Ollama or another OpenAI-compatible server inside your network |
+| [Local models](local-models.md) | The optional built-in embedding model BGE-M3; Ollama or another OpenAI-compatible server inside your network |
 | [Connectors](connectors.md) | Google Drive, Microsoft 365 and Yandex Disk |
 | [Single sign-on](sso.md) | Sign-in through your OpenID Connect provider: Keycloak, Google Workspace, Entra ID |
 | [AI usage and costs](usage-and-costs.md) | Token and cost statistics, the price list, billed costs from OpenAI and Anthropic, spending limits |

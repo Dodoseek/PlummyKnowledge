@@ -25,6 +25,7 @@ see the [README](../../README.md#development).
 | `migrate` | One-off: database migrations, database grants and the setup token |
 | `postgres`, `redis` | Database with pgvector, queues and rate limits |
 | `s3`, `s3-init` | Built-in S3-compatible storage (profile `s3`), optional |
+| `embedding-service` | Built-in embedding model BGE-M3 (profile `local-embeddings`), optional: [Local models](local-models.md). Allow 4 GB more RAM and 2.5 GB more disk |
 
 Containers run with read-only file systems, no capabilities and resource limits. PostgreSQL, Redis, S3 and the
 workers sit in internal networks without internet access.

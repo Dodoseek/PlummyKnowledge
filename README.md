@@ -152,6 +152,7 @@ your own model server, such as Ollama, and that is up to the model server.
 **Can it run fully offline?**
 Yes, with a local model server: run Ollama (or another OpenAI-compatible server) inside your network, allow its
 address in the configuration file and use it both for chat and for search ([local models](docs/guides/local-models.md)).
+For search alone there is also the optional built-in BGE-M3 model: it is downloaded once and then needs no network.
 Document parsing never uses the network, and the update check is off by default. Google Drive, Microsoft 365,
 Yandex Disk and outgoing mail of course need their services; the first administrator can be created without mail.
 The images must be built on, or copied to, the server once.
@@ -166,7 +167,8 @@ indexed for search.
 **Why does Claude need another provider for search?**
 Search works on embeddings — numeric representations of text — and Anthropic does not offer an embedding model.
 Claude can write the answers, while an OpenAI, Ollama or OpenAI-compatible provider indexes the documents.
-Adding one of those creates the search profile for you.
+Adding OpenAI or Ollama creates the search profile for you. Or index the documents on your own server with the
+[built-in BGE-M3 model](docs/guides/local-models.md): no second provider is needed.
 
 ## Development
 

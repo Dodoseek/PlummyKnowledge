@@ -96,6 +96,7 @@ One host is the supported deployment model; services scale independently on it.
 | `backend` | `dc up -d --scale backend=N`, then `dc restart nginx` | Each replica holds up to 10 database connections |
 | `worker` | `WORKER_CONCURRENCY` and/or `--scale worker=N` | Provider quotas limit what more embeddings workers achieve |
 | `worker-ingestion` | `--scale worker-ingestion=N` only | `INGESTION_MEMORY_LIMIT` (4 GB) **per replica** |
+| `embedding-service` ([BGE-M3](local-models.md)) | vertically: `EMBEDDINGS_CPUS`, `EMBEDDINGS_MEMORY_LIMIT` | Exactly one, only with `--profile local-embeddings` |
 | `scheduler` | exactly one | A second one would duplicate periodic jobs |
 | `postgres`, `redis`, `s3` | vertically: `*_CPUS`, `*_MEMORY_LIMIT` | Keep the sum of all connection pools below PostgreSQL's `max_connections` (100) |
 

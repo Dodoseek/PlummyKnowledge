@@ -17,6 +17,9 @@ The key ring is deliberately not part of a backup: whoever holds both could decr
 tokens. Without it, a restored installation works, but provider keys must be entered again and sources connected
 again.
 
+The built-in BGE-M3 model ([Local models](local-models.md)) is not in a backup either: download it again after a
+restore on a new server.
+
 ## Backup
 
 ```bash

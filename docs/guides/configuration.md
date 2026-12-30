@@ -56,6 +56,9 @@ S3 keys are the files `s3_access_key_id` and `s3_secret_access_key` in `deploy/p
 | `REDIS_MAXMEMORY` | `384mb` | Redis memory ceiling, about 75 % of `REDIS_MEMORY_LIMIT`: at the ceiling Redis refuses writes instead of being killed |
 | `PLUMMY_CONN_PER_IP` | `100` | Open requests per client address at Nginx (each HTTP/2 stream counts); beyond it `429` |
 
+The optional built-in embedding model has its own variables: `EMBEDDINGS_CPUS`, `EMBEDDINGS_MEMORY_LIMIT` and
+`MODEL_AUTO_UNLOAD_TIMEOUT` ([Local models](local-models.md)).
+
 Sign-in attempts, the number of simultaneous answers per user (2) and parser limits are fixed in the code.
 
 ## Connectors

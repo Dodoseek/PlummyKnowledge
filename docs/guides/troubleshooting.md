@@ -39,6 +39,8 @@ Open the **Jobs** page: every job shows its stage, attempts and an error code.
 | `dead`: `attempts_exhausted` | The provider was unavailable, timed out or rate limited every time: check quotas and the allowlist, then **Retry** |
 | `failed`: `unsupported_media_type`, `archive_limits_exceeded`, `unsafe_content`, `no_text`, `extraction_invalid`, `ocr_page_limit_exceeded` | The file was rejected and not kept; a retry gives the same result. Convert the file or check `UPLOAD_MAX_BYTES` |
 | `failed`: `embedding_dimensions_mismatch` | The profile's dimensions do not match the model: create a profile with the right dimensions and reindex the knowledge base |
+| The local model card: "The model service is not running" | Start the stack with `--profile local-embeddings` ([Local models](local-models.md)); then `dc ps -a embedding-service` and its logs |
+| The local model card: the download failed | The server needs HTTPS to `huggingface.co` and `*.hf.co`. Press the button again. A download interrupted by a restart goes on by itself within a few minutes, from where it stopped |
 | `cancelled`: `cancelled_by_admin` | Stopped on the Jobs page; **Retry** if needed |
 | `cancelled`: `document_deleted`, `source_*`, `superseded_by_sync`, `resource_unavailable` | The document or source changed or was deleted; nothing to do |
 | Sync `failed`: `connector_auth_revoked` | Access was revoked at Google or Microsoft: connect the source again |
