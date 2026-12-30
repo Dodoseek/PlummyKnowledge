@@ -12,6 +12,7 @@ import {
   Heading,
   HStack,
   Input,
+  Link,
   NumberInput,
   NumberInputField,
   SimpleGrid,
@@ -28,7 +29,7 @@ import {
   useToast,
 } from '@chakra-ui/react';
 import { useState, type FormEvent } from 'react';
-import { useLocation, useNavigate, useParams } from 'react-router';
+import { Link as RouterLink, useLocation, useNavigate, useParams } from 'react-router';
 
 import { useI18n } from '../../i18n/context';
 import { toApiError, type ApiError } from '../../shared/api/errors';
@@ -44,6 +45,7 @@ import { PRESET_TIERS } from './embeddingPresets';
 import { StandardChatModelNotice, StandardProfileNotice } from './StandardProfileNotice';
 import type { StandardProfileState } from './standardProfile';
 import {
+  LOCAL_PROVIDER_TYPE,
   PROVIDER_TYPES,
   providerTypeLabel,
   useCreateModelMutation,
@@ -65,6 +67,7 @@ function DetailsCard({ provider, canManage }: { provider: Provider; canManage: b
   const [name, setName] = useState(provider.name);
   const [baseUrl, setBaseUrl] = useState(provider.base_url);
   const [timeout, setTimeoutSeconds] = useState(String(provider.settings.timeout_seconds));
+  const isLocal = provider.provider_type === LOCAL_PROVIDER_TYPE; // its address is the server's configuration
   const apiError = error === undefined ? undefined : toApiError(error);
   const fields = fieldErrorsByName(apiError, lookup);
 
@@ -74,7 +77,7 @@ function DetailsCard({ provider, canManage }: { provider: Provider; canManage: b
       await updateProvider({
         id: provider.id,
         name: name.trim(),
-        base_url: baseUrl.trim(),
+        ...(isLocal ? {} : { base_url: baseUrl.trim() }),
         settings: { timeout_seconds: Number(timeout) },
       }).unwrap();
       toast({ status: 'success', title: t('provider.saved') });
@@ -120,6 +123,7 @@ function DetailsCard({ provider, canManage }: { provider: Provider; canManage: b
                 isInvalid={fields.base_url !== undefined}
                 isReadOnly={!canManage}
                 gridColumn="1 / -1"
+                hidden={isLocal}
               >
                 <FormLabel>{t('providers.baseUrl')}</FormLabel>
                 <Input
@@ -563,7 +567,12 @@ function ProviderDetail({ providerId }: { providerId: string }) {
       {standardChatModel !== undefined && <StandardChatModelNotice outcome={standardChatModel} />}
       {standardProfile !== undefined && <StandardProfileNotice outcome={standardProfile} />}
       <DetailsCard key={data.updated_at} provider={data} canManage={canManage} />
-      {canManage && <KeyCard provider={data} />}
+      {data.provider_type === LOCAL_PROVIDER_TYPE && (
+        <Link as={RouterLink} to="/admin/embedding-providers" color="fg.accent">
+          {t('admin.section.embeddingProviders.title')}
+        </Link>
+      )}
+      {canManage && data.provider_type !== LOCAL_PROVIDER_TYPE && <KeyCard provider={data} />}
       <ConnectionCard
         provider={data}
         canManage={canManage}
@@ -571,7 +580,9 @@ function ProviderDetail({ providerId }: { providerId: string }) {
           setSuggestions(result.models);
         }}
       />
-      <ModelsCard provider={data} canManage={canManage} suggestions={suggestions} />
+      {data.provider_type !== LOCAL_PROVIDER_TYPE && (
+        <ModelsCard provider={data} canManage={canManage} suggestions={suggestions} />
+      )}
     </Stack>
   );
 }

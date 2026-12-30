@@ -15,6 +15,7 @@ import {
   MEMBER_SESSION,
   mockApi,
   problem,
+  optionLabels,
   requestOf,
   chooseOption,
 } from '../../test/utils';
@@ -400,7 +401,94 @@ describe('AI providers pages', () => {
   });
 });
 
+describe('the provider of the local model', () => {
+  const LOCAL = {
+    ...PROVIDER,
+    id: '0190a000-0000-7000-8000-000000000032',
+    name: 'BGE-M3 (Local)',
+    provider_type: 'local_bge_m3',
+    base_url: 'http://embedding-service:8100',
+    has_secret: false,
+    secret_hint: null,
+  };
+
+  it('has no address, key or models to edit and leads to the model itself', async () => {
+    const user = userEvent.setup();
+    const { fetchMock } = renderAt(`/admin/providers/${LOCAL.id}`, PROVIDER_ADMIN, {
+      [`GET /providers/${LOCAL.id}`]: jsonResponse(LOCAL),
+      [`GET /providers/${LOCAL.id}/models`]: jsonResponse({ items: [] }),
+      'GET /providers': page([LOCAL]),
+      [`PATCH /providers/${LOCAL.id}`]: jsonResponse({ ...LOCAL, name: 'Our model' }),
+    });
+    expect(await screen.findByRole('link', { name: 'Embedding models' })).toHaveAttribute(
+      'href',
+      '/admin/embedding-providers',
+    );
+    expect(screen.queryByRole('textbox', { name: /Base URL/ })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/API key/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Add model' })).not.toBeInTheDocument();
+    const name = screen.getByRole('textbox', { name: /^Name/ });
+    await user.clear(name);
+    await user.type(name, 'Our model');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(async () => {
+      const [body] = await Promise.all(bodiesOf(fetchMock, 'PATCH', LOCAL.id));
+      expect(body).toMatchObject({ name: 'Our model' });
+      expect(body).not.toHaveProperty('base_url'); // the address is the server's configuration
+    });
+  });
+
+  it('is not offered among the types to add', async () => {
+    const user = userEvent.setup();
+    renderAt('/admin/providers', PROVIDER_ADMIN, { 'GET /providers': page([LOCAL]) });
+    expect(await screen.findByRole('link', { name: 'BGE-M3 (Local)' })).toBeInTheDocument();
+    const labels = await optionLabels(user, await screen.findByRole('combobox', { name: /Type/ }));
+    expect(labels.join()).not.toContain('BGE-M3');
+  });
+});
+
 describe('embedding profiles page', () => {
+  const vectors = (overrides: Record<string, unknown> = {}) => ({
+    vectors: 1200,
+    knowledge_bases: 0,
+    running_migrations: 0,
+    deletable: true,
+    ...overrides,
+  });
+
+  it('deletes the stored vectors of an unused profile after a confirmation', async () => {
+    const user = userEvent.setup();
+    const { fetchMock } = renderAt('/admin/embedding-profiles', PROVIDER_ADMIN, {
+      'GET /embedding-profiles': page([PROFILE]),
+      'GET /providers': page([OLLAMA]),
+      [`GET /embedding-profiles/${PROFILE.id}/vectors`]: jsonResponse(vectors()),
+      [`DELETE /embedding-profiles/${PROFILE.id}/vectors`]: jsonResponse(vectors(), 202),
+    });
+    await user.click(await screen.findByRole('button', { name: 'Vectors: Local 768' }));
+    const row = within(await screen.findByTestId('profile-vectors'));
+    expect(row.getByText('Stored vectors: 1,200. Knowledge bases that use them: 0.')).toBeInTheDocument();
+    expect(row.getByText(/needs new embeddings/)).toBeInTheDocument();
+    await user.click(row.getByRole('button', { name: 'Delete vectors' }));
+    expect(bodiesOf(fetchMock, 'DELETE', '/vectors')).toHaveLength(0);
+    await user.click(row.getByRole('button', { name: 'Confirm delete' }));
+    expect(await row.findByText('Being deleted')).toBeInTheDocument();
+  });
+
+  it('does not offer to delete vectors that are in use', async () => {
+    const user = userEvent.setup();
+    renderAt('/admin/embedding-profiles', PROVIDER_ADMIN, {
+      'GET /embedding-profiles': page([PROFILE]),
+      'GET /providers': page([OLLAMA]),
+      [`GET /embedding-profiles/${PROFILE.id}/vectors`]: jsonResponse(
+        vectors({ knowledge_bases: 2, deletable: false }),
+      ),
+    });
+    await user.click(await screen.findByRole('button', { name: 'Vectors: Local 768' }));
+    const row = within(await screen.findByTestId('profile-vectors'));
+    expect(row.getByText(/Knowledge bases that use them: 2/)).toBeInTheDocument();
+    expect(row.queryByRole('button')).not.toBeInTheDocument();
+  });
+
   it.each([
     ['openai', 'Cheapest', 'text-embedding-3-small', 1536],
     ['openai', 'Best value', 'text-embedding-3-small', 1536],

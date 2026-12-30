@@ -3,8 +3,12 @@ import { baseApi, EMBEDDING_PROFILES_TAG, MODELS_TAG, PROVIDERS_TAG } from '../.
 import type { Page } from '../admin/adminApi';
 
 /** DTOs of API_CONTRACTS.md §2.7–2.8. API keys are write-only: no response ever contains one. */
-export type ProviderType = 'openai' | 'anthropic' | 'ollama' | 'openai_compatible';
+export type ProviderType = 'openai' | 'anthropic' | 'ollama' | 'openai_compatible' | 'local_bge_m3';
 
+/** Created by choosing the local model (ADR-043), never in the form of a new provider. */
+export const LOCAL_PROVIDER_TYPE: ProviderType = 'local_bge_m3';
+
+/** The types an administrator can add. */
 export const PROVIDER_TYPES: {
   value: ProviderType;
   label: string;
@@ -21,6 +25,7 @@ export const EMBEDDING_PROVIDER_TYPES: ProviderType[] = ['openai', 'ollama', 'op
 
 /** Product names stay as they are; a descriptive label ("OpenAI-compatible") is translated. */
 export function providerTypeLabel(type: ProviderType, lookup: Lookup): string {
+  if (type === LOCAL_PROVIDER_TYPE) return 'BGE-M3 (Local)';
   return lookup(`providerType.${type}`) ?? PROVIDER_TYPES.find((item) => item.value === type)?.label ?? type;
 }
 
@@ -97,6 +102,14 @@ export interface EmbeddingProfile {
   status: ProfileStatus;
   created_at: string;
   updated_at: string;
+}
+
+/** Stored vectors of a profile; they outlive a move of the knowledge bases, for the way back (ADR-042 §4). */
+export interface ProfileVectors {
+  vectors: number;
+  knowledge_bases: number;
+  running_migrations: number;
+  deletable: boolean;
 }
 
 export interface ProfileTestResult {
@@ -196,6 +209,13 @@ export const providersApi = baseApi.injectEndpoints({
       }),
       invalidatesTags: [EMBEDDING_PROFILES_TAG],
     }),
+    getProfileVectors: build.query<ProfileVectors, string>({
+      query: (id) => `/embedding-profiles/${encodeURIComponent(id)}/vectors`,
+      keepUnusedDataFor: 0,
+    }),
+    deleteProfileVectors: build.mutation<ProfileVectors, string>({
+      query: (id) => ({ url: `/embedding-profiles/${encodeURIComponent(id)}/vectors`, method: 'DELETE' }),
+    }),
     testEmbeddingProfile: build.mutation<ProfileTestResult, string>({
       query: (id) => ({ url: `/embedding-profiles/${encodeURIComponent(id)}/test`, method: 'POST' }),
     }),
@@ -218,4 +238,6 @@ export const {
   useCreateEmbeddingProfileMutation,
   useUpdateEmbeddingProfileMutation,
   useTestEmbeddingProfileMutation,
+  useLazyGetProfileVectorsQuery,
+  useDeleteProfileVectorsMutation,
 } = providersApi;

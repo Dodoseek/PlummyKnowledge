@@ -34,7 +34,7 @@ import { toApiError } from '../../shared/api/errors';
 import { fieldErrorsByName } from '../../shared/api/messages';
 import { ApiErrorAlert } from '../../shared/components/ApiErrorAlert';
 import { PageSpinner } from '../../shared/components/PageSpinner';
-import { Pager } from '../admin/components';
+import { ConfirmButton, Pager } from '../admin/components';
 import { useCursorPager } from '../admin/useCursorPager';
 import { PERMISSIONS, useHasPermission } from '../auth/permissions';
 import { RequirePermission } from '../auth/RequirePermission';
@@ -43,6 +43,8 @@ import { TestOutcome } from './components';
 import {
   EMBEDDING_PROVIDER_TYPES,
   useCreateEmbeddingProfileMutation,
+  useDeleteProfileVectorsMutation,
+  useLazyGetProfileVectorsQuery,
   useListEmbeddingProfilesQuery,
   useListProvidersQuery,
   useTestEmbeddingProfileMutation,
@@ -274,12 +276,17 @@ function ProfileRow({
   providerName: string;
   canManage: boolean;
 }) {
-  const { t, lookup } = useI18n();
+  const { t, lookup, formatNumber } = useI18n();
+  const [readVectors, vectors] = useLazyGetProfileVectorsQuery();
+  const [deleteVectors, deletion] = useDeleteProfileVectorsMutation();
   const [updateProfile, updateState] = useUpdateEmbeddingProfileMutation();
   const [testProfile, testState] = useTestEmbeddingProfileMutation();
   const updateError = updateState.error === undefined ? undefined : toApiError(updateState.error);
   const testError = testState.error === undefined ? undefined : toApiError(testState.error);
+  const vectorsError = vectors.error ?? deletion.error;
   const result = testState.data;
+  const canDeleteVectors =
+    canManage && deletion.data === undefined && vectors.data?.deletable === true && vectors.data.vectors > 0;
 
   return (
     <>
@@ -303,12 +310,62 @@ function ProfileRow({
         </Td>
         {canManage && (
           <Td>
-            <Button size="sm" isLoading={testState.isLoading} onClick={() => void testProfile(profile.id)}>
-              {t('profiles.test')}
-            </Button>
+            <HStack>
+              <Button size="sm" isLoading={testState.isLoading} onClick={() => void testProfile(profile.id)}>
+                {t('profiles.test')}
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                isLoading={vectors.isFetching}
+                aria-label={`${t('profiles.vectors')}: ${profile.name}`}
+                onClick={() => {
+                  deletion.reset();
+                  void readVectors(profile.id);
+                }}
+              >
+                {t('profiles.vectors')}
+              </Button>
+            </HStack>
           </Td>
         )}
       </Tr>
+      {(vectors.data !== undefined || vectorsError !== undefined) && (
+        <Tr>
+          <Td colSpan={canManage ? 7 : 6} whiteSpace="normal" data-testid="profile-vectors">
+            <Stack spacing={2}>
+              {deletion.data !== undefined ? (
+                <Text>{t('installationStatus.deleting')}</Text>
+              ) : (
+                vectors.data !== undefined && (
+                  <Text>
+                    {t('profiles.vectorsInfo', {
+                      vectors: formatNumber(vectors.data.vectors),
+                      bases: formatNumber(vectors.data.knowledge_bases),
+                    })}
+                  </Text>
+                )
+              )}
+              {canDeleteVectors && (
+                <>
+                  <Text fontSize="sm" color="fg.subtle">
+                    {t('profiles.vectorsHint')}
+                  </Text>
+                  <ConfirmButton
+                    label={t('profiles.deleteVectors')}
+                    confirmLabel={t('common.confirmDelete')}
+                    isLoading={deletion.isLoading}
+                    onConfirm={() => void deleteVectors(profile.id)}
+                  />
+                </>
+              )}
+              {vectorsError !== undefined && (
+                <ApiErrorAlert error={toApiError(vectorsError)} title={t('common.notDone')} />
+              )}
+            </Stack>
+          </Td>
+        </Tr>
+      )}
       {(result !== undefined || testError !== undefined || updateError !== undefined) && (
         <Tr>
           <Td colSpan={canManage ? 7 : 6} whiteSpace="normal">

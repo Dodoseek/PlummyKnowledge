@@ -185,6 +185,174 @@ describe('knowledge base settings', () => {
   });
 });
 
+const PROFILE_ADMIN = { ...MANAGER, permissions: [...MANAGER.permissions, 'providers.read'] };
+const PROFILE = {
+  id: KB.embedding_profile_id,
+  name: 'Standard search',
+  provider_id: '0190a000-0000-7000-8000-000000000030',
+  model_id: 'text-embedding-3-small',
+  dimensions: 1536,
+  distance_metric: 'cosine',
+  normalize: true,
+  max_input_tokens: null,
+  status: 'active',
+  created_at: '2026-11-18T10:00:00Z',
+  updated_at: '2026-11-18T10:00:00Z',
+};
+const LOCAL_PROFILE = {
+  ...PROFILE,
+  id: '0190a000-0000-7000-8000-000000000041',
+  name: 'BGE-M3 (Local)',
+  model_id: 'BAAI/bge-m3',
+  dimensions: 1024,
+};
+const RETIRED_PROFILE = { ...PROFILE, id: '0190a000-0000-7000-8000-000000000042', status: 'retired' };
+const MIGRATION_ID = '0190a000-0000-7000-8000-0000000000a0';
+const MIGRATION = {
+  id: MIGRATION_ID,
+  status: 'running',
+  target_profile_id: LOCAL_PROFILE.id,
+  knowledge_bases: [{ id: KB_ID, name: 'HR', previous_profile_id: PROFILE.id }],
+  progress: { documents_total: 4, documents_ready: 1, documents_failed: 0, failed_documents: [] },
+  error_code: null,
+  created_at: '2026-12-20T10:00:00Z',
+  finished_at: null,
+};
+
+describe('embedding model of a knowledge base', () => {
+  const base = {
+    [`GET /knowledge-bases/${KB_ID}`]: jsonResponse(KB),
+    'GET /embedding-profiles': page([PROFILE, LOCAL_PROFILE, RETIRED_PROFILE]),
+    'GET /embedding-migrations': page([]),
+  };
+  const open = (handlers: Parameters<typeof mockApi>[0] = {}, session: unknown = PROFILE_ADMIN) =>
+    renderAt(`/knowledge-bases/${KB_ID}?tab=settings`, session, { ...base, ...handlers });
+  const chooseLocal = async (user: ReturnType<typeof userEvent.setup>) => {
+    await chooseOption(
+      user,
+      await screen.findByRole('combobox', { name: 'Move to another model' }),
+      /BGE-M3/,
+    );
+  };
+
+  it('is not offered to those who only manage this knowledge base', async () => {
+    const { fetchMock } = open({}, KB_OWNER);
+    expect(await screen.findByRole('button', { name: 'Reindex all documents' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Embedding model' })).not.toBeInTheDocument();
+    expect(requests(fetchMock, 'GET', '/embedding-migrations')).toHaveLength(0);
+  });
+
+  it('warns about new vectors, starts the move and follows it to the end', async () => {
+    const user = userEvent.setup();
+    let polls = 0;
+    const { fetchMock } = open({
+      'POST /embedding-migrations': jsonResponse(MIGRATION, 202),
+      [`GET /embedding-migrations/${MIGRATION_ID}`]: () => {
+        polls += 1;
+        return jsonResponse(
+          polls === 1
+            ? MIGRATION
+            : { ...MIGRATION, status: 'completed', finished_at: '2026-12-20T10:05:00Z' },
+        );
+      },
+    });
+    const start = await screen.findByRole('button', { name: 'Start' });
+    expect(start).toBeDisabled();
+    expect(screen.queryByTestId('reindex-warning')).not.toBeInTheDocument();
+    await chooseLocal(user);
+    expect(screen.getByTestId('reindex-warning')).toHaveTextContent('Every document gets new vectors');
+    expect(requests(fetchMock, 'POST', '/embedding-migrations')).toHaveLength(0);
+    await user.click(start);
+
+    expect(await screen.findByText('Documents ready: 1 of 4')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Start' })).not.toBeInTheDocument();
+    const [request] = requests(fetchMock, 'POST', '/embedding-migrations');
+    expect(await request?.json()).toEqual({
+      target_profile_id: LOCAL_PROFILE.id,
+      knowledge_base_ids: [KB_ID],
+    });
+    expect(
+      await screen.findByText('The knowledge base has moved to the new model.', {}, { timeout: 6000 }),
+    ).toBeInTheDocument();
+  });
+
+  it('shows documents with an error and lets retry or cancel', async () => {
+    const user = userEvent.setup();
+    let current: Record<string, unknown> = {
+      ...MIGRATION,
+      progress: {
+        documents_total: 4,
+        documents_ready: 3,
+        documents_failed: 1,
+        failed_documents: [
+          { document_id: 'd1', filename: 'policy.pdf', job_id: 'j1', error_code: 'provider_unavailable' },
+        ],
+      },
+    };
+    const { fetchMock } = open({
+      'GET /embedding-migrations': page([MIGRATION]),
+      [`GET /embedding-migrations/${MIGRATION_ID}`]: () => jsonResponse(current),
+      [`POST /embedding-migrations/${MIGRATION_ID}/retry`]: () => jsonResponse(current),
+      [`POST /embedding-migrations/${MIGRATION_ID}/cancel`]: () => {
+        current = { ...current, status: 'cancelled', progress: null };
+        return jsonResponse(current);
+      },
+    });
+    const migration = within(await screen.findByTestId('embedding-migration'));
+    expect(migration.getByText(/policy\.pdf/)).toBeInTheDocument();
+    expect(migration.getByText(/^Documents with an error: 1\./)).toBeInTheDocument();
+    await user.click(migration.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => {
+      expect(requests(fetchMock, 'POST', '/retry')).toHaveLength(1);
+    });
+    await user.click(migration.getByRole('button', { name: 'Cancel' }));
+    expect(await screen.findByRole('button', { name: 'Start' })).toBeInTheDocument();
+    expect(screen.getByText('Embedding profile: Standard search')).toBeInTheDocument();
+  });
+
+  it('names the knowledge bases that must move together and moves them on a second click', async () => {
+    const user = userEvent.setup();
+    const otherId = '0190a000-0000-7000-8000-000000000051';
+    let attempts = 0;
+    const { fetchMock } = open({
+      [`GET /knowledge-bases/${otherId}`]: jsonResponse({ ...KB, id: otherId, name: 'Legal' }),
+      'POST /embedding-migrations': () => {
+        attempts += 1;
+        return attempts === 1
+          ? problem(409, 'embedding_migration_incomplete_group', {
+              missing_knowledge_base_ids: [otherId],
+              assistant_ids: ['a1'],
+            })
+          : jsonResponse(MIGRATION, 202);
+      },
+      [`GET /embedding-migrations/${MIGRATION_ID}`]: jsonResponse(MIGRATION),
+    });
+    await chooseLocal(user);
+    await user.click(screen.getByRole('button', { name: 'Start' }));
+    expect(await screen.findByText(/they can only move to another model together/)).toBeInTheDocument();
+    expect(await within(screen.getByTestId('move-together')).findByText('Legal')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Move together with the other knowledge bases/ }));
+    expect(await screen.findByText('Documents ready: 1 of 4')).toBeInTheDocument();
+    const second = requests(fetchMock, 'POST', '/embedding-migrations')[1];
+    expect(await second?.json()).toEqual({
+      target_profile_id: LOCAL_PROFILE.id,
+      knowledge_base_ids: [KB_ID, otherId],
+    });
+  });
+
+  it('explains why the target cannot be used', async () => {
+    const user = userEvent.setup();
+    open({
+      'POST /embedding-migrations': problem(422, 'validation_error', {
+        errors: [{ field: 'body.target_profile_id', code: 'chunks_exceed_model_input', message: 'x' }],
+      }),
+    });
+    await chooseLocal(user);
+    await user.click(screen.getByRole('button', { name: 'Start' }));
+    expect(await screen.findByText(/longer than this model accepts/)).toBeInTheDocument();
+  });
+});
+
 describe('knowledge base access', () => {
   it('adds a group, changes its level and saves the whole list', async () => {
     const user = userEvent.setup();

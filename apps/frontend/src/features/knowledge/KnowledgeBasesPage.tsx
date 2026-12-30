@@ -36,6 +36,7 @@ import { FolderIcon } from '../../shared/components/icons';
 import { Pager } from '../admin/components';
 import { useCursorPager } from '../admin/useCursorPager';
 import { PERMISSIONS, useHasPermission } from '../auth/permissions';
+import { useGetEmbeddingProvidersQuery } from '../providers/localModelApi';
 import { useListEmbeddingProfilesQuery } from '../providers/providersApi';
 import { AccessBadge, IndexingSummary } from './components';
 import { useCreateKnowledgeBaseMutation, useListKnowledgeBasesQuery } from './knowledgeApi';
@@ -46,6 +47,8 @@ function CreateKnowledgeBaseForm() {
   const navigate = useNavigate();
   const canReadProfiles = useHasPermission(PERMISSIONS.providersRead);
   const profiles = useListEmbeddingProfilesQuery({}, { skip: !canReadProfiles });
+  // Chosen in the settings for new knowledge bases (ADR-043 §6).
+  const installation = useGetEmbeddingProvidersQuery(undefined, { skip: !canReadProfiles });
   const active = (profiles.data?.items ?? []).filter((profile) => profile.status === 'active');
   const [createKnowledgeBase, { isLoading, error }] = useCreateKnowledgeBaseMutation();
   const [name, setName] = useState('');
@@ -54,9 +57,10 @@ function CreateKnowledgeBaseForm() {
   const [showAdvanced, setShowAdvanced] = useState(false);
   const apiError = error === undefined ? undefined : toApiError(error);
   const fields = fieldErrorsByName(apiError, lookup);
-  // The standard profile set up with the first provider, else the first active one: most people never choose.
+  const chosen = active.find((profile) => profile.id === installation.data?.default_embedding_profile_id);
+  // Without a choice, the standard profile set up with the first provider, else the first active one: most people never choose.
   const standard = active.find((profile) => profile.name.startsWith(t('profiles.defaultName'))) ?? active[0];
-  const selectedProfile = profileId !== '' ? profileId : (standard?.id ?? '');
+  const selectedProfile = profileId !== '' ? profileId : ((chosen ?? standard)?.id ?? '');
 
   const onSubmit = async (event: FormEvent) => {
     event.preventDefault();
@@ -75,7 +79,7 @@ function CreateKnowledgeBaseForm() {
   let body;
   if (!canReadProfiles) {
     body = <Text color="fg.subtle">{t('kb.profilesNeedPermission')}</Text>;
-  } else if (profiles.isLoading) {
+  } else if (profiles.isLoading || installation.isLoading) {
     body = <PageSpinner />;
   } else if (profiles.isError) {
     body = <ApiErrorAlert error={toApiError(profiles.error)} title={t('kb.profilesFailed')} />;

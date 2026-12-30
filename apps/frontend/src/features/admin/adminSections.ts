@@ -56,6 +56,13 @@ export const ADMIN_SECTIONS: AdminSection[] = [
     permission: PERMISSIONS.providersRead,
   },
   {
+    path: '/admin/embedding-providers',
+    category: 'ai',
+    title: 'admin.section.embeddingProviders.title',
+    description: 'admin.section.embeddingProviders.description',
+    permission: PERMISSIONS.providersRead,
+  },
+  {
     path: '/admin/embedding-profiles',
     category: 'ai',
     title: 'admin.section.embeddingProfiles.title',

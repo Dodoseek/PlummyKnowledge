@@ -185,6 +185,27 @@ describe('knowledge bases list', () => {
     expect(await request?.json()).toEqual({ name: 'HR', embedding_profile_id: 'standard' });
   });
 
+  it('prefers the model chosen for new knowledge bases in the settings', async () => {
+    const user = userEvent.setup();
+    const standard = { ...PROFILE, id: 'standard', name: 'Standard search' };
+    const local = { ...PROFILE, id: 'local', name: 'BGE-M3 (Local)' };
+    const { fetchMock } = renderAt('/knowledge-bases', MANAGER, {
+      'GET /knowledge-bases': page([]),
+      'GET /embedding-profiles': page([standard, local]),
+      'GET /settings/embedding-providers': jsonResponse({
+        items: [],
+        default_embedding_profile_id: 'local',
+        bge_m3: null,
+      }),
+      'POST /knowledge-bases': problem(409, 'knowledge_base_name_taken'),
+    });
+    await user.type(await screen.findByRole('textbox', { name: /^Name/ }), 'HR');
+    await user.click(screen.getByRole('button', { name: 'Create knowledge base' }));
+    await screen.findByText('A knowledge base with this name already exists.');
+    const [request] = requests(fetchMock, 'POST', '/knowledge-bases');
+    expect(await request?.json()).toEqual({ name: 'HR', embedding_profile_id: 'local' });
+  });
+
   it('points to adding a provider when search is not set up', async () => {
     renderAt('/knowledge-bases', MANAGER, {
       'GET /knowledge-bases': page([]),

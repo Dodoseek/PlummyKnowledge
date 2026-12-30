@@ -40,7 +40,12 @@ import { useI18n } from '../../i18n/context';
 import { USAGE_STATS_TAG } from '../../shared/api/baseApi';
 import { toApiError } from '../../shared/api/errors';
 import { ApiErrorAlert } from '../../shared/components/ApiErrorAlert';
-import { PROVIDER_TYPES, providerTypeLabel, type ProviderType } from '../providers/providersApi';
+import {
+  LOCAL_PROVIDER_TYPE,
+  PROVIDER_TYPES,
+  providerTypeLabel,
+  type ProviderType,
+} from '../providers/providersApi';
 import { formatPrice, isZero } from './format';
 import { parsePrice, plainAmount } from './limitForm';
 import { isValidPeriod, todayUtc } from './period';
@@ -154,10 +159,12 @@ function PriceForm({ editing, onClose }: { editing: PriceEditing; onClose: () =>
                   <Select
                     value={providerType}
                     onChange={setProviderType}
-                    options={PROVIDER_TYPES.map((type) => ({
-                      value: type.value,
-                      label: typeName(type.value, lookup),
-                    }))}
+                    options={[...PROVIDER_TYPES.map((type) => type.value), LOCAL_PROVIDER_TYPE].map(
+                      (type) => ({
+                        value: type,
+                        label: typeName(type, lookup),
+                      }),
+                    )}
                   />
                 </FormControl>
                 <FormControl>

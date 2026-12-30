@@ -45,6 +45,7 @@ import { SourcesCard } from '../sources/SourcesCard';
 import { useCursorPager, type CursorPager } from '../admin/useCursorPager';
 import { useI18n } from '../../i18n/context';
 import { AccessBadge, DocumentStatusBadge, IndexingSummary } from './components';
+import { EmbeddingModelCard } from './EmbeddingModelCard';
 import { formatBytes, ingestionErrorMessage } from './format';
 import { KnowledgeBaseAccessCard, KnowledgeBaseSettingsCard } from './KnowledgeBaseSettings';
 import { SearchCard } from './SearchCard';
@@ -296,6 +297,9 @@ export function KnowledgeBasePage() {
   const tabParam = searchParams.get('tab');
   const pager = useCursorPager();
   const canReadSources = useHasPermission(PERMISSIONS.dataSourcesRead);
+  const canManageAll = useHasPermission(PERMISSIONS.knowledgeBasesManage);
+  const canReadProfiles = useHasPermission(PERMISSIONS.providersRead);
+  const canChangeModel = canManageAll && canReadProfiles;
   // The previous result decides whether to keep polling: stop once nothing is queued or processing.
   const [polling, setPolling] = useState(false);
   const pollingOptions = { pollingInterval: polling ? POLL_INTERVAL_MS : 0, skipPollingIfUnfocused: true };
@@ -363,7 +367,12 @@ export function KnowledgeBasePage() {
           {
             id: 'settings' as const,
             label: t('kbSettings.title'),
-            panel: <KnowledgeBaseSettingsCard kb={kb.data} />,
+            panel: (
+              <Stack spacing={6}>
+                {canChangeModel && <EmbeddingModelCard kb={kb.data} />}
+                <KnowledgeBaseSettingsCard kb={kb.data} />
+              </Stack>
+            ),
           },
           { id: 'access' as const, label: t('kb.access'), panel: <KnowledgeBaseAccessCard kbId={kbId} /> },
         ]

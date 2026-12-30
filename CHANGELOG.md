@@ -16,13 +16,15 @@ separately.
   (`/embedding-migrations`). Search keeps using the current model while the vectors of the new one are built;
   the knowledge bases and their assistants then switch at the same moment. The previous vectors stay, so going back
   needs no new embeddings; they can be deleted once nothing uses them
-  (`GET`/`DELETE /embedding-profiles/{id}/vectors`).
+  (`GET`/`DELETE /embedding-profiles/{id}/vectors`). In the app: "Embedding model" in the settings of a knowledge
+  base, and "Vectors" on the embedding profiles page.
 - Optional local embedding model BGE-M3: multilingual, 1024 dimensions, no external API
   (`/settings/embedding-providers`). Nothing is downloaded until an administrator asks for it (2.28 GB from the
   official repository, a fixed revision with checked SHA-256). The model is loaded into memory by the first request,
-  leaves it after 10 idle minutes or on request, and can be deleted from the disk and downloaded again.
+  leaves it after 10 idle minutes or on request, and can be deleted from the disk and downloaded again. It is
+  managed on the new "Embedding models" page of the settings, which shows the files and the memory separately.
 - A default embedding model for new knowledge bases: `embedding_profile_id` may be omitted in
-  `POST /knowledge-bases` once one is chosen.
+  `POST /knowledge-bases` once one is chosen. It is chosen on the same page.
 
 ### Changed
 

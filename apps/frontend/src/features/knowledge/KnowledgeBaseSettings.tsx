@@ -9,7 +9,6 @@ import {
   CardHeader,
   FormControl,
   FormErrorMessage,
-  FormHelperText,
   FormLabel,
   Heading,
   HStack,
@@ -133,7 +132,6 @@ export function KnowledgeBaseSettingsCard({ kb }: { kb: KnowledgeBase }) {
                   }}
                 />
                 <FormErrorMessage>{fields.description}</FormErrorMessage>
-                <FormHelperText>{t('kbSettings.profileFixed')}</FormHelperText>
               </FormControl>
               {otherError !== undefined && <ApiErrorAlert error={otherError} title={t('common.notSaved')} />}
               {saved && !dirty && (

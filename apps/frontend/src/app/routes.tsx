@@ -22,6 +22,7 @@ import { KnowledgeBasesPage } from '../features/knowledge/KnowledgeBasesPage';
 import { MailSettingsPage } from '../features/mail/MailSettingsPage';
 import { ConnectorsPage } from '../features/connectors/ConnectorsPage';
 import { EmbeddingProfilesPage } from '../features/providers/EmbeddingProfilesPage';
+import { EmbeddingProvidersPage } from '../features/providers/EmbeddingProvidersPage';
 import { ProviderDetailPage } from '../features/providers/ProviderDetailPage';
 import { ProvidersPage } from '../features/providers/ProvidersPage';
 import { ChatShell } from '../features/shell/ChatShell';
@@ -83,6 +84,7 @@ export const routes: RouteObject[] = [
                   { path: 'admin/groups/:groupId', element: <GroupDetailPage /> },
                   { path: 'admin/providers', element: <ProvidersPage /> },
                   { path: 'admin/providers/:providerId', element: <ProviderDetailPage /> },
+                  { path: 'admin/embedding-providers', element: <EmbeddingProvidersPage /> },
                   { path: 'admin/embedding-profiles', element: <EmbeddingProfilesPage /> },
                   { path: 'admin/assistants', element: <AssistantsAdminPage /> },
                   { path: 'admin/assistants/:assistantId', element: <AssistantDetailPage /> },

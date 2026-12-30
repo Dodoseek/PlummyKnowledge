@@ -22,6 +22,8 @@ export interface ApiError {
   fieldErrors?: FieldError[];
   /** Extension members of the problem with string values, e.g. `attempts_left`, `reason` (ADR-010). */
   extensions?: Readonly<Record<string, string>>;
+  /** Extension members that are lists of strings, e.g. `missing_knowledge_base_ids`. */
+  lists?: Readonly<Record<string, string[]>>;
 }
 
 export interface FieldError {
@@ -76,6 +78,16 @@ function parseExtensions(problem: Record<string, unknown>): Record<string, strin
   return extensions;
 }
 
+function parseLists(problem: Record<string, unknown>): Record<string, string[]> {
+  const lists: Record<string, string[]> = {};
+  for (const [name, value] of Object.entries(problem)) {
+    if (!STANDARD_MEMBERS.has(name) && Array.isArray(value)) {
+      lists[name] = value.filter((item): item is string => typeof item === 'string');
+    }
+  }
+  return lists;
+}
+
 function isFetchBaseQueryError(error: unknown): error is FetchBaseQueryError {
   return isRecord(error) && 'status' in error;
 }
@@ -87,6 +99,7 @@ export function fromHttpStatus(status: number, data: unknown): ApiError {
   const correlationId = asString(problem.correlation_id);
   const fieldErrors = parseFieldErrors(problem.errors);
   const extensions = isRecord(data) ? parseExtensions(data) : {};
+  const lists = isRecord(data) ? parseLists(data) : {};
   const detail = asString(problem.detail) ?? asString(problem.title);
   const fallback =
     status >= 500
@@ -104,6 +117,7 @@ export function fromHttpStatus(status: number, data: unknown): ApiError {
     ...(correlationId !== undefined && { correlationId }),
     ...(fieldErrors.length > 0 && { fieldErrors }),
     ...(Object.keys(extensions).length > 0 && { extensions }),
+    ...(Object.keys(lists).length > 0 && { lists }),
   };
 }
 
