@@ -100,6 +100,14 @@ async def test_install_leaves_a_complete_model_and_nothing_else(tmp_path: Path) 
     assert "cookie" not in request.headers
 
 
+async def test_git_files_come_from_the_address_that_does_not_redirect(tmp_path: Path) -> None:
+    """The hub redirects them to a path with ``%2F``, which the egress policy refuses."""
+    async with hub(tmp_path) as setup:
+        await setup.install()
+    kinds = {item.target.rsplit("/", 1)[1]: item.target.split("/")[3] for item in setup.hub.requests}
+    assert kinds == {"config.json": "raw", "model.onnx": "resolve", "weights.bin": "resolve"}
+
+
 async def test_an_interrupted_download_goes_on_where_it_stopped(tmp_path: Path) -> None:
     async with hub(tmp_path) as setup:
         setup.hub.script = [None, None, setup.hub.cut_after(1000), setup.hub.cut_after(500)]

@@ -156,13 +156,15 @@ class HubModelFiles:
         self, file: ModelFile, path: Path, present: int, received: Callable[[int], None]
     ) -> None:
         spec = self._spec
+        # For a git file ``resolve`` redirects to a path with ``%2F``, which the egress policy refuses.
+        kind = "raw" if file.in_git else "resolve"
         headers = {"Accept-Encoding": "identity"}
         if present:
             headers["Range"] = f"bytes={present}-"
         try:
             async with self._http.stream(
                 "GET",
-                f"{spec.hub}/{spec.repository}/resolve/{spec.revision}/{spec.folder}/{file.name}",
+                f"{spec.hub}/{spec.repository}/{kind}/{spec.revision}/{spec.folder}/{file.name}",
                 purpose=EgressPurpose.MODELS,
                 headers=headers,
                 timeout=_TIMEOUT,

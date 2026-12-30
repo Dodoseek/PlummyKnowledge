@@ -51,6 +51,8 @@ class ModelFile:
     name: str  # also the file name on the disk: no directories
     size: int
     sha256: str
+    # In the git repository itself, not in the hub's large file storage: served at another address.
+    in_git: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -80,12 +82,23 @@ BGE_M3: Final = LocalModelSpec(
     revision="5617a9f61b028005a4858fdac845db406aefb181",
     folder="onnx",
     files=(
-        ModelFile("config.json", 698, "f24afd5de914fba8c668426c43d208a1a54022500c63b2c160be20891686fce8"),
         ModelFile(
-            "tokenizer_config.json", 1173, "7e4c1cc848840aeccdd763458c18dd525eb0f795c992e00ebe9c28554e7db2d4"
+            "config.json",
+            698,
+            "f24afd5de914fba8c668426c43d208a1a54022500c63b2c160be20891686fce8",
+            in_git=True,
         ),
         ModelFile(
-            "special_tokens_map.json", 964, "8c785abebea9ae3257b61681b4e6fd8365ceafde980c21970d001e834cf10835"
+            "tokenizer_config.json",
+            1173,
+            "7e4c1cc848840aeccdd763458c18dd525eb0f795c992e00ebe9c28554e7db2d4",
+            in_git=True,
+        ),
+        ModelFile(
+            "special_tokens_map.json",
+            964,
+            "8c785abebea9ae3257b61681b4e6fd8365ceafde980c21970d001e834cf10835",
+            in_git=True,
         ),
         ModelFile(
             "tokenizer.json", 17_082_821, "6710678b12670bc442b99edc952c4d996ae309a7020c1fa0096dd245c2faf790"
@@ -95,6 +108,7 @@ BGE_M3: Final = LocalModelSpec(
             "Constant_7_attr__value",
             65_552,
             "cdf16f72c5d07b36484056e601ed9687f78477e5d85cee85a34f2406b7fb5906",
+            in_git=True,
         ),
         ModelFile(
             "model.onnx_data",

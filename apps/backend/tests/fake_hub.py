@@ -17,6 +17,7 @@ FILES = {
     "model.onnx": b"graph" * 40,
     "weights.bin": bytes(range(256)) * 400,
 }
+IN_GIT = frozenset({"config.json"})  # the others are in the large file storage
 
 
 def tiny_spec(port: int, **changes: object) -> LocalModelSpec:
@@ -25,7 +26,10 @@ def tiny_spec(port: int, **changes: object) -> LocalModelSpec:
         "repository": "BAAI/bge-m3",
         "revision": REVISION,
         "folder": "onnx",
-        "files": tuple(ModelFile(name, len(data), sha256(data).hexdigest()) for name, data in FILES.items()),
+        "files": tuple(
+            ModelFile(name, len(data), sha256(data).hexdigest(), in_git=name in IN_GIT)
+            for name, data in FILES.items()
+        ),
         "dimensions": 4,
         "max_tokens": 8192,
         "hub": f"http://127.0.0.1:{port}",
@@ -63,10 +67,17 @@ class FakeHub:
         return self.file(request)
 
     def file(self, request: ReceivedRequest) -> Reply:
-        prefix = f"/BAAI/bge-m3/resolve/{REVISION}/onnx/"
-        data = self.files.get(request.target.removeprefix(prefix))
-        if data is None or not request.target.startswith(prefix):
+        base, _, name = request.target.rpartition("/")
+        data = self.files.get(name)
+        raw = base == f"/BAAI/bge-m3/raw/{REVISION}/onnx"
+        if data is None or not (raw or base == f"/BAAI/bge-m3/resolve/{REVISION}/onnx"):
             return Reply(404)
+        # As the real hub does (checked 2026-12-30).
+        if raw and name not in IN_GIT:
+            return Reply(200, body=b"version https://git-lfs.github.com/spec/v1\n")
+        if not raw and name in IN_GIT:
+            cached = f"/api/resolve-cache/models/BAAI/bge-m3/{REVISION}/onnx%2F{name}"
+            return Reply(307, {"Location": cached})
         wanted = request.headers.get("range")
         if wanted is None or not self.ranges:
             if self.delay and len(data) > 10_000:
